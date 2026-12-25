@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -164,7 +164,7 @@ O modelo só pode agir através de ferramentas. A lista é construída em `osyr-
 A descrição da ferramenta `osyr` é uma longa lista dos comandos que o modelo pode usar; é código, em `TOOLS` no
 `osyr-chat`. Cada ferramenta é executada por um tratador (`tool_osyr`, `tool_shell`, `tool_look`...) registado em
 `AGENT.handlers`. Para `osyr`, `run_osyr_args()` verifica primeiro o comando contra o analisador e devolve ao modelo,
-com a sua ajuda, um comando mal escrito, sem o incomodar a si. `screen layout show` (a disposição dos ecrãs que o OSYR recorda, [[desktop#screens]]) está na lista de comandos que só olham, por isso corre sem perguntar; `screen layout forget` é perguntado como qualquer alteração.
+com a sua ajuda, um comando mal escrito, sem o incomodar a si. `screen layout show` (a disposição dos ecrãs que o OSYR recorda, [[desktop#screens]]) está na lista de comandos que só olham, por isso corre sem perguntar; `screen layout forget` é perguntado como qualquer alteração. `ui screenshot --area` também é perguntado, embora `ui screenshot` só olhe: escolher o retângulo prende o ecrã e o teclado. `osyr ui restore` ([[desktop]]) é só da pessoa: o analisador do chat não o tem (`ui.PERSON_COMMANDS`).
 
 `tests/toolcmds_cases.py` mantém essa lista honesta: todo o comando que o analisador regista tem de estar no texto ou numa lista oculta com o motivo de ficar de fora, e um comando citado no texto que o analisador não conhece também falha. Existe porque `osyr ai temperature` não estava em nenhuma linha do texto e o modelo não o conseguia encontrar. Um texto mais longo faz o llama.cpp reler o prompt uma vez, como se diz mais abaixo para a lista de ferramentas. Na v0.72.0 o texto ganhou uma entrada, `audio mic list|use [headset|computer|auto]` (o microfone com que o OSYR ouve: [[voice#micpick]]); `audio mic list` e `audio mic use` sem argumento só olham, por isso correm sem pergunta.
 
@@ -325,6 +325,12 @@ O modelo pode ser lento, por isso três peças mantêm-no informado e ocupado.
   teclado enquanto o modelo trabalha, `Queue` guarda o que escreveu, disse ou escreveu no prompt flutuante (tipos `typed`, `voice`, `heard`, `prompt`, cada um
   com a janela da frente quando começou) e responde-lhe logo a seguir, e
   `StatusLine` desenha uma linha a dizer o que está a acontecer ("Reading the instructions 47 %", "Using Notes...").
+- **Colar e perguntas.** Um texto colado nunca se envia sozinho: as quebras de linha passam a espaços e ele espera pelo
+  seu Enter, no indicador e enquanto o assistente trabalha (`TypeAhead` e `waiting()` no `chatline.py`). Uma pergunta
+  de sim ou não só é respondida por teclas premidas depois de ela estar no ecrã (`typed_answer()` no `osyr-chat`): o
+  que foi escrito ou colado antes é retirado da pergunta, e se as teclas não param de chegar a resposta é não. Uma linha
+  que tinha meio escrita espera e volta depois. Ctrl+Z e Ctrl+Y anulam e refazem o que escreve no indicador
+  ([[desktop]]).
 
 ### Dois estados guardados do prompt fixo {#saved-states}
 

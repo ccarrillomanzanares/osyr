@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Qué ocurre cuando le pides algo al asistente
 summary: Una petición, del teclado al resultado: osyr-chat, el modelo, una llamada a una herramienta, las guardias, la orden osyr y la respuesta devuelta.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Este recorrido sigue una petición: escribes **«oscurece la pantalla, un 30 por ciento»** en la ventana del asistente. El
@@ -15,7 +15,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 
 ## Escribes, el chat prepara el turno {#prepare}
 
-1. **osyr-chat** lee tu línea y se la pasa a `Agent.turn`
+1. **osyr-chat** lee tu línea (un texto pegado espera ahí a tu Enter) y se la pasa a `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Un *turno* es todo lo que hay desde tu
    pregunta hasta la respuesta final. El método añade tus palabras a la conversación y borra las notas del último
    turno: la lista de cosas a las que dijiste que no, la cuenta de llamadas repetidas y la marca de «contaminado». Un turno está
@@ -67,7 +67,7 @@ pasos preguntan antes de enviar cualquier cosa guardada en este ordenador: véas
 9. Nuestra orden pasa esas comprobaciones. Ahora el chat decide si pregunta. `is_read_only` es verdadero para las órdenes que
    solo miran (`net status`, `ai list`...); `ui brightness` con un número *cambia* algo, así que no es de solo
    lectura. El chat imprime la pregunta en la ventana: `Run 'osyr ui brightness 30'? [y/a/N]`
-   («¿Ejecutar...?», `ask` en `osyr-chat`). Si preguntaste desde otra ventana (pulsar para hablar, el prompt flotante), la pregunta se hace en el prompt flotante, contestada con una sola tecla pulsada sola ([[voice-anywhere#questions]]).
+   («¿Ejecutar...?», `ask` en `osyr-chat`). Solo la contestan las teclas pulsadas después de que la pregunta esté en la pantalla: lo que escribiste o pegaste antes no. Si preguntaste desde otra ventana (pulsar para hablar, el prompt flotante), la pregunta se hace en el prompt flotante, contestada con una sola tecla pulsada sola ([[voice-anywhere#questions]]).
 10. Tu respuesta es una de tres. **y** la ejecuta una vez. **a** (siempre) guarda una regla en el archivo propio de la persona
     (`shell.add`); la regla la hace `always_key`, que para `ui` y `audio` deja fuera el nivel, de modo que «siempre» para
     brillo 30 también cubre brillo 60. Cualquier otra cosa es **no**; las palabras que escribiste se le pasan al modelo como

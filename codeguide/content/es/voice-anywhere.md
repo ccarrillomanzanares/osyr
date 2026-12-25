@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "La voz en cualquier parte: la ventana de delante y el prompt flotante"
 short: Voz en cualquier parte
 summary: Cómo pulsar para hablar, el modo conversación y un prompt flotante (Super+A) llegan al asistente desde cualquier ventana: la ventana de delante fijada por el sistema, la herramienta front, las preguntas hechas donde está la persona y los turnos que dejan el escritorio como estaba.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -71,11 +71,11 @@ Super+A ejecuta `osyr-voice ask`, que envía al chat `ASK_SIGNAL` (`SIGRTMIN+7`)
 3. Crea un socket en la carpeta de ejecución oculta (`$XDG_RUNTIME_DIR/osyr/`, 0700) y un token al azar, escribe el token en un archivo 0600 allí, y arranca {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} en una ventana de foot (id de aplicación `osyr-ask`) con solo la ruta de ese archivo en su entorno (`OSYR_ASK_TOKEN_FILE`), nunca el token y nunca en su línea de órdenes. La ventana lee el archivo una vez y lo borra (`_take_token`), así que nada de lo que foot arranque después lo tiene.
 4. Acepta un solo interlocutor: un proceso del mismo usuario, bajo la ventana de foot que arrancó, que diga el token (comparado en tiempo constante). Cualquier otro se cierra y se anota en el rastro.
 
-La ventana muestra los tres últimos intercambios (`HISTORY_EXCHANGES`), luego el turno tal como se va escribiendo. Cada línea escrita se pone en la cola del chat como un mensaje `prompt` (`Server.line`) y se trata como palabras escritas por la persona. Una línea que parece una contraseña se rechaza y no se envía. Solo funcionan allí algunas órdenes del chat (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` y alguna más); `/stop`, Ctrl+C en el prompt (enviado como `/stop`) y `/talk off` actúan al instante, como en el chat, y nunca se ponen en cola (`control_line` en `osyr-chat`). Las demás, y toda contraseña o secreto, necesitan la ventana propia del chat, y el prompt lo dice. El texto enviado a la ventana se limpia dos veces (por el chat y por `osyr-ask`): al terminal solo llegan caracteres imprimibles, nunca una secuencia de control, marcado ni un enlace. Escape en una línea vacía lo cierra.
+La ventana muestra los tres últimos intercambios (`HISTORY_EXCHANGES`), luego el turno tal como se va escribiendo. Cada línea escrita se pone en la cola del chat como un mensaje `prompt` (`Server.line`) y se trata como palabras escritas por la persona. Una línea que parece una contraseña se rechaza y no se envía. Solo funcionan allí algunas órdenes del chat (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` y alguna más); `/stop`, Ctrl+C en el prompt (enviado como `/stop`) y `/talk off` actúan al instante, como en el chat, y nunca se ponen en cola (`control_line` en `osyr-chat`). Las demás, y toda contraseña o secreto, necesitan la ventana propia del chat, y el prompt lo dice. El texto enviado a la ventana se limpia dos veces (por el chat y por `osyr-ask`): al terminal solo llegan caracteres imprimibles, nunca una secuencia de control, marcado ni un enlace. Escape en una línea vacía lo cierra. El texto pegado en él es una sola línea y nunca se envía solo, y Ctrl+Z y Ctrl+Y deshacen y rehacen lo que escribes ([[desktop]]).
 
 ## Las preguntas van donde está la persona {#questions}
 
-El `where_person` del chat decide dónde se hace una pregunta de consentimiento: en el terminal del chat mientras la ventana del chat tiene el foco, como antes; si no, en el prompt flotante (`ask_in_prompt`, abierto si hace falta), con la regla de teclas del almacén de contraseñas ([[everyday-tools]]):
+El `where_person` del chat decide dónde se hace una pregunta de consentimiento: en el terminal del chat mientras la ventana del chat tiene el foco, como antes; si no, en el prompt flotante (`ask_in_prompt`, abierto si hace falta), con la regla de teclas del almacén de contraseñas ([[everyday-tools]]; las teclas escritas o pegadas antes de la pregunta se descartan primero):
 
 - una letra al azar por opción (`KEYS`; nunca Y, N ni otras letras fáciles de pulsar por costumbre);
 - una letra cuenta solo pulsada sola, después de que la ventana tuviera el foco y 2 segundos sin teclas;

@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Veu a tot arreu: la finestra de davant i l'indicador flotant
 short: Veu a tot arreu
 summary: Com prémer per parlar, el mode de conversa i un indicador flotant (Súper+A) arriben a l'assistent des de qualsevol finestra: la finestra de davant congelada pel sistema, l'eina front, preguntes fetes on és la persona i torns que deixen l'escriptori com era.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -125,13 +125,13 @@ una contrasenya es rebutja i no s'envia. Només alguns ordres del xat hi funcion
 i no es posen mai a la cua (`control_line` a `osyr-chat`). Els altres, i qualsevol contrasenya o
 secret, necessiten la finestra pròpia del xat, i l'indicador ho diu. El text enviat a la finestra es neteja dues vegades (pel xat i per
 `osyr-ask`): només hi arriben caràcters imprimibles al terminal, mai una seqüència de control, marcat ni un enllaç. Escapada
-en una línia buida el tanca.
+en una línia buida el tanca. El text que s'hi enganxa és una sola línia i mai no s'envia sol, i Ctrl+Z i Ctrl+Y desfan i refan el que escrius ([[desktop]]).
 
 ## Les preguntes van on és la persona {#questions}
 
 El `where_person` del xat decideix on es fa una pregunta de consentiment: al terminal del xat mentre la finestra del xat
 té el focus, com abans; si no, a l'indicador flotant (`ask_in_prompt`, obert si cal), amb la regla de tecles de
-la caixa de contrasenyes ([[everyday-tools]]):
+la caixa de contrasenyes ([[everyday-tools]]; les tecles escrites o enganxades abans de la pregunta es descarten primer):
 
 - una lletra aleatòria per opció (`KEYS`; mai Y, N ni altres lletres fàcils de prémer per costum);
 - una lletra només compta premuda sola, després que la finestra hagi tingut el focus i 2 segons sense tecles;

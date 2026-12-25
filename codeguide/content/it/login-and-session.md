@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -142,7 +142,7 @@ nessuna cartella personale, shell `/bin/false`. Altri tre file la limitano:
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} imposta `KillUserProcesses=yes`: quando
 una sessione termina, non resta in esecuzione nulla di quell'utente. Per l'utente della schermata è una pulizia; per le
-persone è ciò che permette di bloccare la loro cartella personale alla disconnessione.
+persone lavora accanto a `osyr-homekey close`, che termina lui stesso i loro programmi prima di bloccare la cartella personale ([[people-and-homes#sweep]]).
 
 ## La schermata: osyr-greeter {#greeter}
 
@@ -347,7 +347,7 @@ perché `enable` funzioni, e restano spenti per tutti grazie a {{file:board/osyr
 può anche digitare nel lanciatore (Super+D). Prima chiede, nella lingua della persona, con il menu del lanciatore
 (`osyr-menu`): "Cancel" è la prima riga, poi "Log out", poi i titoli delle finestre aperte (`windows()` legge l'albero
 di sway; al massimo `MAX_LISTED` = 8, poi "and N more"), perché il lavoro non salvato in esse va perso. Escape o
-"Cancel" non cambiano nulla. Su "Log out", `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
+"Cancel" non cambiano nulla. Su "Log out", prima `close_browser()` fa chiudere all'altro browser (Firefox) le sue finestre in ordine mentre hanno ancora uno schermo, così che possano tornare la volta dopo ([[the-box#other-browser-quit]]): aspetta al massimo 15 secondi, per niente quando quel browser non è in esecuzione, e un errore viene scritto nel log (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) ma non ferma mai la disconnessione. Poi `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
 0600, mai attraverso un link), ed esegue `swaymsg exit`; se sway non lo accetta, il segno viene rimosso di nuovo e un
 avviso dice che la sessione è ancora aperta. Un `exit` fallito conta comunque come accettato se sway non risponde più subito dopo (`sway_answers()` chiede `swaymsg -t get_version` fino a tre volte): sway spesso termina prima di inviare la risposta a `exit`, e senza questo il segno verrebbe rimosso anche se la sessione si stava chiudendo. `osyr-logout --now` salta la domanda. Fuori dal desktop si rifiuta (uscita
 2, `NOT_IN_DESKTOP`).
@@ -362,8 +362,14 @@ misura per quanto tempo sway è rimasto in esecuzione:
 | su un computer installato (`/etc/osyr/install.conf` c'è): sway è rimasto in esecuzione almeno 10 secondi e poi è fallito (un crash) | dice "the desktop stopped" con il percorso del log, scrive una traccia (`session crash-end`), aspetta 5 secondi ed esce: la sessione termina, la cartella personale si blocca e torna la schermata di accesso |
 | sway non è riuscito ad avviarsi o è terminato entro 10 secondi, o qualsiasi fallimento sulla chiavetta USB | una shell su tty1 con il percorso del log e "Type 'exec osyr-session' to retry" (digita 'exec osyr-session' per riprovare), l'unico modo per riparare, mai un ciclo di accessi |
 
+Un desktop terminato senza `osyr-logout` (la seconda e la terza riga) non ha chiuso prima l'altro browser. Quel browser
+si sta allora chiudendo da sé e annota le sue finestre aperte, quindi `osyr-session` lo aspetta (`browser_quit`, al
+massimo gli stessi 15 secondi) prima di uscire, perché la fine della sessione ferma tutti i programmi in una volta. Dopo
+`osyr-logout` non aspetta una seconda volta. Quando il computer viene spento o riavviato, un'unità di sistema fa questo
+lavoro prima che le sessioni vengano fermate ([[the-box#other-browser-quit]]).
+
 Poiché `~/.bash_profile` ha avviato `osyr-session` con `exec`, la sua uscita termina l'accesso: PAM chiude la sessione
-(`osyr-homekey close` termina i programmi della persona e rimuove la chiave della cartella personale,
+(`osyr-homekey close` termina i programmi della persona e rimuove la chiave della cartella personale, a meno che la persona non abbia un'altra sessione aperta,
 [[people-and-homes#sweep]]) e greetd mostra di nuovo la schermata di accesso, cosa che `osyr-getty` vede come il
 ritorno del file di pronto (vedi "Sorvegliare la schermata"). Sulla chiavetta USB l'accesso automatico avvia di nuovo
 il desktop.

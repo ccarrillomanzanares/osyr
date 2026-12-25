@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Cosa succede quando dimentichi la password
 summary: Il "Forgot your password?" della schermata di accesso, la frase di recupero su una console di testo, e cosa un amministratore può e non può fare senza la frase.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Questo percorso parte dalla schermata di accesso di un OSYR **installato**, quando una persona non ricorda la sua password. Ci
@@ -89,8 +89,8 @@ può fare è far ricominciare la persona.
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root}}). `root_password` rifiuta di ripristinare **se stessi** (`SELF`: usa `passwd`)
    e chiede la nuova password due volte.
 3. Dentro la modifica che viene annotata per l'altro slot (`accounts_changing`), l'aiutante
-   **osyr-homekey reset** (`Homekey.cmd_reset`) rifiuta mentre la persona ha fatto l'accesso (`BUSY`), toglie la chiave dal
-   kernel, e sposta la vecchia cartella personale **insieme al suo file della chiave** in `/home/.osyr-removed/NAME-DATE-TIME`. Se la frase
+   **osyr-homekey reset** (`Homekey.cmd_reset`) rifiuta mentre la persona ha fatto l'accesso (`BUSY`), poi termina eventuali suoi
+   programmi e toglie la chiave se è ancora nel kernel ([[people-and-homes#sweep]]), e sposta la vecchia cartella personale **insieme al suo file della chiave** in `/home/.osyr-removed/NAME-DATE-TIME`. Se la frase
    salta fuori più tardi, quella cartella si può ancora aprire con essa.
 4. `cmd_reset` poi chiama `make_home` come per una nuova persona: una cartella personale nuova, vuota e cifrata, un nuovo file della chiave con una nuova
    frase di recupero, e `must_change=True`, come per una persona aggiunta da un amministratore: la password è stata scelta da un

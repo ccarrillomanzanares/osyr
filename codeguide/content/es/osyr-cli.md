@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -18,7 +18,7 @@ La misma orden la usa la persona en un terminal. Así que una persona que escrib
 
 ### Espacios y `register` {#register}
 
-Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `update`... Cada espacio es un módulo (o un paquete pequeño) y cada módulo tiene una función `register(sub)`. Añade su propio subanalizador al analizador principal con `sub.add_parser(name, help=...)`, añade sus subórdenes y opciones, y asocia la función que ejecuta cada una con `set_defaults(func=...)`. `ui` es un buen ejemplo: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} registra por sí mismo `brightness`, `keyboard`, `clock` y `screenshot`, y pide a `idle`, `theme` y `display` que añadan las suyas ([[desktop]]).
+Un **espacio** es la primera palabra después de `osyr`: `net`, `ui`, `files`, `update`... Cada espacio es un módulo (o un paquete pequeño) y cada módulo tiene una función `register(sub)`. Añade su propio subanalizador al analizador principal con `sub.add_parser(name, help=...)`, añade sus subórdenes y opciones, y asocia la función que ejecuta cada una con `set_defaults(func=...)`. `ui` es un buen ejemplo: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} registra por sí mismo `brightness`, `keyboard`, `clock` y `screenshot`, y pide a `idle`, `theme` y `display` que añadan las suyas ([[desktop]]). También añade `ui restore`, una orden solo de la persona: se deja fuera cuando el analizador se construye dentro del chat (`PERSON_COMMANDS` en `ui.py`, o `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} es el único sitio donde existe la lista de espacios. Importa cada módulo y llama a su `register`, en una lista fija (casi alfabética); `people` ([[people-and-homes]]) se carga aparte, y solo cuando existe su archivo (un error dentro de él no se oculta). El analizador es **argparse** de la biblioteca estándar de Python, envuelto en una clase pequeña, `Parser`, cuyo `error()` lanza `UsageError` en vez de imprimir y salir. Así es como el chat del asistente puede preguntar «¿es válida esta orden?» sin que el analizador escriba en la pantalla.
 
@@ -98,7 +98,7 @@ Un solo archivo contiene la documentación de usuario, {{file:board/osyr/rootfs-
 
 | Archivo | Qué da |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` y `always()`: una respuesta escrita a una pregunta en los siete idiomas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una respuesta vacía es el valor por omisión de la pregunta. Escrito después de que «oui» y «ja» se tomaran por un no |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` y `always()`: una respuesta escrita a una pregunta en los siete idiomas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una respuesta vacía es el valor por omisión de la pregunta. Escrito después de que «oui» y «ja» se tomaran por un no. `typed()` hace la pregunta de una orden en lugar de `input()`: solo cuentan las teclas pulsadas después de la pregunta, y un texto pegado espera a Enter |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lee una contraseña mostrando un `*` por carácter; funcionan Retroceso y Ctrl+U |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | da al proceso su propio nombre en `ps`, `pgrep` y `top`, para que `pkill python3` nunca termine el asistente ni los servicios de OSYR |
 

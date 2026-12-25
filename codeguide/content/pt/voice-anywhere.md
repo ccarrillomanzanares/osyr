@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voz em qualquer lado: a janela da frente e o prompt flutuante
 short: Voz em qualquer lado
 summary: Como o premir para falar, o modo de conversa e um prompt flutuante (Super+A) chegam ao assistente a partir de qualquer janela: a janela da frente congelada pelo sistema, a ferramenta front, perguntas feitas onde a pessoa está e turnos que deixam o ambiente de trabalho como estava.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -132,13 +132,13 @@ pessoa. Uma linha que parece uma palavra-passe é recusada e não é enviada. S�
 nunca ficam em fila (`control_line` no `osyr-chat`). Os outros, e
 toda a palavra-passe ou segredo, precisam da janela do próprio chat, e o prompt di-lo. O texto enviado à janela é limpo
 duas vezes (pelo chat e pelo `osyr-ask`): só chegam ao terminal caracteres imprimíveis, nunca uma sequência de controlo,
-marcação ou uma ligação. Escape numa linha vazia fecha-o.
+marcação ou uma ligação. Escape numa linha vazia fecha-o. O texto colado nele é uma só linha e nunca se envia sozinho, e Ctrl+Z e Ctrl+Y anulam e refazem o que escreve ([[desktop]]).
 
 ## As perguntas vão para onde a pessoa está {#questions}
 
 O `where_person` do chat decide onde se faz uma pergunta de consentimento: no terminal do chat enquanto a janela do chat
 tem o foco, como antes; senão, no prompt flutuante (`ask_in_prompt`, aberto se for preciso), com a regra de teclas do
-cofre de palavras-passe ([[everyday-tools]]):
+cofre de palavras-passe ([[everyday-tools]]; as teclas premidas ou coladas antes da pergunta são deitadas fora primeiro):
 
 - uma letra aleatória por escolha (`KEYS`; nunca Y, N nem outras letras fáceis de premir por hábito);
 - uma letra só conta premida sozinha, depois de a janela ter tido o foco e 2 segundos sem teclas;

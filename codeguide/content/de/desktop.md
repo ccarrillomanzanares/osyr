@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -20,6 +20,9 @@ Hier benutzte Wörter: **Wayland** ist das Protokoll zwischen Programmen und Bil
 | Aufgabe | Programm | OSYRs Teil |
 | --- | --- | --- |
 | Fenster, Tasten, Arbeitsbereiche | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
+| Alt+Tab | die Ereignisse von sway | `switcher.py`, `osyr-switcher` |
+| Fenster, die sich bei der Anmeldung wieder öffnen | sway, foot | `restore.py`, `osyr ui restore` |
+| Kopieren, Einfügen, Rückgängig, Wiederherstellen | foot, wmenu, bash | `foot.ini`, `editkeys.py`, `edit-keys.bash` |
 | die Leiste | die Leiste von sway | `osyr-status` |
 | das Aussehen | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
 | der Startbildschirm des Chats | das Terminal | `welcome.py`, `osyr ui welcome` |
@@ -37,12 +40,130 @@ Hier benutzte Wörter: **Wayland** ist das Protokoll zwischen Programmen und Bil
 
 {{file:board/osyr/rootfs-overlay/etc/sway/config}} ist die Hauptdatei von sway, in der Syntax des Fenstermanagers i3. Sie setzt die Super-Taste als Modifikator (`$mod`, Mod4), das Terminal (`$term` ist `osyr-term`), die Tastatur (`xkb_layout es` und Tastenwiederholung), das Touchpad und Xwayland (ein Helfer, mit dem alte, nur für X11 gemachte Programme laufen; er startet nur, wenn eines danach fragt). Dann bindet sie das Aussehen ein, belegt die Tasten und startet die Helfer der Sitzung:
 
-- **Tasten.** Super+Enter öffnet ein Terminal; Super+C den Assistenten; Super+D einen Launcher (`osyr-menu`); Super+O den Browser (Super+T einen neuen Tab); Super+Umschalt+B den anderen Browser ([[the-box#other-browser]]); Super+V den Verlauf der Zwischenablage; Super+F1 die Hilfe; Druck einen Screenshot; Super+Leertaste (gehalten) spricht mit dem Assistenten; Super+Links und Super+Rechts wechseln den Tab des Browsers (und bewegen den Fokus bei jedem anderen Fenster), Super+Umschalt+O zeigt oder verbirgt die Adresszeile der Tab-Leiste und Super+Umschalt+P heftet den Tab an, der gerade zu sehen ist ([[falken-apps#tabbar]]); Super+Strg+L sperrt den Bildschirm; Super+Umschalt+E meldet ab (`osyr-logout`, das zuerst fragt und die offenen Fenster auflistet, [[login-and-session#logout]]); die Lautstärke- und Helligkeitstasten rufen `osyr audio` und `osyr ui` auf. Mit `--locked` markierte Tasten funktionieren auch auf dem gesperrten Bildschirm: Helligkeit, Lautstärke und Stummschaltung, einen Anruf annehmen oder auflegen, eine Bildschirm- oder Meeting-Aufnahme anhalten und den Bildschirm vorlesen (was dort nur sagt, dass der Bildschirm gesperrt ist).
+- **Tasten.** Super+Enter öffnet ein Terminal; Super+C den Assistenten; Super+D einen Launcher (`osyr-menu`); Super+O den Browser (Super+T einen neuen Tab); Super+Umschalt+B den anderen Browser ([[the-box#other-browser]]); Super+V den Verlauf der Zwischenablage; Super+F1 die Hilfe; Alt+Tab den Fensterumschalter ([[desktop#switcher]]); Druck, Umschalt+Druck und Super+Umschalt+S Screenshots ([[desktop#screenshots]]); Super+Leertaste (gehalten) spricht mit dem Assistenten; Super+Links und Super+Rechts wechseln den Tab des Browsers (und bewegen den Fokus bei jedem anderen Fenster), Super+Umschalt+O zeigt oder verbirgt die Adresszeile der Tab-Leiste und Super+Umschalt+P heftet den Tab an, der gerade zu sehen ist ([[falken-apps#tabbar]]); Super+Strg+L sperrt den Bildschirm; Super+Umschalt+E meldet ab (`osyr-logout`, das zuerst fragt und die offenen Fenster auflistet, [[login-and-session#logout]]); die Lautstärke- und Helligkeitstasten rufen `osyr audio` und `osyr ui` auf. Mit `--locked` markierte Tasten funktionieren auch auf dem gesperrten Bildschirm: Helligkeit, Lautstärke und Stummschaltung, einen Anruf annehmen oder auflegen, eine Bildschirm- oder Meeting-Aufnahme anhalten und den Bildschirm vorlesen (was dort nur sagt, dass der Bildschirm gesperrt ist).
 - **Regeln für Fenster.** Browserfenster gehen in Tabs auf Arbeitsbereich 2 (ein cog-Fenster wird dorthin verschoben; seit v0.71.0 wird die Person dabei nicht mehr mitgeschaltet); die Fenster von Falken-Anwendungen (foot-Fenster mit dem Namen `falken-view`) öffnen sich, ohne die Tastatur zu nehmen, sodass die Person weitersprechen kann ([[falken-apps]]); das Fenster des Passwort-Tresors und das Fragefenster des Meetings schweben über jedem Arbeitsbereich. Super+A führt `osyr-voice ask` aus, das schwebende Eingabefenster (App-Id `osyr-ask`), das in der Mitte des Bildschirms schwebt und sich nie auf dem gesperrten Bildschirm öffnet ([[voice-anywhere#prompt]]).
-- **Start** (`exec`-Zeilen): `osyr clipboard watch`, `osyr screen layout watch` (unten, Bildschirme), `osyr a11y apply` (`exec_always`: bei jedem Start und Neuladen), `osyr-idle`, `mako`, die Wiederherstellung von Erinnerungen und Routinen, der Mikrofonpegel, der Hinweis auf ein nicht behaltenes Update und zuletzt das Konsolenfenster, `osyr-console`, in einem Terminal mit dem Titel „OSYR“.
+- **Start** (`exec`-Zeilen): `osyr clipboard watch`, `osyr screen layout watch` (unten, Bildschirme), `osyr ui restore watch` ([[desktop#restore]]), `/usr/lib/osyr/osyr-switcher` ([[desktop#switcher]]), `osyr a11y apply` (`exec_always`: bei jedem Start und Neuladen), `osyr-idle`, `mako`, die Wiederherstellung von Erinnerungen und Routinen, der Mikrofonpegel, der Hinweis auf ein nicht behaltenes Update und zuletzt das Konsolenfenster, `osyr-console`, in einem Terminal mit dem Titel „OSYR“.
 - **Zusätzliche Dateien.** Die Konfiguration endet damit, `/etc/sway/config.d/*` einzubinden (die des Systems: nur {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) und `~/.config/sway/config.d/*` (die der Person und die Dateien, die OSYRs Befehle dorthin schreiben: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`, `40-osyr-a11y.conf`, `50-osyr-displays.conf`). Die Dateien werden in dieser Reihenfolge gelesen, sodass eine spätere eine frühere überschreibt: Hoher Kontrast (40) gewinnt immer gegen das Aussehen (30).
 
 `osyr-session` startet sway ([[login-and-session]]). Die Pakete stammen aus dem eigenen sway, [[glossary#cage|cage]], foot und wlroots von [[glossary#buildroot|Buildroot]] (siehe `configs/osyr_x86_64_defconfig`) und OSYRs kleinen in `package/` (unten).
+
+## Alt+Tab: der Fensterumschalter {#switcher}
+
+*Neu in v0.75.0.* Alt+Tab geht durch alle Fenster der Sitzung, auf jedem Desktop, das zuletzt benutzte zuerst;
+Alt+Umschalt+Tab geht rückwärts, das Loslassen von Alt wechselt zum markierten Fenster, und Escape bleibt, wo man ist. sway führt
+keine Liste der zuletzt benutzten Fenster und kann nicht sagen, wann Alt losgelassen wird, nachdem eine andere Taste gedrückt wurde,
+deshalb übernimmt beides ein kleiner Dienst pro Sitzung: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-switcher}}, der
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/switcher.py}} ausführt.
+
+- Er folgt den Fensterereignissen von sway und behält die Reihenfolge, in der die Fenster den Fokus hatten.
+- Die zwei Tasten sind `nop`-Belegungen (sie starten kein Programm): sway sagt es dem Dienst über sein Ereignis `binding`.
+- Der erste Druck zeigt die Liste als [[glossary#layer-surface|Layer-Oberfläche]], die die Tastatur übernimmt (ein eigener
+  minimaler Wayland-Client, mit Pillow in den Farben des Aussehens gezeichnet, höchstens `MAX_ROWS` = 12 Zeilen auf einmal). Sagt
+  der Compositor, dass Alt oben ist, bekommt das gewählte Fenster auf seinem Desktop den Fokus; ein Vollbildfenster, das es
+  verdecken würde, verlässt das Vollbild.
+- Kann die Liste nicht gezeigt werden, gibt jeder Druck sofort dem nächsten Fenster den Fokus. Eine offen gelassene Liste wird nach
+  `MAX_OPEN_SECONDS` (60) geschlossen, und nichts ändert sich.
+
+Fenster im Scratchpad von sway werden nicht aufgelistet (dort warten die anderen Tabs des Falken-Browsers, sodass er als ein
+Fenster zählt), ebenso wenig die Leisten. Die Tasten sind nicht `--locked`, und der Dienst fragt auch die Sperre: Auf einem gesperrten
+Bildschirm wird nicht umgeschaltet. Wechsel und Fehler werden als `alttab` in der Spur vermerkt, nie mit dem Titel eines Fensters.
+
+## Die Fenster öffnen sich wieder {#restore}
+
+*Neu in v0.75.0.* Nach einem Neustart oder nach Ab- und wieder Anmelden kommen die Fenster, die offen waren, auf ihre Desktops
+zurück, schwebend oder im Vollbild, wie sie waren. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} ist zugleich der
+Dienst (`osyr ui restore watch`, von sway gestartet) und der Befehl. Es ist an, außer die Person schaltet es aus.
+
+Wiederhergestellt werden zwei Arten von Fenstern: **Terminals** mit der Shell der Person (jedes in seinem Ordner) und die Fenster
+der **Falken-Anwendungen**, die eine Ansicht haben (Notizen, Agenda, Mail, Fotos, Dokumente, Tabellen, Folien, Diagramme, Kontakte,
+Musik, Videos; [[falken-apps]]).
+
+**Was nicht zurückkommt:** was in einem Terminal geschrieben war oder lief, ungespeicherter Text, Anrufe, Aufnahmen, Programme der
+Box und andere Programme sowie ein Foto oder eine Mail, die über ihre Nummer in einer Liste gewählt wurden. Die Browser stellen ihre
+eigenen Fenster selbst wieder her ([[the-box#other-browser]]), und der Chat öffnet sich von selbst.
+
+| Befehl | Was er tut |
+| --- | --- |
+| `osyr ui restore [status]` | an oder aus, und wie viele Fenster behalten sind |
+| `osyr ui restore on` | einschalten (der Standard); Fenster, die nicht geöffnet werden konnten, werden verworfen |
+| `osyr ui restore off` | ausschalten und löschen, was behalten ist |
+| `osyr ui restore pause` / `resume` | behalten, was da ist, und keine Änderungen aufzeichnen / wieder aufzeichnen |
+| `osyr ui restore forget` | löschen, was behalten ist; die nächste Änderung wird wieder aufgezeichnet |
+| `osyr ui restore now` | öffnen, was behalten und nicht schon offen ist |
+
+Diese Befehle gehören der Person: Der Parser des Assistenten hat sie nicht (`PERSON_COMMANDS` in `ui.py`).
+
+**Was behalten wird**, in `~/.local/state/osyr/session.json` (Modus 0600, mit der Kopie davor daneben): für jedes Fenster seine
+Art, Desktop, Bildschirm, Reihenfolge, schwebend, Vollbild und Fokus und entweder der Ordner des Terminals oder was die Ansicht
+zeigen sollte (das kann Suchwörter und Namen von Notizen, Terminen, Kontakten und Dokumenten enthalten). Nie der Titel eines
+Fensters, eine Webadresse oder eine Befehlszeile. `osyr backup` lässt diese Dateien aus ([[everyday-tools#backup]]).
+
+**Wann gespeichert wird:** 2 Sekunden nach dem letzten Fensterereignis von sway (`DEBOUNCE`) und alle 30 Sekunden (`EVERY`).
+Weniger Fenster als vorher werden erst nach 10 Sekunden Ruhe gespeichert (`SHRINK`), und gar nichts, sobald ein Abmelden oder
+Herunterfahren gesehen wird: Fenster, die sich schließen, während der Computer ausgeht, sind nicht die Wahl der Person.
+
+**Die Wiederherstellung** läuft einmal, beim Start des Desktops:
+
+1. Sie wartet darauf, dass die Bildschirme zurückgesetzt sind ([[desktop#screens]]; der Dienst für die Anordnung hinterlässt eine
+   Markierung), auf einen entsperrten Bildschirm und, während eine neue Systemversion auf Probe läuft, darauf, dass diese Version
+   behalten wird ([[updates#trial]]). Eine Version, die nicht behalten wurde, öffnet nichts und zeichnet nichts auf.
+2. Sie öffnet die Fenster eines nach dem anderen, ohne ihnen die Tastatur zu geben, und verschiebt jedes auf seinen Desktop. Ein
+   Terminal, dessen Ordner weg ist oder nicht der Person gehört, öffnet sich im Home-Ordner.
+3. Das Fenster, das den Fokus hatte, bekommt ihn nur zurück, wenn die Person inzwischen nichts angefasst hat.
+4. Ein Fenster, das nicht geöffnet werden konnte, wird in einer eigenen Datei behalten und bei der nächsten Anmeldung oder mit
+   `now` erneut versucht.
+
+:::why
+Die Datei wird als nicht vertrauenswürdig behandelt: Was immer darin steht, gestartet werden nur zwei Dinge, jedes mit einer festen
+Argumentliste und ohne Shell: das Terminal von OSYR und eine Falken-Ansicht für eine der aufgelisteten Leseanfragen. Und geht der
+Desktop während einer Wiederherstellung oder innerhalb von 30 Sekunden danach (`GUARD`) zu Ende, wird sie nicht von selbst bei
+jeder Anmeldung wiederholt: Ein Hinweis bietet `osyr ui restore now` an, und nichts wird aufgezeichnet, bis die Person entscheidet.
+:::
+
+## Kopieren, Einfügen, Rückgängig und Wiederherstellen {#editkeys}
+
+*Neu in v0.75.0.* Dieselben Tasten funktionieren in jedem Fenster, auch in Terminals: Strg+C kopiert, Strg+V fügt ein, Strg+Z macht
+das Getippte rückgängig und Strg+Y stellt es wieder her. Im Terminal beendet Strg+C auch Programme, deshalb kopiert es nur, wenn
+Text markiert ist (und hebt die Markierung auf); ist nichts markiert, geht es an das Programm. Strg+Umschalt+C und Strg+Umschalt+V
+tun nichts mehr. Einfaches Ziehen mit der Maus markiert Text auch in einem Programm, das die Maus übernimmt (vim, htop); Klicks und
+das Mausrad gehen weiterhin an das Programm, Alt+Ziehen gehört dem Programm, und Strg+Ziehen markiert ein Rechteck.
+
+| Wo | Wie es gemacht wird |
+| --- | --- |
+| Terminals | `foot.ini` und zwei Patches für foot ({{dir:board/osyr/patches/foot}}): `0003` fügt die Aktion „nur mit Markierung kopieren“ hinzu (eine gehaltene Taste tut es einmal), `0004` die Option `drag-selects` |
+| die Abfragen oben am Bildschirm (Super+D, Super+O, Strg+L) | ein Patch für `wmenu` ({{file:board/osyr/patches/wmenu/0002-same-editing-keys.patch}}): Strg+C, Strg+X, Strg+V, Strg+Z, Strg+Y; Esc schließt. Eine Passworteingabe wird nie kopiert |
+| der Prompt der Shell | {{file:board/osyr/rootfs-overlay/usr/share/osyr/edit-keys.bash}} |
+| der Chat und das schwebende Eingabefenster | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/editkeys.py}} |
+
+- **Die Shell.** Das Terminal macht aus Strg+Z „anhalten“, bevor die Shell es lesen kann, deshalb schaltet `edit-keys.bash` das
+  ab, solange der Prompt wartet, und wieder ein, bevor ein Befehl läuft: Strg+Z hält ein laufendes Programm weiterhin an. Rückgängig
+  und Wiederherstellen brauchen die üblichen (Emacs-)Tasten der Shell. Jede interaktive [[glossary#bash|bash]] liest die Datei:
+  {{file:board/osyr/rootfs-overlay/etc/bash.bashrc}} (das bash nur wegen
+  {{file:board/osyr/patches/bash/0001-system-bashrc.patch}} liest), {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-keys.sh}}
+  für Login-Shells, die `.bashrc`, die OSYR jeder Person gibt, und die Shell der Box, die den Text übergeben bekommt
+  ([[the-box]]).
+- **Eingefügter Text wartet auf Enter.** Mit [[glossary#bracketed-paste|Bracketed paste]] führt ein Zeilenumbruch in eingefügtem
+  Text nichts aus. {{file:board/osyr/rootfs-overlay/etc/inputrc}} schaltet es für jedes Programm ein, das Zeilen mit
+  [[glossary#readline|readline]] liest, und `/etc/osyr/inputrc` für den Chat. Im Chat behandelt `chatline.py` das Tippen und
+  Einfügen, während der Assistent arbeitet ([[assistant#waiting]]).
+- **Fragen.** `fresh()` in `editkeys.py` verwirft, was vor einer Ja-oder-Nein-Frage getippt oder eingefügt wurde, sodass nur
+  Tasten, die danach gedrückt werden, sie beantworten (wie die `osyr`-Befehle fragen, steht in [[osyr-cli]]).
+
+## Screenshots {#screenshots}
+
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} nimmt das Bild mit `grim` auf, speichert es in
+`~/Pictures/Screenshots` (die 50 neuesten werden behalten) und zeichnet das Ergebnis in der Spur auf.
+
+| Wie | Was man bekommt |
+| --- | --- |
+| Druck | den ganzen Bildschirm, gespeichert und in die Zwischenablage kopiert |
+| Umschalt+Druck, Super+Umschalt+S, `osyr ui screenshot --area` | ein mit der Maus gewähltes Rechteck (`slurp`), gespeichert und kopiert; Escape bricht ab |
+| `osyr ui screenshot` | den ganzen Bildschirm, gespeichert |
+
+Es wird immer nur ein Rechteck zugleich gewählt, die Wahl endet nach 120 Sekunden von selbst, und eines unter 5 Pixeln nimmt
+nichts auf. Der Befehl `osyr ui screenshot` (nicht die Tasten, die der Person selbst gehören) lehnt ab, solange ein Passwort auf
+dem Bildschirm sein könnte oder ein Anruf Video zeigt; mit `--area` schaut er noch einmal nach, sobald das Rechteck gewählt ist. Der
+Verlauf der Zwischenablage behält keine Bilder ([[desktop#clipboard]]).
 
 ## Die Leiste: osyr-status {#bar}
 
@@ -95,16 +216,13 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 | Programm | Was es tut |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | startet foot mit `/etc/xdg/foot/foot.ini` und dem Kontrast und der Schriftgröße der Person (`a11y.foot_command`); schlägt etwas fehl, öffnet es trotzdem ein schlichtes foot. Seine Programme sind gewöhnliche, wenn der Speicher ausgeht (100, [[login-and-session#memory]]), außer im eigenen Terminal des Chats |
-| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | die Einstellungen von foot: Schrift, Innenabstand, Scrollback von 5000 Zeilen, die dunkle Palette; OSC 52 (ein Programm liest oder füllt die Zwischenablage) aus und die eigenen Hinweise des Terminals zeigen nichts, weil auch ein Programm der Box in foot läuft ([[the-box#terminal]]); `pipe-visible` an eine Taste gebunden, die keine Tastatur hat (zum Vorlesen) |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | die Einstellungen von foot: Schrift, Innenabstand, Scrollback von 5000 Zeilen, die dunkle Palette; OSC 52 (ein Programm liest oder füllt die Zwischenablage) aus und die eigenen Hinweise des Terminals zeigen nichts, und die Kopier-, Einfüge- und Ziehtasten von [[desktop#editkeys]], weil auch ein Programm der Box in foot läuft ([[the-box#terminal]]); `pipe-visible` an eine Taste gebunden, die keine Tastatur hat (zum Vorlesen) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | was foot startet, wenn die Person im URL-Modus einen Link wählt (`[url] launch` in `foot.ini`). Nur `http://` und `https://` gehen weiter (foot übergibt einen `file:`-Link als bloßen Pfad, den der Browser im Web suchen würde); eine Adresse mit Leerzeichen, Backslash, nicht sichtbarem Zeichen, Nicht-ASCII-Zeichen oder mehr als 2000 Zeichen wird abgelehnt. Bevor etwas geöffnet wird, nennt eine Abfrage (`osyr-menu`) die Seite (bei einfachem `http` mit „not secure“) und enthält die ganze Adresse als einziges Element: Enter öffnet sie mit `osyr browser open --target=ADRESSE --new-tab`, Esc beendet, und getippter Text öffnet nichts. Jede Ablehnung ist eine Desktop-Mitteilung, weil foot die Ausgabe des Programms nirgends hinschickt |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (oder `wmenu-run` mit `--run`) mit den Farben und der Schrift des Aussehens aus `theme.menu_args`; schlägt das fehl, die klassischen Farben. Was er startet, nimmt den Platz eines gewöhnlichen Programms ein, wenn der Speicher ausgeht (100) |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` nach `~/Pictures/Screenshots`, behält die 50 neuesten, zeichnet das Ergebnis in der Spur auf |
-| {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | die Tasten des Zeileneditors des Assistenten, anstelle von `~/.inputrc` gelesen, damit eine Datei im Home nicht ändern kann, was eine Taste tippt |
+| {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | die Tasten des Zeileneditors des Assistenten (mit Rückgängig und Bracketed paste), anstelle von `~/.inputrc` gelesen, damit eine Datei im Home nicht ändern kann, was eine Taste tippt |
 | `usr/share/X11/locale/` | die Compose-Tabelle von libX11 (MIT-Lizenz), ohne die Tottasten (Akzente) mit dem spanischen Layout nicht funktionieren |
 
-`osyr ui screenshot` fragt `osyr-screenshot`, lehnt aber ab, solange ein Passwort auf dem Bildschirm sein könnte oder ein Anruf Video zeigt.
-
-**Links im Terminal ohne Maus** (v0.74.0). Ein Programm, das einen langen Link über mehrere Zeilen umbrochen ausgibt (ein Anmeldelink), lässt der Maus keine Möglichkeit, ihn zu markieren, und dem Text eines Terminals ist nicht zu trauen, weil ihn ein Programm wählt. Darum legt `foot.ini` Strg+Umschalt+Y (`show-urls-copy`) auf den URL-Modus von foot, der jeden Link auf dem Bildschirm mit einem Buchstaben-Etikett versieht; wer ein Etikett tippt, kopiert diesen Link in die Zwischenablage. Strg+Umschalt+O ist footeigene Taste für dieselben Etiketten und öffnet den Link über `osyr-term-open-link`. Beides sind Tastendrücke der Person selbst, und das Kopieren erledigt foot; die Entscheidung zu OSC 52 bleibt also bestehen: ein Programm kann die Zwischenablage weiterhin weder lesen noch füllen. Zwei Patches für foot ({{dir:board/osyr/patches/foot}}) machen die Etiketten ehrlich: `0001` lässt jedes Etikett die Adresse tragen, zu der der Link wirklich führt (der Text, den ein Programm für einen Link ausgibt, kann eine andere Adresse nennen, als er ansteuert), und `0002` verschiebt ein Etikett nach links, wenn der rechte Fensterrand es abschneiden würde. [[build-and-image#externalmk]] wendet sie an. Etiketten können einander noch verdecken; deshalb fragt der Öffner zuerst mit einer Abfrage, die sich nicht verdecken lässt. Die Sicherheitsüberlegung steht in `docs/SECURITY.md`, „The terminal“.
+**Links im Terminal ohne Maus** (v0.74.0). Ein Programm, das einen langen Link über mehrere Zeilen umbrochen ausgibt (ein Anmeldelink), lässt der Maus keine Möglichkeit, ihn zu markieren, und dem Text eines Terminals ist nicht zu trauen, weil ihn ein Programm wählt. Darum legt `foot.ini` Strg+Umschalt+Y (`show-urls-copy`) auf den URL-Modus von foot, der jeden Link auf dem Bildschirm mit einem Buchstaben-Etikett versieht; wer ein Etikett tippt, kopiert diesen Link in die Zwischenablage. Strg+Umschalt+O ist footeigene Taste für dieselben Etiketten und öffnet den Link über `osyr-term-open-link`. Beides sind Tastendrücke der Person selbst, und das Kopieren erledigt foot; die Entscheidung zu OSC 52 bleibt also bestehen: ein Programm kann die Zwischenablage weiterhin weder lesen noch füllen. Zwei der Patches für foot ({{dir:board/osyr/patches/foot}}) machen die Etiketten ehrlich: `0001` lässt jedes Etikett die Adresse tragen, zu der der Link wirklich führt (der Text, den ein Programm für einen Link ausgibt, kann eine andere Adresse nennen, als er ansteuert), und `0002` verschiebt ein Etikett nach links, wenn der rechte Fensterrand es abschneiden würde. [[build-and-image#externalmk]] wendet sie an. Etiketten können einander noch verdecken; deshalb fragt der Öffner zuerst mit einer Abfrage, die sich nicht verdecken lässt. Die Sicherheitsüberlegung steht in `docs/SECURITY.md`, „The terminal“.
 
 ## Benachrichtigungen {#notify}
 
@@ -114,7 +232,7 @@ nur die Aussagen, die auf diesem Computer stimmen (ein verschlüsselter persönl
 
 ## Verlauf der Zwischenablage {#clipboard}
 
-`osyr clipboard watch` (von sway gestartet) führt `wl-paste --watch osyr clipboard record` aus. Jedes Kopieren von Text geht durch `record` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clipboard.py#record}}, das die neuesten 30 (`MAX_ENTRIES`) in `$XDG_RUNTIME_DIR/osyr/clipboard-history.json` behält, Modus 0600, bei der Abmeldung verloren, außer `osyr clipboard history keep on` (dann `~/.local/share/osyr/clipboard-history.json`). Es behält nie eine Kopie, die wie ein Passwort aussieht: eine, die die Quelle markiert (Typen mit „password“, „sensitive“ oder „secret“ im Namen), eine, die gemacht wurde, während das Fenster eines Passwortmanagers den Fokus hat (`MANAGERS`), oder ein einzelnes Wort in der Form eines Schlüssels (`looks_secret`; es kann ein harmloses Wort überspringen, was der billigere Fehler ist). Texte über 100.000 Zeichen und Bilder werden nicht behalten. Super+V führt {{file:board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick}} aus: Es listet den Verlauf im Launcher und legt die Wahl zurück in die Zwischenablage; dann drückt man Strg+V. Der Assistent bekommt den Verlauf nie, außer über das Zwischenablage-Werkzeug des Chats mit kurzen Vorschauen, und die `osyr clipboard`-Befehle werden ihm verweigert.
+`osyr clipboard watch` (von sway gestartet) führt `wl-paste --watch osyr clipboard record` aus. Jedes Kopieren von Text geht durch `record` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/clipboard.py#record}}, das die neuesten 30 (`MAX_ENTRIES`) in `$XDG_RUNTIME_DIR/osyr/clipboard-history.json` behält, Modus 0600, bei der Abmeldung verloren, außer `osyr clipboard history keep on` (dann `~/.local/share/osyr/clipboard-history.json`). Es behält nie eine Kopie, die wie ein Passwort aussieht: eine, die die Quelle markiert (Typen mit „password“, „sensitive“ oder „secret“ im Namen), eine, die gemacht wurde, während das Fenster eines Passwortmanagers den Fokus hat (`MANAGERS`), oder ein einzelnes Wort in der Form eines Schlüssels (`looks_secret`; es kann ein harmloses Wort überspringen, was der billigere Fehler ist). Texte über 100.000 Zeichen und Bilder werden nicht behalten. Super+V führt {{file:board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick}} aus: Es listet den Verlauf im Launcher und legt die Wahl zurück in die Zwischenablage; dann drückt man Strg+V. (In dieser Liste wählt Strg+C den Eintrag, wie Enter: Seine Zeile ist gekürzt, der Eintrag ist ganz.) Der Assistent bekommt den Verlauf nie, außer über das Zwischenablage-Werkzeug des Chats mit kurzen Vorschauen, und die `osyr clipboard`-Befehle werden ihm verweigert.
 
 ## Bildschirme {#screens}
 
@@ -208,4 +326,5 @@ Kleine Programme, von Buildroot aus `package/` gebaut (wie ein Paket gebaut wird
 - Das Aussehen ändert nur feste, aufgelistete Werte; es gibt keine eigene Farbe oder Schrift.
 - Zoom und Kontrast gelten für die laufende Sitzung; außerhalb einer solchen wirken sie bei der nächsten Anmeldung.
 - Die Zwischenablage behält nur Text und kann ein harmloses einzelnes Wort verwerfen, das wie ein Schlüssel aussieht.
+- Wieder geöffnet werden nur Terminals und die Ansichten des Assistenten, ohne das, was darin war.
 - Das Vorlesen funktioniert für Terminals, den OSYR-Browser und, langsam, für andere Fenster über das Vision-Modell; es liest nicht, was hinter einer Sperre liegt.

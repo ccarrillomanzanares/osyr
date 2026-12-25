@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -221,7 +221,7 @@ Alguns pormenores que vale a pena conhecer:
 ### O terminal da pessoa, a câmara e o microfone {#terminal}
 
 `osyr box shell` e `osyr box term` abrem a caixa no terminal da própria pessoa: o `shell` executa o bash com o prompt
-`(box)`, o `term` executa um programa (por exemplo uma ferramenta de linha de comandos que quer um terminal). Ambos usam
+`(box)` e as teclas de anular e refazer do OSYR (Ctrl+Z, Ctrl+Y, [[desktop#editkeys]]; o `shell_rc` envia o texto delas junto, porque a caixa não vê o ficheiro), o `term` executa um programa (por exemplo uma ferramenta de linha de comandos que quer um terminal). Ambos usam
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#terminal_session}} (`podman exec -it`, numa pasta dentro da
 pasta pessoal) e ambos são **recusados ao assistente**: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#person_only}}
 responde `USER_ONLY` quando a entrada não é um terminal ou a variável do chat `OSYR_CHAT_SESSION` está definida.
@@ -418,11 +418,62 @@ perfil em `~/.local/share/falken/` que as ferramentas de ficheiros nunca veem ([
 livre pelo seu pid. Iniciado pelo assistente, abre vazio:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} recusa então um endereço. Recusa também arrancar enquanto uma das pastas onde o navegador encontraria programas para executar tiver alguma coisa ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): o outro navegador não traz nenhum. O assistente não tem ferramentas lá dentro, a não ser que a pessoa ligue uma definição ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` mostra e conduz o mesmo estado.
 
-**Um só colocador para a sua janela.** Novo na v0.72.0. Com `osyr app run "Other browser" --desktop N`, `app.py` passa a área de trabalho em `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) e o lançador é o **único colocador** da sua janela ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} lê-a; `place` move a janela e depois lê o sway outra vez para anotar onde está). `run` espera pelo lançador (`LAUNCHER_WAIT`, 25 s) e só verifica onde está a janela: nunca a move uma segunda vez. Sem `--desktop`, o lançador escolhe ele próprio uma área de trabalho livre e `run` não escolhe outra (isso fê-lo uma vez saltar uma: o resultado dizia 3 e a janela estava na 4). Uma cópia que já está aberta só é trazida para a frente, e o resultado diz `already_open`. `run` dá ao programa que arranca um ambiente sem `OSYR_FRONT_WINDOW` e (exceto para este lançador) sem `OSYR_OTHER_BROWSER_DESKTOP`. Se o lançador não terminou depois dessa espera e se pediu uma área de trabalho, não se lê nenhum lugar, porque ainda pode mover a janela: a resposta é a de «não vista» (`window_seen` falso, a pista nomeia `osyr app where`), nunca `APP_MOVE_FAILED`. `place` move todas as janelas do processo do lançador, não só a primeira.
+**Um só colocador para a sua janela.** Novo na v0.72.0. Com `osyr app run "Other browser" --desktop N`, `app.py` passa a área de trabalho em `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`) e o lançador é o **único colocador** da sua janela ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} lê-a; `place` move a janela e depois lê o sway outra vez para anotar onde está). `run` espera pelo lançador (`LAUNCHER_WAIT`, 25 s) e só verifica onde está a janela: nunca a move uma segunda vez. Sem `--desktop`, o lançador escolhe ele próprio uma área de trabalho livre e `run` não escolhe outra (isso fê-lo uma vez saltar uma: o resultado dizia 3 e a janela estava na 4). Uma cópia que já está aberta só é trazida para a frente, e o resultado diz `already_open`. `run` dá ao programa que arranca um ambiente sem `OSYR_FRONT_WINDOW` e (exceto para este lançador) sem `OSYR_OTHER_BROWSER_DESKTOP`. Se o lançador não terminou depois dessa espera e se pediu uma área de trabalho, não se lê nenhum lugar, porque ainda pode mover a janela: a resposta é a de «não vista» (`window_seen` falso, a pista nomeia `osyr app where`), nunca `APP_MOVE_FAILED`. `place` move todas as janelas do processo do lançador, não só a primeira; quando o navegador está a trazer de volta as janelas da última vez, também espera pelas seguintes ([[the-box#other-browser-quit]]).
 
 **O lembrete do cofre** (novo na v0.72.0). O cofre de palavras-passe preenche o Firefox só enquanto a utilização do Firefox pelo assistente está ligada, sem um segundo interruptor, pelo que o OSYR lembra-o **uma só vez, para sempre**. Depois de colocar a janela, `launch` chama {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}}: quando existe um cofre e o interruptor está desligado, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} mostra `VAULT_REMINDER` como aviso do ambiente de trabalho (não uma pergunta), com o comando que liga o interruptor. Antes escreve a marca `vault-firefox-reminded` na pasta de estado da pessoa; se não a puder escrever (disco cheio ou só de leitura) escreve em vez disso um indicador em `$XDG_RUNTIME_DIR`, pelo que vem uma vez por sessão, e sem nenhum dos dois não é mostrado (`reminded` lê ambos). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} faz o mesmo quando um cofre é criado ou importado com o outro navegador instalado ([[everyday-tools#passwords]]), e `osyr passwords status` repete a linha de cada vez enquanto o interruptor estiver desligado. Olha primeiro para o interruptor e depois, de forma barata, se há uma versão no lugar (`looks_installed`; a verificação completa de cada ficheiro, `installed`, era demasiado lenta para um estado). Ver [[glossary#vault-reminder]].
 
 **Os nomes.** Nada no OSYR diz «Firefox» nas suas próprias etiquetas, mas as pessoas e os modelos dizem. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} reconhece Firefox, Mozilla, Mozilla Firefox e Firefox ESR em qualquer caixa (e «other browser» nas sete línguas; uma palavra a mais, como «firefox beta», não é reconhecida), e `find` escolhe então o outro navegador, a não ser que exista uma aplicação com exatamente esse id. `osyr app list` mostra a sua linha como «Firefox» com o seu estado: instalado, ainda por descarregar, a ser descarregado agora ou não seguro para abrir (`other_browser_state`, que não muda nada). Quando o lançador responde com o código 75 (`INSTALLING`, está a ser descarregado) `osyr app run` diz-o e não é uma falha. `osyr box install firefox` continua a funcionar, mas a sua pista diz que o OSYR já tem o Firefox como o outro navegador ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). A cache do outro navegador fica junto ao seu perfil (`cache_dir`; o lançador define `XDG_CACHE_HOME`), e não em `~/.cache/mozilla`, onde a v0.69.0 a deixou. `own_processes` lê `/proc` uma só vez para toda a lista de aplicações, que era lenta com o navegador aberto.
+
+### Fechá-lo por ordem, para que as janelas voltem {#other-browser-quit}
+
+*Novo na v0.75.0.* O Firefox tem uma definição própria, «Abrir as janelas e separadores anteriores». Não funcionava
+quando a pessoa terminava a sessão ou desligava o computador: todos os programas recebiam SIGTERM (o sinal que pede a um
+programa que termine) no mesmo momento, e o Firefox ESR 153 morre logo com ele, sem anotar as janelas abertas. Quando as
+suas janelas são fechadas uma a uma, ele termina sozinho e guarda-as todas. Por isso o OSYR fecha as janelas dele antes
+de a sessão terminar, em
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#quit_in_order}}:
+
+1. procura a cópia em execução da própria pessoa (`_ours`: o processo dela, este perfil, o ficheiro de programa do
+   instalador). Se não houver nenhuma, volta logo;
+2. lê se a pessoa escolheu reabrir as últimas janelas (`reopens` lê o `prefs.js` do perfil, nunca o escreve) e, se sim,
+   mantém em memória a última gravação delas feita pelo próprio navegador (`recovery.jsonlz4`);
+3. pede ao sway que feche todas as janelas desse processo e espera enquanto elas continuarem a fechar (se o sway já
+   desapareceu, o Firefox está a terminar sozinho e o SIGTERM só vem ao fim de 5 segundos, `NO_SCREEN`);
+4. se nenhuma janela fechar durante 3 segundos (`STUCK`), geralmente porque uma página pergunta «sair desta página?»,
+   envia SIGTERM, e {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#put_back}} repõe a gravação do
+   passo 2 no lugar de uma posterior que só tem as janelas que sobraram. O que mudou depois dessa gravação perde-se. No
+   caso de uma pessoa que **não** reabre as janelas, pede uma segunda vez antes do SIGTERM, porque depois de um fim
+   não limpo o Firefox traria de volta janelas que ela escolheu não ver;
+5. espera no máximo 15 segundos no total (`QUIT_WAIT`) e nunca envia SIGKILL. O registo recebe uma linha, só com
+   códigos e contagens.
+
+Três momentos chamam-no:
+
+| Quando | Quem o chama |
+| --- | --- |
+| «Log out» (Terminar sessão) | o `osyr-logout`, antes de o sway terminar ([[login-and-session#logout]]) |
+| o ambiente de trabalho terminou de outra forma | o `osyr-session`, antes de sair |
+| o computador é desligado ou reiniciado, seja como for pedido | a unidade {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-other-browser-quit@.service}} |
+
+A unidade corre como a pessoa, não como root, e faz o seu trabalho quando é **parada**
+(`ExecStop=osyr-other-browser --quit`, `TimeoutStopSec=20`). O gestor de utilizador de cada pessoa que inicia sessão
+traz uma consigo
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-other-browser.conf}}). O resto é só uma ordem.
+O systemd para as coisas na ordem inversa à do arranque, por isso a unidade arranca depois de
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-session-end.target}}, e cada sessão de início
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/session-.scope.d/osyr-session-end.conf}}) e cada consola de texto
+vêm antes desse alvo. Num encerramento, o Firefox é fechado primeiro, enquanto o sway ainda corre, e as sessões são
+paradas depois.
+
+**Juntar as janelas outra vez.** No arranque seguinte, o Firefox abre cada janela na área de trabalho que a pessoa está
+a ver nesse momento. O `launch` pergunta a
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#restores}} antes de arrancar o navegador: vão voltar
+janelas, por causa da definição ou porque o último fim não foi limpo? Se sim, o `place` continua depois da primeira
+janela até não chegar nenhuma durante 4 segundos (`SETTLE`), no máximo 20 segundos no total, e leva cada uma, uma vez,
+para a área de trabalho do navegador. Uma janela que a pessoa depois leve para outro lado fica lá.
+
+O OSYR nunca liga a definição: essa é a escolha da pessoa, e nenhuma política da imagem lhe toca. As outras janelas da
+área de trabalho, as do próprio OSYR, têm a sua maneira de voltar ([[desktop#restore]]).
 
 ## O que isto não faz {#limits}
 
@@ -436,4 +487,6 @@ livre pelo seu pid. Iniciado pelo assistente, abre vazio:
 - `osyr app type` não consegue saber se uma janela pede um segredo a não ser pelo seu título.
 - Os programas da caixa não são atualizados pela atualização do OSYR ([[updates]]); `osyr box update` fá-lo, e só
   quando pedido.
+- Quando uma janela do outro navegador não fechou a tempo, as suas janelas voltam como estavam na última gravação do
+  navegador, não no último segundo; e se ele não terminar nos 15 segundos, o OSYR não espera mais.
 - O assistente não lê nem controla o outro navegador, a não ser que a pessoa o ligue; a sua cadeia de confiança está descrita em `docs/SECURITY.md`, camada 17.

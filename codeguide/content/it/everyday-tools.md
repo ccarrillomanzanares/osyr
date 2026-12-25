@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -87,7 +87,7 @@ cartella). Comandi: `now`, `list`, `files`, `status`, `verify`, `restore`, `forg
 - I file vengono tagliati in pezzi (`PIECE`, 4 MB) e i pezzi vengono scritti in pacchetti (`PACK`, circa 32 MB). Un'istantanea (snapshot) si
   chiama con data e ora e una breve sigla esadecimale (`SNAP_RE`). Il primo backup crea la chiave.
 - `NEVER` elenca ciò che viene lasciato fuori: `.cache`, il cestino, l'archivio del box (`.local/share/containers`), le chiavi e lo
-  stato del backup stesso, i dati del sync e l'indice di ricerca. Anche i file dei modelli (`MODEL_EXT`) vengono saltati.
+  stato del backup stesso, i dati del sync, l'indice di ricerca e la registrazione delle finestre dell'ultima sessione (`osyr ui restore`, [[desktop]]). Anche i file dei modelli (`MODEL_EXT`) vengono saltati.
 - `now`, `verify` e `restore` girano **in secondo piano** e finiscono con un avviso, a meno di `--wait`.
 - `restore` chiede prima e **non cancella nulla**: riporta i file nella cartella personale (o in un'altra cartella con `--to`). Un
   file diverso da quello del backup viene prima messo da parte in `~/.local/share/osyr/backup-aside` (`ASIDE`), non perso.

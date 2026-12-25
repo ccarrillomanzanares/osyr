@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -15,7 +15,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 
 ## Digiti, la chat prepara il turno {#prepare}
 
-1. **osyr-chat** legge la tua riga e la passa a `Agent.turn`
+1. **osyr-chat** legge la tua riga (un testo incollato lì aspetta il tuo Invio) e la passa a `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Un *turno* è tutto ciò che va dalla tua
    domanda alla risposta finale. Il metodo aggiunge le tue parole alla conversazione e azzera le note dell'ultimo
    turno: l'elenco delle cose a cui hai detto no, il conteggio delle chiamate ripetute e il segno "contaminato". Un turno è
@@ -70,7 +70,7 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 9. Il nostro comando supera quei controlli. Ora la chat decide se chiedere. `is_read_only` è vero per i comandi che
    si limitano a guardare (`net status`, `ai list`...); `ui brightness` con un numero *cambia* qualcosa, quindi non è
    di sola lettura. La chat stampa la domanda nella finestra: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (Eseguire ...?) (`ask` in `osyr-chat`). Se hai chiesto da un'altra finestra (premi per parlare, il prompt flottante), la domanda viene posta
+   (Eseguire ...?) (`ask` in `osyr-chat`). Rispondono solo i tasti premuti dopo che la domanda è sullo schermo: ciò che hai digitato o incollato prima no. Se hai chiesto da un'altra finestra (premi per parlare, il prompt flottante), la domanda viene posta
    invece nel prompt flottante, a cui si risponde con un tasto premuto da solo ([[voice-anywhere#questions]]).
 10. La tua risposta è una di tre. **y** lo esegue una volta. **a** (always, sempre) salva una regola nel file proprio della persona
     (`shell.add`); la regola è creata da `always_key`, che per `ui` e `audio` lascia fuori il livello, così "sempre" per

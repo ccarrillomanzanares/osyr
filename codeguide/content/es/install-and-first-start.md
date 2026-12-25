@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -39,7 +39,7 @@ La imagen se entrega con una contraseña conocida: la cuenta `osyr` y la cuenta 
 
 ### Las preguntas {#questions}
 
-En orden: qué disco; un resumen de lo que hay en él y de la disposición nueva; el nombre del disco para confirmar; **¿cifrar `/home`?** (sí, por omisión); si es que sí, la **frase de arranque** (`passphrase_problem()`: al menos `MIN_PASSPHRASE = 12` caracteres, no los mismos pocos caracteres una y otra vez, nada hecho sobre todo de «osyr», un nombre de usuario, palabras de contraseñas comunes, filas del teclado o cuentas; cuenta la longitud, no las clases de caracteres); el nombre de usuario y la contraseña de la **primera persona**; y, si está cifrado, la **clave de recuperación**. La persona tiene que volver a escribir un grupo de la clave, elegido al azar (`show_recovery_key()`), antes de que se borre nada. Con `--passphrase-file` la clave se escribe en cambio en un archivo nuevo (`--recovery-key-file`, modo 0600). La frase es para el hogar: se pide en cada arranque, y cada persona sigue teniendo su propia contraseña.
+Lo que se escribió o se pegó antes de una pregunta corriente se descarta, no se toma como respuesta (`yesno.typed`). En orden: qué disco; un resumen de lo que hay en él y de la disposición nueva; el nombre del disco para confirmar; **¿cifrar `/home`?** (sí, por omisión); si es que sí, la **frase de arranque** (`passphrase_problem()`: al menos `MIN_PASSPHRASE = 12` caracteres, no los mismos pocos caracteres una y otra vez, nada hecho sobre todo de «osyr», un nombre de usuario, palabras de contraseñas comunes, filas del teclado o cuentas; cuenta la longitud, no las clases de caracteres); el nombre de usuario y la contraseña de la **primera persona**; y, si está cifrado, la **clave de recuperación**. La persona tiene que volver a escribir un grupo de la clave, elegido al azar (`show_recovery_key()`), antes de que se borre nada. Con `--passphrase-file` la clave se escribe en cambio en un archivo nuevo (`--recovery-key-file`, modo 0600). La frase es para el hogar: se pide en cada arranque, y cada persona sigue teniendo su propia contraseña.
 
 ### Qué construye {#layout}
 
@@ -169,7 +169,7 @@ Los secretos nunca van en una línea de órdenes. El programa escribe también u
 La carpeta personal de cada persona empieza con dos archivos, `.bashrc` y `.bash_profile`, de una sola fuente: {{dir:board/osyr/rootfs-overlay/usr/share/osyr/skel/}}. `post-build.sh` los instala en `/etc/skel`, que `osyr-homekey create` copia en cada carpeta personal cifrada nueva, y en `/home/osyr` para la memoria USB ([[build-and-image#postbuild]]).
 
 - `.bash_profile` lee `.bashrc`, y si no hay ninguna sesión gráfica en marcha y el terminal es `/dev/tty1`, ejecuta `exec /usr/bin/osyr-session`. Así es como un inicio de sesión en la primera consola se convierte en un escritorio ([[when-you-log-in]]).
-- `.bashrc` fija un prompt con colores y dos alias, `ls` con colores y `chat` para `osyr-chat`, solo en shells interactivos, y carga la compleción con Tab de la orden `osyr` ([[osyr-cli#completion]]).
+- `.bashrc` fija un prompt con colores y dos alias, `ls` con colores y `chat` para `osyr-chat`, solo en shells interactivos, y carga la compleción con Tab de la orden `osyr` ([[osyr-cli#completion]]) y Ctrl+Z / Ctrl+Y para deshacer y rehacer lo que escribes en el prompt ([[desktop]]).
 
 Los archivos de una carpeta personal son de la persona, y root nunca debe escribir allí: un enlace plantado en una carpeta personal podría hacer que root cambiara otra cosa. Por eso las actualizaciones no pueden cambiar estos archivos directamente. En su lugar, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-skel-sync}} se ejecuta **como la persona**, llamado por `osyr-session` en cada inicio de sesión, y llama a `sync()` en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/skel.py}}. Sigue la misma regla a tres bandas que el actualizador de código, con tres copias de cada archivo: la entregada ahora (*new*), la entregada copiada la última vez (*base*, guardada en `~/.local/state/osyr/skel-base`) y el archivo de la persona (*current*):
 

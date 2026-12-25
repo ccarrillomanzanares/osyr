@@ -2,7 +2,7 @@
 id: commands
 title: Totes les ordres d'osyr
 summary: La llista completa d'ordres d'osyr, llegida de l'analitzador de la línia d'ordres mateixa quan es va construir aquesta guia, amb el fitxer que implementa cadascuna i el capítol que l'explica.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Aquesta llista no s'escriu a mà: el constructor de la guia demana a l'analitzador de l'ordre `osyr` totes les ordres i
@@ -10,7 +10,7 @@ subordres ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parse
 codi des del qual es va construir. Cada espai es registra des del seu propi mòdul (una funció `register`); la columna
 «Code» és el mòdul la funció del qual executa l'ordre. Els textos d'ajuda són els de l'analitzador mateix, en anglès.
 
-Els passos marcats com a interns els executa el sistema mateix (a l'arrencada, l'escriptori) i s'amaguen de l'ajuda de l'assistent.
+Els passos marcats com a interns els executa el sistema mateix (a l'arrencada, l'escriptori) i s'amaguen de l'ajuda de l'assistent; `ui restore` és només teu, i l'assistent no el té.
 Com funciona la línia d'ordres s'explica a [[osyr-cli]].
 
 ## Com llegir la llista {#read}

@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -131,8 +131,8 @@ Tres fitxers més la limiten:
   carpeta de treball de la pantalla, i posa cada carpeta personal de `/home` en mode 0700.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} posa `KillUserProcesses=yes`: quan una
-sessió acaba, no queda res d'aquell usuari en marxa. Per a l'usuari de la pantalla això neteja; per a les persones és el que
-permet bloquejar la seva carpeta personal en tancar la sessió.
+sessió acaba, no queda res d'aquell usuari en marxa. Per a l'usuari de la pantalla això neteja; per a les persones treballa
+al costat d'`osyr-homekey close`, que acaba ell mateix els seus programes abans de bloquejar la carpeta personal ([[people-and-homes#sweep]]).
 
 ## La pantalla: osyr-greeter {#greeter}
 
@@ -326,7 +326,10 @@ igualment `user-units fail IMPORT` mitjançant `osyr-trace`. `osyr-call-ring` i 
 escriure al llançador (Súper+D). Primer pregunta, a la llengua de la persona, amb el menú del llançador
 (`osyr-menu`): «Cancel» (Cancel·la) és la primera línia, després «Log out» (Tanca la sessió), després els títols de les finestres obertes (`windows()` llegeix
 l'arbre de sway; com a màxim `MAX_LISTED` = 8, després «and N more», i N més), perquè el seu treball sense desar es perd. Escape o «Cancel»
-no canvia res. En «Log out», `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
+no canvia res. En «Log out», `close_browser()` primer fa que l'altre navegador (Firefox) tanqui les seves finestres en ordre mentre
+encara tenen una pantalla, perquè puguin tornar la propera vegada ([[the-box#other-browser-quit]]): espera com a màxim 15
+segons, gens quan aquest navegador no està en marxa, i una fallada s'anota al registre (`BROWSER_STILL_RUNNING`,
+`BROWSER_QUIT_FAILED`) però mai no atura el tancament de sessió. Després `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
 mitjançant un enllaç), i executa `swaymsg exit`; si sway no ho accepta, la marca es treu de nou i un avís diu que la
 sessió continua oberta. Un `exit` fallit compta igualment com a acceptat si sway ja no respon just després (`sway_answers()` pregunta `swaymsg -t get_version` fins a tres vegades): sway sovint acaba abans d'enviar la resposta a `exit`, i sense això la marca es trauria encara que la sessió s'estigués tancant. `osyr-logout --now` se salta la pregunta. Fora de l'escriptori es nega (sortida 2,
 `NOT_IN_DESKTOP`).
@@ -341,8 +344,14 @@ de temps ha estat en marxa sway:
 | en un ordinador instal·lat (hi és `/etc/osyr/install.conf`): sway ha funcionat almenys 10 segons i després ha fallat (una caiguda) | diu «the desktop stopped» (l'escriptori s'ha aturat) amb el camí del registre, escriu un rastre (`session crash-end`), espera 5 segons i surt: la sessió acaba, la carpeta personal es bloqueja i torna la pantalla d'inici de sessió |
 | sway no ha pogut arrencar o ha acabat en menys de 10 segons, o qualsevol fallada al llapis USB | un shell a tty1 amb el camí del registre i «Type 'exec osyr-session' to retry» (escriu «exec osyr-session» per tornar-ho a provar), l'única manera de reparar, mai un bucle d'inici de sessió |
 
+Un escriptori que s'ha acabat sense `osyr-logout` (la segona i la tercera fila) no ha tancat abans l'altre navegador. Aquest
+navegador llavors s'està acabant sol i anota les finestres obertes, de manera que `osyr-session` l'espera (`browser_quit`,
+amb el mateix màxim de 15 segons) abans de sortir, ja que el final de la sessió atura tots els programes de cop. Després
+d'`osyr-logout` no espera una segona vegada. Quan l'ordinador s'apaga o es reinicia, una unitat del sistema fa aquesta
+feina abans que s'aturin les sessions ([[the-box#other-browser-quit]]).
+
 Com que `~/.bash_profile` va arrencar `osyr-session` amb `exec`, la seva sortida acaba l'inici de sessió: PAM tanca la sessió
-(`osyr-homekey close` acaba els programes de la persona i treu la clau de la carpeta personal, [[people-and-homes#sweep]]) i greetd
+(`osyr-homekey close` acaba els programes de la persona i treu la clau de la carpeta personal, tret que tingui una altra sessió oberta, [[people-and-homes#sweep]]) i greetd
 mostra de nou la pantalla d'inici de sessió, que `osyr-getty` veu com el fitxer de preparat que torna (vegeu «Vigilar la pantalla»). Al llapis USB l'inici de sessió automàtic arrenca de nou l'escriptori.
 
 Una caiguda en un ordinador instal·lat acaba la sessió perquè un shell deixat a tty1 amb la carpeta personal oberta seria una manera

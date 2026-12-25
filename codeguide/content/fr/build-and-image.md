@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -48,6 +48,7 @@ Un **defconfig** est la forme courte d'une configuration Buildroot : seulement l
 - **Un dossier par paquet** (`BR2_PER_PACKAGE_DIRECTORIES`) : Buildroot construit plusieurs paquets en même temps, chacun dans sa propre copie de ses dépendances. C'est rapide, et cela cause le seul problème dont la construction doit se garder : voir [[build-and-image#stale|Copies périmées]].
 - **Noyau 6.18.10**, avec notre configuration (section suivante), **GRUB** pour BIOS et UEFI, et la **racine ext4** de 7168 Mo (`BR2_TARGET_ROOTFS_EXT2_SIZE`) étiquetée `osyr-root`.
 - **Où entrent nos propres fichiers :** `BR2_ROOTFS_OVERLAY` (la surcouche), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la table de Buildroot et {{file:board/osyr/permissions.txt}}), et les deux scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` et `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Collage encadré** (bracketed paste) dans [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), pour qu'un saut de ligne collé n'exécute pas de commande ([[desktop#editkeys]]).
 - **Langues locales :** sept langues sont générées (`BR2_GENERATE_LOCALE`), les mêmes sept que dans le reste d'OSYR.
 - **Bibliothèques pour un programme qu'OSYR ne construit pas :** GTK 3 (Wayland et X11, sans Broadway), trois petites
   bibliothèques X et GnuPG 2, pour l'autre navigateur, qui est téléchargé plus tard ([[the-box#other-browser]]).
@@ -83,7 +84,9 @@ Deux fichiers font voir les dossiers à Buildroot. {{file:Config.in}} liste le `
 {{file:external.mk}} est lu par Buildroot après toutes les recettes de paquets. Il inclut d'abord chaque `package/*/*.mk` à nous, puis ajoute des options à des paquets que Buildroot a déjà, sans les copier. Ses changements :
 
 - **llama.cpp** (le programme qui fait tourner le modèle) est construit avec `GGML_CPU_ALL_VARIANTS` et `GGML_BACKEND_DL` : au lieu d'un seul programme, il fournit une famille de petites bibliothèques, une par génération de processeur (AVX1 sur un vieil AMD, AVX-512 sur un Intel récent). Au démarrage, le programme choisit la plus rapide que le processeur sait exécuter. C'est ainsi qu'une construction de base reste rapide. Le moteur Vulkan (carte graphique) a besoin du compilateur de shaders `host-shaderc`, que `external.mk` commande aussi. [[model-server]] explique comment le modèle tourne ensuite.
-- **Les étiquettes de foot** (v0.74.0) : `FOOT_OSYR_URL_LABELS`, un hook de post-correctif du même genre, applique les deux correctifs de {{dir:board/osyr/patches/foot}} (les étiquettes de saut du mode URL portent l'adresse où le lien mène vraiment, et une étiquette que le bord de la fenêtre couperait se déplace vers la gauche). Une image construite avant eux demande `make foot-dirclean`. Leur raison d'être est dans [[desktop#small]].
+- **foot** (le terminal) : `FOOT_OSYR_URL_LABELS`, un hook de post-correctif du même genre, applique les quatre correctifs de {{dir:board/osyr/patches/foot}} : deux pour les étiquettes de saut du mode URL ([[desktop#small]]) et deux pour la copie et la sélection à la souris ([[desktop#editkeys]]). Un foot construit avant eux demande `make foot-dirclean`.
+- **wmenu** (les invites en haut de l'écran) : `WMENU_OSYR_KEYMAP` applique les deux correctifs de {{dir:board/osyr/patches/wmenu}} : l'un pour qu'il ne plante pas quand le clavier qui l'a lancé a disparu, l'autre pour les touches d'édition ([[desktop#editkeys]]). Une construction plus ancienne demande `make wmenu-dirclean`.
+- **bash** : `BASH_OSYR_SYSTEM_BASHRC` applique {{dir:board/osyr/patches/bash}}, qui fait lire `/etc/bash.bashrc` à tout shell interactif. Il va avec le `BR2_PACKAGE_READLINE_BRACKETED_PASTE` du defconfig ; une construction plus ancienne demande `make bash-dirclean` et `make readline-dirclean`.
 - **SQLite** avec la recherche en texte intégral (`-DSQLITE_ENABLE_FTS5`), dont la recherche de documents a besoin et que Buildroot ne propose pas.
 - **CUPS et SANE** (impression et numérisation) sont allégés après l'installation : les pages web, les moteurs et le démon de numérisation réseau sont supprimés, ne laissant que l'impression et la numérisation sans pilote.
 - **Le navigateur Falken :** les correctifs du navigateur `cog` (`package/falken-browser-ext/cog/*.patch`, dans l'ordre : le chemin du bac à sable, le titre de la fenêtre, les fenêtres surgissantes comme vues à part, le certificat client, le fichier et les touches de la barre d'onglets, Ctrl+T pour un nouvel onglet, la marque d'un oui à un certificat gardé, les boutons enfoncés dans les événements du pointeur, le presse-papiers du bureau, le sélecteur de fichiers d'une page) sont appliqués quand `falken-browser-ext` est activé. Le même paquet emballe aussi l'extension de l'autre navigateur : `falken-browser-ext.mk` lance `firefox/pack.py` sur `firefox/src` et `reader.js`, et installe l'unique fichier `falken-browser.xpi` dans `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

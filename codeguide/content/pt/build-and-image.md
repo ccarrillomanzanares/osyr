@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -70,6 +70,8 @@ Um **defconfig** é a forma curta de uma configuração do Buildroot: apenas as 
   ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (a tabela do Buildroot e
   {{file:board/osyr/permissions.txt}}), e os dois scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` e
   `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Colagem delimitada** no [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), para que uma
+  quebra de linha colada não execute um comando ([[desktop#editkeys]]).
 - **Locales:** são geradas sete línguas (`BR2_GENERATE_LOCALE`), as mesmas sete do resto do OSYR.
 - **Bibliotecas para um programa que o OSYR não constrói:** GTK 3 (Wayland e X11, sem Broadway), três pequenas
   bibliotecas X e o GnuPG 2, para o outro navegador, que é descarregado mais tarde ([[the-box#other-browser]]).
@@ -132,7 +134,15 @@ alterações:
   num Intel novo). No arranque, o programa escolhe a mais rápida que o CPU consegue correr. É assim que uma construção
   de base continua a ser rápida. O backend Vulkan (placa gráfica) precisa do compilador de shaders `host-shaderc`, que
   o `external.mk` também encomenda. O [[model-server]] explica como o modelo corre depois.
-- **As etiquetas do foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, um gancho de pós-remendo do mesmo tipo, aplica os dois remendos de {{dir:board/osyr/patches/foot}} (as etiquetas de salto do modo URL trazem o endereço para onde a ligação vai de facto, e uma etiqueta que a margem da janela cortaria move-se para a esquerda). Uma imagem construída antes precisa de `make foot-dirclean`. Para que servem está em [[desktop#small]].
+- **foot** (o terminal): `FOOT_OSYR_URL_LABELS`, um gancho pós-patch do mesmo tipo, aplica os quatro patches em
+  {{dir:board/osyr/patches/foot}}: dois para as etiquetas de salto do modo URL ([[desktop#small]]) e dois para copiar e
+  para selecionar com o rato ([[desktop#editkeys]]). Um foot construído antes deles precisa de `make foot-dirclean`.
+- **wmenu** (as perguntas no topo do ecrã): `WMENU_OSYR_KEYMAP` aplica os dois patches em
+  {{dir:board/osyr/patches/wmenu}}: um para que não rebente quando o teclado que o arrancou já não existe, outro para
+  as teclas de edição ([[desktop#editkeys]]). Uma construção mais antiga precisa de `make wmenu-dirclean`.
+- **bash**: `BASH_OSYR_SYSTEM_BASHRC` aplica {{dir:board/osyr/patches/bash}}, que faz com que todas as shells
+  interativas leiam `/etc/bash.bashrc`. Vai a par do `BR2_PACKAGE_READLINE_BRACKETED_PASTE` do defconfig; uma
+  construção mais antiga precisa de `make bash-dirclean` e de `make readline-dirclean`.
 - **SQLite** com pesquisa de texto completo (`-DSQLITE_ENABLE_FTS5`), de que a pesquisa de documentos precisa e que o
   Buildroot não oferece.
 - **CUPS e SANE** (impressão e digitalização) são reduzidos depois da instalação: páginas web, backends e o daemon de

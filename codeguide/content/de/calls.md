@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}

@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -34,7 +34,7 @@ paquet) i cada mòdul té una funció `register(sub)`. Afegeix el seu propi suba
 `sub.add_parser(name, help=...)`, afegeix les seves subordres i opcions, i hi enllaça la funció que executa cadascuna
 amb `set_defaults(func=...)`. `ui` n'és un bon exemple: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}}
 registra ell mateix `brightness`, `keyboard`, `clock` i `screenshot`, i demana a `idle`, `theme` i `display` que afegeixin les
-seves ([[desktop]]).
+seves ([[desktop]]). També hi afegeix `ui restore`, una ordre només de la persona: es deixa fora quan l'analitzador es construeix dins del xat (`PERSON_COMMANDS` a `ui.py`, o `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} és l'únic lloc on existeix la llista d'espais.
 Importa cada mòdul i crida el seu `register`, en una sola llista fixa (gairebé alfabètica); `people` ([[people-and-homes]]) es
@@ -164,7 +164,7 @@ La versió que mostra és `newest()` de `changes.md`, amb el `build-info` de la 
 
 | Fitxer | Què dona |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` i `always()`: una resposta escrita a una pregunta en les set llengües (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una resposta buida és el valor per defecte de la pregunta. Escrit després que «oui» i «ja» es prenguessin per un no |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` i `always()`: una resposta escrita a una pregunta en les set llengües (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una resposta buida és el valor per defecte de la pregunta. Escrit després que «oui» i «ja» es prenguessin per un no. `typed()` fa la pregunta d'una ordre en lloc d'`input()`: només compten les tecles premudes després de la pregunta, i un text enganxat espera l'Intro |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | llegeix una contrasenya mostrant un `*` per caràcter; Retrocés i Ctrl+U funcionen |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dona al procés el seu propi nom a `ps`, `pgrep` i `top`, de manera que `pkill python3` mai acabi l'assistent ni els serveis d'OSYR |
 

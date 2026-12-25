@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -343,6 +343,13 @@ nome viene risolto una volta e si usa quell'indirizzo), con un limite di dimensi
 c'è un proxy o la cronologia è in pausa. L'immagine viene decodificata in `bubblewrap` senza rete (solo ICO, PNG, GIF, JPEG o
 WebP) in esattamente 4096 byte di 32x32 pixel, e messa in cache nella cartella dei dati (al massimo 500, scaricate di nuovo dopo una
 settimana). La barra disegna solo un file di quella dimensione esatta, e solo quando l'origine che disegna è quella della scheda.
+
+**Cartelle private.** Le cartelle proprie del browser le crea e le controlla `private_dir`, una in `browser_app.py` e una
+in `browser_icon.py`: una cartella che è un link viene rifiutata, ed è aperta solo al suo proprietario (modalità 0700).
+Dalla v0.75.0 anche ogni cartella mancante lungo il percorso viene creata con quella modalità
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). `os.makedirs` di Python
+dà la modalità solo all'ultima cartella, quindi la prima volta che il browser creava `~/.local/share/falken`, quella
+cartella restava aperta agli altri account fino all'avvio successivo.
 
 **Una correzione nel display.** {{dir:board/osyr/patches/wpebackend-fdo/}} contiene una patch a WPEBackend-fdo, la libreria che dà al processo web
 del motore il suo display, applicata da `external.mk`. Senza di essa, un processo web riusato dopo una navigazione tra siti diversi era tagliato fuori dal display e la scheda non mostrava nessuna pagina nuova.

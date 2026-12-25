@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -48,6 +48,8 @@ Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzi
 - **Una cartella per pacchetto** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot costruisce più pacchetti nello stesso tempo, ciascuno nella propria copia delle sue dipendenze. È veloce e causa l'unico problema da cui la build deve difendersi: vedi [[build-and-image#stale|Copie vecchie]].
 - **Kernel 6.18.10**, con la nostra configurazione (prossima sezione), **GRUB** per BIOS e UEFI, e la **radice ext4** di 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con etichetta `osyr-root`.
 - **Dove entrano i nostri file:** `BR2_ROOTFS_OVERLAY` (l'overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la tabella di Buildroot e {{file:board/osyr/permissions.txt}}), e i due script `BR2_ROOTFS_POST_BUILD_SCRIPT` e `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Incolla delimitato** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), così che
+  un'interruzione di riga incollata non esegua un comando ([[desktop#editkeys]]).
 - **Lingue:** vengono generate sette lingue (`BR2_GENERATE_LOCALE`), le stesse sette del resto di OSYR.
 - **Librerie per un programma che OSYR non costruisce:** GTK 3 (Wayland e X11, niente Broadway), tre piccole librerie X
   e GnuPG 2, per l'altro browser, che viene scaricato più tardi ([[the-box#other-browser]]).
@@ -87,7 +89,15 @@ Due file fanno vedere le cartelle a Buildroot. {{file:Config.in}} elenca il `Con
   le patch in {{dir:board/osyr/patches/llama-cpp}} (oggi una: i checkpoint di contesto di uno slot vengono scartati insieme al suo prompt) con `APPLY_PATCHES` di Buildroot, nello stesso
   modo in cui si applicano le altre cartelle di patch sotto `board/osyr/patches/`. Un llama.cpp costruito prima dell'esistenza della patch richiede `make llama-cpp-dirclean`. Ciò che la patch corregge è in
   [[model-server#saved-prompts]].
-- **Le etichette di foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, un hook post-patch dello stesso tipo, applica le due patch di {{dir:board/osyr/patches/foot}} (le etichette di salto della modalità URL portano l'indirizzo a cui il link va davvero, e un'etichetta che il bordo della finestra taglierebbe si sposta a sinistra). Un'immagine costruita prima richiede `make foot-dirclean`. A cosa servono è in [[desktop#small]].
+- **foot** (il terminale): `FOOT_OSYR_URL_LABELS`, un hook post-patch dello stesso tipo, applica le quattro patch di
+  {{dir:board/osyr/patches/foot}}: due per le etichette di salto della modalità URL ([[desktop#small]]) e due per
+  copiare e per selezionare con il mouse ([[desktop#editkeys]]). Un foot costruito prima richiede `make foot-dirclean`.
+- **wmenu** (le richieste in cima allo schermo): `WMENU_OSYR_KEYMAP` applica le due patch di
+  {{dir:board/osyr/patches/wmenu}}: una perché non vada in crash quando la tastiera che l'ha avviato non c'è più, una
+  per i tasti di modifica ([[desktop#editkeys]]). Una compilazione più vecchia richiede `make wmenu-dirclean`.
+- **bash**: `BASH_OSYR_SYSTEM_BASHRC` applica {{dir:board/osyr/patches/bash}}, che fa leggere `/etc/bash.bashrc` a ogni
+  shell interattiva. Va insieme a `BR2_PACKAGE_READLINE_BRACKETED_PASTE` del defconfig; una compilazione più vecchia
+  richiede `make bash-dirclean` e `make readline-dirclean`.
 - **SQLite** con la ricerca a testo pieno (`-DSQLITE_ENABLE_FTS5`), di cui ha bisogno la ricerca nei documenti e che Buildroot non offre.
 - **CUPS e SANE** (stampa e scansione) vengono ridotti dopo l'installazione: pagine web, backend e il demone dello scanner di rete sono cancellati, lasciando solo la stampa e la scansione senza driver.
 - **Il browser Falken:** le patch del browser `cog` (`package/falken-browser-ext/cog/*.patch`, in ordine: il percorso della sandbox, il titolo della finestra, i popup come viste a sé, il certificato client, il file e i tasti della barra delle schede, Ctrl+T per una nuova scheda, il segno di un sì a un certificato tenuto, i pulsanti premuti negli eventi del puntatore, gli appunti della scrivania, il selettore di file di una pagina) vengono applicate quando `falken-browser-ext` è abilitato. Lo stesso pacchetto impacchetta anche l'estensione dell'altro browser: `falken-browser-ext.mk` esegue `firefox/pack.py` su `firefox/src` e `reader.js`, e installa l'unico file `falken-browser.xpi` in `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

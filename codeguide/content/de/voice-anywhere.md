@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
 short: Sprache überall
 summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -71,11 +71,11 @@ Super+A führt `osyr-voice ask` aus, das dem Chat `ASK_SIGNAL` (`SIGRTMIN+7`) se
 3. Er legt einen Socket im versteckten Laufzeitordner (`$XDG_RUNTIME_DIR/osyr/`, 0700) und ein Zufallstoken an, schreibt das Token dort in eine 0600-Datei und startet {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} in einem foot-Fenster (App-Id `osyr-ask`), in dessen Umgebung nur der Pfad dieser Datei steht (`OSYR_ASK_TOKEN_FILE`), nie das Token, und nie in seiner Befehlszeile. Das Fenster liest die Datei einmal und entfernt sie (`_take_token`), sodass nichts, was foot später startet, es hat.
 4. Er akzeptiert nur ein Gegenüber: einen Prozess desselben Benutzers, unterhalb des foot-Fensters, das er gestartet hat, der das Token sagt (in konstanter Zeit verglichen). Alles andere wird geschlossen und protokolliert.
 
-Das Fenster zeigt die letzten drei Wortwechsel (`HISTORY_EXCHANGES`), dann die Runde, wie sie geschrieben wird. Jede getippte Zeile wird als Nachricht `prompt` für den Chat eingereiht (`Server.line`) und wie die getippten Worte der Person behandelt. Eine Zeile, die wie ein Passwort aussieht, wird verweigert und nicht gesendet. Nur einige Chat-Befehle funktionieren dort (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` und ein paar weitere). `/stop`, Strg+C im Eingabefenster (als `/stop` gesendet) und `/talk off` wirken sofort, wie im Chat, und werden nie eingereiht (`control_line` in `osyr-chat`). Die anderen und jedes Passwort oder Geheimnis brauchen das eigene Fenster des Chats, und das Eingabefenster sagt es. Text, der an das Fenster gesendet wird, wird zweimal bereinigt (vom Chat und von `osyr-ask`): Nur druckbare Zeichen erreichen das Terminal, nie eine Steuersequenz, Markup oder ein Link. Escape in einer leeren Zeile schließt es.
+Das Fenster zeigt die letzten drei Wortwechsel (`HISTORY_EXCHANGES`), dann die Runde, wie sie geschrieben wird. Jede getippte Zeile wird als Nachricht `prompt` für den Chat eingereiht (`Server.line`) und wie die getippten Worte der Person behandelt. Eine Zeile, die wie ein Passwort aussieht, wird verweigert und nicht gesendet. Nur einige Chat-Befehle funktionieren dort (`SLASH_OK`: `/new`, `/talk`, `/look`, `/stop` und ein paar weitere). `/stop`, Strg+C im Eingabefenster (als `/stop` gesendet) und `/talk off` wirken sofort, wie im Chat, und werden nie eingereiht (`control_line` in `osyr-chat`). Die anderen und jedes Passwort oder Geheimnis brauchen das eigene Fenster des Chats, und das Eingabefenster sagt es. Text, der an das Fenster gesendet wird, wird zweimal bereinigt (vom Chat und von `osyr-ask`): Nur druckbare Zeichen erreichen das Terminal, nie eine Steuersequenz, Markup oder ein Link. Escape in einer leeren Zeile schließt es. Dort eingefügter Text ist eine Zeile und sendet sich nie selbst, und Strg+Z und Strg+Y machen das Getippte rückgängig und stellen es wieder her ([[desktop]]).
 
 ## Fragen gehen dorthin, wo die Person ist {#questions}
 
-Das `where_person` des Chats entscheidet, wo eine Einwilligungsfrage gestellt wird: im Terminal des Chats, solange das Fenster des Chats den Fokus hat, wie bisher; sonst im schwebenden Eingabefenster (`ask_in_prompt`, bei Bedarf geöffnet), mit der Tastenregel des Passwort-Tresors ([[everyday-tools]]):
+Das `where_person` des Chats entscheidet, wo eine Einwilligungsfrage gestellt wird: im Terminal des Chats, solange das Fenster des Chats den Fokus hat, wie bisher; sonst im schwebenden Eingabefenster (`ask_in_prompt`, bei Bedarf geöffnet), mit der Tastenregel des Passwort-Tresors ([[everyday-tools]]; vor der Frage getippte oder eingefügte Tasten werden zuerst verworfen):
 
 - ein zufälliger Buchstabe pro Auswahl (`KEYS`; nie Y, N oder andere Buchstaben, die man aus Gewohnheit leicht drückt);
 - ein Buchstabe zählt nur allein gedrückt, nachdem das Fenster den Fokus hatte und 2 Sekunden ohne Tasten vergangen sind;

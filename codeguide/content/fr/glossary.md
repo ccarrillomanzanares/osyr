@@ -2,7 +2,7 @@
 id: glossary
 title: Glossaire
 summary: Les mots que ce guide emploie, chacun expliqué en une phrase ou deux, avec le chapitre où il compte le plus.
-commit: 27a42373
+commit: 4d608411
 ---
 
 Chaque terme a sa propre ancre, si bien qu'un chapitre peut y renvoyer par `[[glossary#terme]]`. Les termes sont rangés dans l'ordre alphabétique de leur nom anglais (celui de l'ancre) ; le nom anglais est rappelé entre parenthèses quand il diffère. Quelques mots ont deux sens dans OSYR (emplacement, espace, manifeste, jeton, garde-fou) ; leurs entrées donnent les deux.
@@ -43,6 +43,10 @@ Un son de celui qui écoute ou un mot de « continue » (`mhm`, `uh huh`, `got i
 
 Un petit programme de téléphone SIP. Les appels téléphoniques ordinaires d'OSYR (`osyr call` avec un compte de fournisseur) passent par lui. Voir [[calls#sip]].
 
+### bash {#bash}
+
+Le shell : le programme qui lit les commandes tapées dans un terminal et les exécute. Voir [[desktop#editkeys]].
+
 ### Montage lié (bind mount) {#bind-mount}
 
 Faire apparaître le même dossier à un second chemin. OSYR l'utilise pour montrer les dossiers gardés sur le `/home` chiffré (clés wifi, appairages Bluetooth) à leurs endroits habituels sous `/var`. Voir [[boot-and-slots#privstate]].
@@ -50,6 +54,10 @@ Faire apparaître le même dossier à un second chemin. OSYR l'utilise pour mont
 ### La boîte (the box) {#box}
 
 Le conteneur de chaque personne avec Debian à l'intérieur, où les programmes supplémentaires s'installent avec les propres outils de Debian, puisqu'OSYR lui-même n'a pas de gestionnaire de paquets. Voir [[the-box]].
+
+### Collage encadré (bracketed paste) {#bracketed-paste}
+
+Le terminal marque où un texte collé commence et finit, si bien qu'un programme peut le distinguer de la frappe et qu'un saut de ligne à l'intérieur n'envoie ni n'exécute rien. Voir [[desktop#editkeys]].
 
 ### btusb {#btusb}
 
@@ -247,6 +255,10 @@ Le court fichier `board/osyr/kernel/osyr.fragment` qui ne liste que les options 
 
 La prise en charge par le noyau de l'exécution d'une machine virtuelle à presque pleine vitesse. Le QEMU du serveur de compilation n'en a pas, donc les tests d'image y sont lents. Voir [[tests-and-bench#qemu]].
 
+### Layer surface {#layer-surface}
+
+Une surface Wayland qui n'est pas une fenêtre ordinaire : un programme la place au-dessus ou à côté des fenêtres, comme une barre ou une liste au milieu de l'écran. Voir [[desktop#switcher]].
+
 ### Linger {#linger}
 
 Un réglage de systemd qui garde les services propres à une personne en marche après sa déconnexion. OSYR le retire à chaque démarrage, puisqu'il garderait un dossier personnel ouvert. Voir [[people-and-homes]].
@@ -374,6 +386,10 @@ Un programme qui fait semblant d'être un ordinateur entier. Les tests d'image d
 ### Appel silencieux {#quiet-call}
 
 Un appel à un outil d'application qui ne fait que lire et donne la même réponse à chaque fois, et ne lit ni le monde ouvert ni l'écran. Il ne compte pas comme un changement, et s'il est répété à l'identique on dit au modèle « Same as before ». Pas encore publié. Voir [[assistant#same-as-before]].
+
+### readline {#readline}
+
+La bibliothèque avec laquelle bash et d'autres programmes lisent une ligne tapée : s'y déplacer, l'historique, annuler. Voir [[desktop#editkeys]].
 
 ### Clé de récupération (recovery key) {#recovery-key}
 

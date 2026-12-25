@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -317,7 +317,7 @@ escriure un registre que no és a cap de les dues llistes. Les aplicacions de Fa
 lector. Després, cadascun opcional i apagat per defecte: imatges dels escriptoris, quina de les
 tres últimes captures s'inclou (màxim 4 MB cadascuna i 12 MB en total), i les cinc últimes converses dels
 últims set dies (`SEND_CHATS`, fins a 2 MB). Finalment **llista cada fitxer amb la seva mida i pregunta «Send this
-report?»** (Enviar aquest informe?). Sense terminal no puja res, tret que un programa que la persona ha iniciat sabent que envia un informe doni `--yes`.
+report?»** (Enviar aquest informe?). Sense terminal no puja res, tret que un programa que la persona ha iniciat sabent que envia un informe doni `--yes`. Cadascuna d'aquestes preguntes només es respon amb el que s'escriu després: el que s'havia escrit o enganxat abans es descarta.
 
 **Els escriptoris, un per un.** L'error sol ser en un altre escriptori que el que es veu. Quan el terminal és una finestra de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a cada espai de treball que té finestres, perquè la persona vegi el que es capturaria, pregunta sí o no per aquest (també amb `--shot-now`), fa la captura només amb un sí i al final torna a l'espai de treball i a la finestra que la persona tenia; el terminal de l'informe s'aparta al scratchpad mentre es fa la captura. Un escriptori amb una finestra de la caixa forta o d'un secret (també la seva petició de clau), el vídeo d'una trucada o la pantalla bloquejada ni tan sols es mostra; una contrasenya omplerta en una pàgina no ho impedeix (aquesta regla és només per a la captura de l'assistent): la persona veu l'escriptori, rep un recordatori de revisar-lo si hi ha hagut un farciment, i decideix. Sense sway, sense terminal o quan el terminal no és una finestra de sway, pregunta una vegada per la pantalla a la vista, com abans.
 

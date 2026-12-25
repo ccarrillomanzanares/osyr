@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Ce qui se passe quand vous tapez votre mot de passe sur l'écran de connexion
 summary: Pas à pas, de la liste des noms à votre bureau : osyr-getty, greetd, l'écran dessiné dans un terminal, les contrôles PAM, la clé de votre dossier personnel qui part vers le noyau, et osyr-session qui démarre sway.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Ce parcours est la connexion de tous les jours sur un OSYR **installé** : l'ordinateur a démarré, le volume chiffré `/home`
@@ -100,19 +100,21 @@ greetd remet le mot de passe à [[glossary#pam|PAM]], la bibliothèque Linux qui
     de shell (`osyr-skel-sync`), copie votre apparence vers l'écran de connexion en arrière-plan (`osyr-login-sync`), attend la
     carte graphique, choisit un moteur de rendu, et démarre **sway** avec {{file:board/osyr/rootfs-overlay/etc/sway/config}},
     sa sortie étant gardée dans un journal qui ne peut pas grandir sans limite (`osyr-logcap`, [[login-and-session#logcap]]).
-16. [[glossary#sway|sway]] démarre la barre, les notifications, le surveillant du presse-papiers, le service qui retient l'agencement des écrans ([[desktop#screens]]) et la barre d'onglets du navigateur (`osyr-tabbar`, [[falken-apps#tabbar]]), affiche un avis si l'autre navigateur n'a pas pu être tenu à jour ([[the-box#other-browser]]), et ouvre `osyr-console` sur le premier espace de travail :
+16. [[glossary#sway|sway]] démarre la barre, les notifications, le surveillant du presse-papiers, le service qui retient l'agencement des écrans ([[desktop#screens]]), celui qui rouvre les fenêtres de votre dernière session (`osyr ui restore watch`, [[desktop#restore]]), le sélecteur de fenêtres d'Alt+Tab (`osyr-switcher`, [[desktop#switcher]]) et la barre d'onglets du navigateur (`osyr-tabbar`, [[falken-apps#tabbar]]), affiche un avis si l'autre navigateur n'a pas pu être tenu à jour ([[the-box#other-browser]]), et ouvre `osyr-console` sur le premier espace de travail :
     les questions du premier démarrage si c'est votre première connexion, puis l'assistant ([[desktop]], [[assistant]]).
 
 ## Quand vous vous déconnectez {#logout}
 
 17. Vous appuyez sur Super+Maj+E (ou tapez `osyr-logout` dans le lanceur). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) liste vos fenêtres ouvertes, puisque leur travail non enregistré
-    est perdu, avec « Cancel » (Annuler) en premier. Quand vous choisissez « Log out » (Se déconnecter), il écrit un repère dans `$XDG_RUNTIME_DIR/osyr/` et dit à sway
-    de quitter.
+    est perdu, avec « Cancel » (Annuler) en premier. Quand vous choisissez « Log out » (Se déconnecter), il ferme d'abord l'autre navigateur, Firefox, dans l'ordre s'il est
+    ouvert, pour que ses fenêtres puissent revenir la prochaine fois (15 secondes au plus, [[the-box#other-browser-quit]]). Puis il
+    écrit un repère dans `$XDG_RUNTIME_DIR/osyr/` et dit à sway de quitter.
 18. sway se termine. **osyr-session** trouve le repère et quitte au lieu de laisser un shell sur tty1 (un shell n'est laissé que
     quand sway n'a pas pu démarrer, ou après tout échec sur la clé USB ; sur un ordinateur installé, un bureau qui plante termine la session de la même façon). Il a été lancé avec `exec`, donc votre connexion se termine avec lui. Puis
-    `pam_osyr_home.so` lance **osyr-homekey close**, qui termine vos programmes restants et retire votre clé du
-    noyau. greetd réaffiche l'écran de connexion, et osyr-getty refait le balayage une fois de plus, au cas où quelque chose serait resté.
+    `pam_osyr_home.so` lance **osyr-homekey close**. Si vous n'avez pas d'autre session ouverte, il demande à vos programmes restants
+    de se terminer, leur laisse jusqu'à 5 secondes, tue ce qui reste et retire votre clé du noyau : votre dossier personnel est verrouillé
+    avant la fin du programme de connexion ([[people-and-homes#sweep]]). greetd réaffiche l'écran de connexion, et osyr-getty refait le balayage une fois de plus, au cas où quelque chose serait resté.
     Voir [[login-and-session#logout]].
 
 :::why

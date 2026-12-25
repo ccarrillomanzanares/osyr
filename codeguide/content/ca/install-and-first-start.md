@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -63,7 +63,7 @@ Tots fan servir `factorypw.py`, que conté tres coses:
 
 ### Les preguntes {#questions}
 
-Per ordre: quin disc; un resum del que hi ha i de la disposició nova; el nom del disc per confirmar; **xifrar `/home`?** (sí per defecte);
+El que s'havia escrit o enganxat abans d'una pregunta senzilla es descarta, no es pren com a resposta (`yesno.typed`). Per ordre: quin disc; un resum del que hi ha i de la disposició nova; el nom del disc per confirmar; **xifrar `/home`?** (sí per defecte);
 si sí, la **contrasenya d'arrencada** (`passphrase_problem()`: com a mínim `MIN_PASSPHRASE = 12` caràcters, no els mateixos pocs
 caràcters una vegada i una altra, res fet majoritàriament d'«osyr», un nom d'usuari, paraules de contrasenya comunes, files del teclat o comptar; compta la longitud, no la mena de
 caràcters); el nom d'usuari i la contrasenya de la **primera persona**; i, si és xifrat, la **clau de recuperació**. La persona ha de
@@ -246,7 +246,7 @@ La carpeta personal de cada persona comença amb dos fitxers, `.bashrc` i `.bash
 
 - `.bash_profile` llegeix `.bashrc`, i si no hi ha cap sessió gràfica en marxa i el terminal és `/dev/tty1`, executa
   `exec /usr/bin/osyr-session`. Així un inici de sessió a la primera consola esdevé un escriptori ([[when-you-log-in]]).
-- `.bashrc` posa un indicador de colors i dos àlies, `ls` amb colors i `chat` per a `osyr-chat`, només en shells interactius, i carrega la compleció amb Tab de l'ordre `osyr` ([[osyr-cli#completion]]).
+- `.bashrc` posa un indicador de colors i dos àlies, `ls` amb colors i `chat` per a `osyr-chat`, només en shells interactius, i carrega la compleció amb Tab de l'ordre `osyr` ([[osyr-cli#completion]]) i Ctrl+Z / Ctrl+Y per desfer i refer el que escrius a l'indicador ([[desktop]]).
 
 Els fitxers d'una carpeta personal són de la persona, i root no hi ha d'escriure mai: un enllaç plantat en una carpeta personal podria fer que root canviï
 una altra cosa. Per tant les actualitzacions no poden canviar aquests fitxers directament. En canvi,

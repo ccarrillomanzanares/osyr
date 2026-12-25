@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: 27a42373
+commit: 4d608411
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -49,6 +49,10 @@ Un so de qui escolta o una paraula de «continua» (`mhm`, `uh huh`, `got it`). 
 Un programa de telèfon SIP petit. Les trucades de telèfon normals d'OSYR (`osyr call` amb un compte de proveïdor) hi passen. Vegeu
 [[calls#sip]].
 
+### bash {#bash}
+
+El shell: el programa que llegeix les ordres escrites en un terminal i les executa. Vegeu [[desktop#editkeys]].
+
 ### Muntatge bind {#bind-mount}
 
 Fer que la mateixa carpeta aparegui en un segon camí. OSYR ho fa servir per mostrar carpetes guardades a la `/home` xifrada (claus del wifi,
@@ -58,6 +62,11 @@ aparellaments Bluetooth) als seus llocs habituals sota `/var`. Vegeu [[boot-and-
 
 El contenidor de cada persona amb Debian a dins, on s'instal·len programes addicionals amb les eines pròpies de Debian, ja que el mateix
 OSYR no té gestor de paquets. Vegeu [[the-box]].
+
+### Enganxament delimitat (bracketed paste) {#bracketed-paste}
+
+El terminal marca on comença i on acaba un text enganxat, de manera que un programa el pot distingir del que s'escriu i un salt de línia
+a dins no envia ni executa res. Vegeu [[desktop#editkeys]].
 
 ### btusb {#btusb}
 
@@ -298,6 +307,11 @@ cadascuna. Vegeu [[build-and-image#kernel]].
 El suport del kernel per executar una màquina virtual a gairebé tota velocitat. El QEMU del servidor de compilació no en té, de manera que les proves d'imatge
 allà són lentes. Vegeu [[tests-and-bench#qemu]].
 
+### Superfície de capa (layer surface) {#layer-surface}
+
+Una superfície Wayland que no és una finestra normal: un programa la col·loca sobre les finestres o al costat, com una barra o una llista
+al mig de la pantalla. Vegeu [[desktop#switcher]].
+
 ### Linger {#linger}
 
 Un ajust de systemd que manté en marxa els serveis propis d'una persona després que tanqui la sessió. OSYR el treu a cada arrencada, ja que
@@ -449,6 +463,11 @@ Un programa que simula un ordinador sencer. Les proves d'imatge d'OSYR hi arrenq
 ### Crida silenciosa {#quiet-call}
 
 Una crida a una eina d'una aplicació que només llegeix i dona la mateixa resposta cada vegada, i no llegeix ni el món obert ni la pantalla. No compta com un canvi, i si es repeteix igual es diu al model «Same as before». Encara no publicat. Mira [[assistant#same-as-before]].
+
+### readline {#readline}
+
+La biblioteca amb què bash i altres programes llegeixen una línia escrita: moure-s'hi, l'historial, desfer. Vegeu
+[[desktop#editkeys]].
 
 ### Clau de recuperació {#recovery-key}
 

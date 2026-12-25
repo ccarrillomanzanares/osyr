@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personen, verschlüsselte Homes und Wiederherstellung
 short: Personen & Homes
 summary: Wie ein Computer mehreren Personen dient: Konten und Administratoren, ein mit dem eigenen Schlüssel jeder Person verschlüsselter Home-Ordner, wie die Anmeldung ihn öffnet, der Wiederherstellungssatz und wie beide System-Slots dieselben Personen kennen.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -103,7 +103,7 @@ Die Anmeldeprogramme (der grafische Anmeldebildschirm und das Text-`login`) benu
 | `auth` | `pam_osyr_home.so stash` | nachdem das Passwort akzeptiert wurde, wird eine Kopie im Speicher behalten (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check`: Ist die Schlüsseldatei da und gültig? Eine fehlende, beschädigte oder zu schwache Schlüsseldatei lässt die Anmeldung trotzdem durch: Die Sitzung öffnet sich dann gesperrt und sagt das |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` bekommt das Passwort auf seiner Standardeingabe; die Kopie wird gelöscht |
-| Ende der Sitzung | (dieselbe Zeile) | `osyr-homekey close` beendet die Programme der Person und entfernt den Schlüssel |
+| Ende der Sitzung | (dieselbe Zeile) | `osyr-homekey close`: War dies die letzte Sitzung der Person, beendet es ihre Programme und entfernt den Schlüssel ([[people-and-homes#sweep]]) |
 
 `cmd_open` in `homekey.py` prüft das Konto erneut (nicht gesperrt oder abgelaufen in `/etc/shadow`), entsiegelt den Schlüssel mit dem Passwort, prüft, dass die Kennung des Schlüssels die in der Schlüsseldatei ist **und** die, die die eigene Richtlinie des Homes nennt (`give_key`), und gibt ihn erst dann dem Kernel. Die ganze Abfolge, Schritt für Schritt, ist die Reise [[when-you-log-in]].
 
@@ -115,7 +115,36 @@ Das Home öffnet sich im Schritt `session`, nicht in `auth`, also nur bei einer 
 
 ### Homes wieder sperren {#sweep}
 
-`close` läuft, wenn eine Sitzung endet. Als zweite Verteidigungslinie entfernt `osyr-homekey sweep` den Schlüssel jeder Person, die **keine** logind-Sitzung hat. Es läuft jede Minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), und `osyr-getty` führt es jedes Mal aus, wenn der Anmeldebildschirm erscheint. Bevor es einen Schlüssel entfernt, beendet es die übrig gebliebenen Programme dieser Person (`kill_uid`), weil der Kernel einen Schlüssel nicht vergessen kann, solange Dateien damit geöffnet sind.
+`close` läuft, wenn eine Sitzung endet, aufgerufen vom PAM-Modul innerhalb des Anmeldeprogramms, das gerade endet, und sperrt das Home
+sofort dort, außer die Person hat eine andere Sitzung offen. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} entscheidet das
+anhand der Dateien von logind in `/run/systemd/sessions`. Drei Arten von Sitzungen zählen nicht:
+
+- eine, die logind schon als schließend markiert;
+- die Sitzung des eigenen Dienstverwalters der Person (`systemd --user`; die Klassen in `NOT_THE_PERSON`), die nach der letzten
+  Abmeldung noch etwa 10 Sekunden „active“ bleibt;
+- für `close` genau die Sitzung, die geschlossen wird. Die Datei von logind sagt noch „active“, bis das Anmeldeprogramm endet,
+  deshalb erkennt `close` sie an ihrem Leader: dem Prozess, der den Helfer aufgerufen hat.
+
+Jede andere Klasse von Sitzung, auch eine unbekannte, hält das Home offen. Bis v0.74.0 zählten die letzten beiden mit, sodass
+`close` das Home offen ließ und erst der Aufräumlauf der nächsten Minute es sperrte.
+
+Als zweite Verteidigungslinie entfernt `osyr-homekey sweep` den Schlüssel jeder Person, die **keine** logind-Sitzung hat. Es läuft
+jede Minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), und `osyr-getty` führt es jedes
+Mal aus, wenn der Anmeldebildschirm erscheint.
+
+Bevor ein Schlüssel entfernt wird, werden die übrigen Programme der Person beendet, weil der Kernel einen Schlüssel nicht
+vollständig vergessen kann, solange Dateien damit geöffnet sind. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} tut das in zwei
+Schritten (neu in v0.75.0): zuerst SIGTERM, das Signal, das ein Programm bittet, sich zu beenden, dann, nach höchstens 5 Sekunden
+(`KILL_GRACE`, ein Limit für den ganzen Lauf, wie viele Personen ein Aufräumlauf auch sperrt), SIGKILL für alles, was übrig ist. Es
+geht weiter, sobald alle beendet sind. Meldet sich die Person während dieser Wartezeit erneut an, töten `close` und `sweep` nichts
+mehr und lassen das Home offen. Ist der Schlüssel danach noch in Gebrauch, wartet `lock_key` 2 Sekunden und versucht es noch einmal,
+diesmal sofort mit SIGKILL; schlägt auch das fehl, ist die Antwort `BUSY`, und der nächste Aufräumlauf versucht es erneut.
+
+:::why
+`close` bittet logind nicht, die Sitzungen der Person zu beenden (`loginctl terminate-user`): Der Helfer und das Anmeldeprogramm
+laufen innerhalb der Sitzung, die geschlossen wird, und systemd beendete sie mit ihr, bevor der Schlüssel entfernt war. Nur die
+Befehle `lock` und `reset`, die von außen ausgeführt werden, bitten zuerst logind, und sie geben ihm höchstens 10 Sekunden (`LOGINCTL_WAIT`).
+:::
 
 Bei jedem Start entfernt {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} jede „Linger“-Einstellung einer Person (Linger würde ihre Programme nach dem Abmelden weiterlaufen lassen und damit ihr Home offen).
 

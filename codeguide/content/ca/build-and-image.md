@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -67,6 +67,8 @@ defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la
 - **Per on entren els nostres fitxers:** `BR2_ROOTFS_OVERLAY` (la superposició), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
   `BR2_ROOTFS_DEVICE_TABLE` (la taula de Buildroot i {{file:board/osyr/permissions.txt}}), i els dos scripts
   `BR2_ROOTFS_POST_BUILD_SCRIPT` i `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Enganxament delimitat** (*bracketed paste*) a [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), perquè un salt de línia
+  enganxat no executi cap ordre ([[desktop#editkeys]]).
 - **Locales:** es generen set llengües (`BR2_GENERATE_LOCALE`), les mateixes set que la resta d'OSYR.
 - **Biblioteques per a un programa que OSYR no construeix:** GTK 3 (Wayland i X11, sense Broadway), tres biblioteques petites d'X
   i GnuPG 2, per a l'altre navegador, que es descarrega més tard ([[the-box#other-browser]]).
@@ -128,7 +130,15 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
   els pegats de {{dir:board/osyr/patches/llama-cpp}} (un avui: els punts de control del context d'una ranura s'esborren juntament amb el seu prompt) amb l'`APPLY_PATCHES` de Buildroot, de la mateixa
   manera que s'apliquen les altres carpetes de pegats de `board/osyr/patches/`. Un llama.cpp compilat abans que existís el pegat necessita `make llama-cpp-dirclean`. El que el pegat corregeix és a
   [[model-server#saved-prompts]].
-- **Les etiquetes de foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, un hook de post-pegat del mateix tipus, aplica els dos pegats de {{dir:board/osyr/patches/foot}} (les etiquetes de salt del mode URL porten l'adreça a la qual l'enllaç va de debò, i una etiqueta que la vora de la finestra tallaria es mou a l'esquerra). Una imatge construïda abans necessita `make foot-dirclean`. Per a què serveixen és a [[desktop#small]].
+- **foot** (el terminal): `FOOT_OSYR_URL_LABELS`, un hook de post-pegat del mateix tipus, aplica els quatre pegats de
+  {{dir:board/osyr/patches/foot}}: dos per a les etiquetes de salt del mode URL ([[desktop#small]]) i dos per copiar i per
+  seleccionar amb el ratolí ([[desktop#editkeys]]). Un foot compilat abans necessita `make foot-dirclean`.
+- **wmenu** (els indicadors de dalt de la pantalla): `WMENU_OSYR_KEYMAP` aplica els dos pegats de
+  {{dir:board/osyr/patches/wmenu}}: un perquè no caigui quan el teclat que l'ha engegat ja no hi és, i un per a
+  les tecles d'edició ([[desktop#editkeys]]). Una compilació anterior necessita `make wmenu-dirclean`.
+- **bash**: `BASH_OSYR_SYSTEM_BASHRC` aplica {{dir:board/osyr/patches/bash}}, que fa que cada shell interactiu
+  llegeixi `/etc/bash.bashrc`. Va amb el `BR2_PACKAGE_READLINE_BRACKETED_PASTE` del defconfig; una compilació anterior necessita
+  `make bash-dirclean` i `make readline-dirclean`.
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.

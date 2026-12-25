@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -184,6 +184,13 @@ Das Tabbed-Layout von sway konnte nur Fenstertitel zeigen und ein Anmelde-Popup 
 Ein schlafender Tab verliert, was nur in seinem Prozess lebte: Sitzungs-Cookies, `sessionStorage`, die Scrollposition und eine Seite, die durch das Absenden eines Formulars erreicht wurde. Die Hilfe sagt es. Die Person kann einen Tab von Hand schlafen legen (rechte Taste gehalten), außer einem mit nicht gesendeter Arbeit oder offenem Anmeldefenster (eine Mitteilung sagt warum), und `falken-tabs sleep off|on|status` schaltet das Ganze aus oder ein. Weil die Liste des Assistenten die laufenden Engines sind, ist ein schlafender Tab für ihn kein Tab, und seine nächste nummerierte Aktion nach einem solchen Wechsel wird mit „The page changed“ abgelehnt. Jedes Schlafenlegen ist eine Zeile in `browser-bar.err`, nur mit Zahlen und festen Wörtern.
 
 **Site-Symbole.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} holt `https://<site>/favicon.ico` für eine Site, die ein Tab bestätigt hat, nie die Leiste. Ein Arbeiter, den `falken-tabs sync` startet, holt ohne Cookie, nur von öffentlichen Adressen (der Name wird einmal aufgelöst und diese Adresse benutzt), mit Grenzen für Größe, Zeit und Weiterleitungen, und gar nichts, solange ein Proxy gesetzt oder der Verlauf pausiert ist. Das Bild wird in `bubblewrap` ohne Netz dekodiert (nur ICO, PNG, GIF, JPEG oder WebP) zu genau 4096 Bytes aus 32x32 Pixeln und im Datenordner zwischengespeichert (höchstens 500, nach einer Woche neu geholt). Die Leiste zeichnet nur eine Datei genau dieser Größe, und nur wenn der Ursprung, den sie zeichnet, der des Tabs ist.
+
+**Private Ordner.** Die eigenen Ordner des Browsers werden von `private_dir` angelegt und geprüft, eines in `browser_app.py` und eines in
+`browser_icon.py`: Ein Ordner, der ein Link ist, wird abgelehnt, und er ist nur für seinen Besitzer offen (Modus 0700). Seit v0.75.0
+wird auch jeder fehlende Ordner auf dem Weg mit diesem Modus angelegt
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). Pythons `os.makedirs` gibt den Modus nur
+dem letzten Ordner, sodass beim ersten Anlegen von `~/.local/share/falken` durch den Browser dieser Ordner bis zum nächsten Start
+für andere Konten offen war.
 
 **Eine Korrektur in der Anzeige.** {{dir:board/osyr/patches/wpebackend-fdo/}} enthält einen Patch für WPEBackend-fdo, die Bibliothek, die dem Webprozess der Engine seine Anzeige gibt; er wird von `external.mk` angewendet. Ohne ihn war ein Webprozess, der nach einer Navigation zu einer anderen Site wiederverwendet wurde, von der Anzeige abgeschnitten, und der Tab zeigte keine neue Seite.
 

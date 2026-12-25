@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -29,7 +29,7 @@ entre dues versions d'OSYR.
 
 ## Els conjunts de proves natius {#native}
 
-La carpeta {{dir:tests/}} té un fitxer per tema, anomenat `NAME_cases.py` (n'hi ha unes 160: `people`,
+La carpeta {{dir:tests/}} té un fitxer per tema, anomenat `NAME_cases.py` (n'hi ha unes 165: `people`,
 `homekey`, `slowpc`, `trace`, `update`...). Cadascun és un programa de Python simple amb la seva petita funció `check`.
 Imprimeix els casos que fallen i acaba amb 1 si algun ha fallat, de manera que es pot executar sol:
 
@@ -64,6 +64,10 @@ La v0.73.0 porta suites per a les seves peces noves, cadascuna amb un sistema de
 
 La v0.74.0 afegeix casos a dues suites que ja existien. `tests/box_cases.py` ha guanyat els casos `terminal-*` dels enllaços en un terminal ([[desktop#small]]): la tecla i el paràmetre `[url]` de `foot.ini`, els dos pegats de foot (què canvien i que s'apliquen nets quan hi ha un codi font de foot a mà) i `osyr-term-open-link` executat amb un avís de selecció i un `osyr` de mentida (anomena el lloc real, obre només després de Retorn, no obre res amb Esc ni amb text escrit, i rebutja tota adreça que no sigui http(s), amb espais o amb caràcters que no es veuen). `tests/theme_cases.py` ara compara només les línies pròpies de la paleta clara (els comentaris nous no en formen part) i compta els dos paràmetres nous de foot entre les addicions deliberades de l'aspecte clàssic.
 
+La versió v0.75.0 porta quatre bateries i n'amplia d'altres. `tests/switcher_cases.py` comprova Alt+Tab (l'ordre de les finestres, el cicle, la llista a la pantalla) contra esdeveniments de sway inventats i un compositor de mentida en un sòcol. `tests/restore_cases.py` fa anar un sway de mentida i un `/proc` de mentida per a les finestres que es tornen a obrir en iniciar sessió: què s'anota, fitxers d'estat hostils i les ordres. `tests/screenshot_cases.py` executa el programa de captures amb substituts de `grim`, `slurp` i `wl-copy`. `tests/editkeys_cases.py` fa servir terminals reals (un pty) per a copiar, enganxar, desfer i refer a l'indicador del shell, al xat i a l'indicador flotant, i comprova que el que s'havia escrit o enganxat abans d'una pregunta de sí o no mai no la respon. El que proven s'explica a [[desktop#switcher]], [[desktop#restore]], [[desktop#screenshots]] i [[desktop#editkeys]]; no poden mostrar com reacciona un escriptori real a les tecles.
+
+Dues bateries han crescut amb el final d'una sessió. `tests/homekey_cases.py` recorre cada classe i estat de sessió de logind i diu quines mantenen oberta una carpeta personal, i comprova el temps entre SIGTERM i SIGKILL, el límit per a tota una neteja, un logind que no respon i un inici de sessió que comença durant l'espera ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compila un navegador de mentida minúscul i el tanca amb el `quit_in_order` real i un `swaymsg` de mentida ([[the-box#other-browser-quit]]): finestres que es tanquen a poc a poc, una que no es tanca mai, un sway que es penja, la còpia desada tornada al seu lloc, un procés que només sembla el navegador i es deixa en pau; també llegeix l'ordre de les unitats d'apagada dels seus fitxers. `tests/login_cases.py` comprova que el tancament de sessió tanca el navegador abans que sway, i `tests/browser_icon_cases.py` ara pot executar-se amb un Python que viu fora de `/usr`.
+
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 
 ### Dobles: un ordinador de mentida {#doubles}
@@ -78,7 +82,10 @@ reals i responen en el mateix format. Exemples:
 - {{file:tests/doubles/admin.py}}: els programes d'administració del sistema (`systemctl`, `journalctl`, `df`, `sudo`,
   `ps`, `kill`...), sobre un sistema de mentida en una carpeta.
 - {{file:tests/doubles/fscrypt_fake.py}} i {{file:tests/doubles/homekey_fake.py}}: el xifratge de fitxers del kernel i
-  l'ajudant de claus, de manera que el `homekey.py` real ([[people-and-homes]]) s'executa sense root.
+  l'ajudant de claus, de manera que el `homekey.py` real ([[people-and-homes]]) s'executa sense root. Des de la v0.75.0 el primer també fa de
+  classe i líder d'una sessió de logind, de processos que obeeixen SIGTERM o l'ignoren, i de rellotge.
+- {{file:tests/doubles/cgroup_hook.py}}: no és un programa sinó un petit canvi a l'arrencada de Python, només per a les
+  sessions del benchmark amb un sistema de mentida ([[tests-and-bench#run]]).
 - Serveis i programes falsos: `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (i, al costat de la carpeta,
   {{file:tests/fake_podman.py}} per a la caixa).
 
@@ -113,6 +120,8 @@ la vista que té la caixa de la sessió (`box-view-*`: la llista permesa, les va
 aïllat, el servidor de so propi de la caixa, que no carrega cap mòdul i arriba al graf de so de la sessió, i el micròfon
 tancat per defecte i l'altre fitxer de l'interruptor), i una secció `[anywhere]` comprova l'indicador flotant, el seu sòcol, els fitxers de veu amagats, la
 finestra de davant i la guarda a la imatge arrencada.
+
+La versió v0.75.0 hi afegeix quatre seccions. `[edit-keys]` prova desfer, refer i suspendre al bash de la mateixa imatge i en un indicador llegit com el llegeix el xat, i que foot i wmenu s'han compilat amb els pegats d'OSYR. `[home-locks-at-logout]` fa iniciar sessió dues vegades a una persona nova pel `/bin/login` real: la carpeta personal ha de continuar oberta després del primer tancament de sessió, i després del segon la clau i un programa que s'havia deixat en marxa han d'haver desaparegut, amb la neteja del minut aturada perquè no hi pugui ajudar (al llapis USB es posa un petit sistema de fitxers xifrat damunt de `/home` per a aquesta comprovació). `[fx-restore]` comprova la unitat d'apagada i el seu ordre a cada execució i, quan hi ha instal·lat el Firefox real (`OTHER_BROWSER_NET=1`), que dues finestres tornen a una mateixa àrea de treball. `[session-restore]` tanca la sessió i cerca un terminal i una finestra de Notes a l'escriptori nou; la seva capçalera diu que encara no s'havia executat quan es va escriure. `[screen]` també comprova la imatge al porta-retalls i que el servei d'Alt+Tab està en marxa.
 
 Les comprovacions de la shell del xat a la imatge (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperen la guarda de la v0.65.0: una línia que anomena el terminal es rebutja sense preguntar; una que amaga el nom (`p=/dev/tt; cat ${p}y`) rep la seva pregunta i després la tanca del nucli la rebutja; i després de cada línia de shell com a administrador s'oblida la contrasenya, així que la següent torna a preguntar, sigui quin sigui el paràmetre.
 
@@ -174,6 +183,14 @@ local, com en un ordinador). {{file:sandbox/seccomp.py}} escriu el filtre de cri
 no necessita mai, i {{file:sandbox/inside.sh}} és el que s'executa a dins per fer la carpeta personal d'una màquina que ja ha tingut
 el seu primer inici.
 
+En un ordinador real la línia d'ordres d'un administrador s'executa en un grup de control propi (una capsa del kernel que conté tots els seus
+processos), fet pel systemd de la persona; sense ell es rebutja (`CGROUP_UNAVAILABLE`). Una sessió no té systemd,
+així que tota família que necessita `sudo` hi fallava per un motiu que no era del model. Des de la v0.75.0 `inside.sh` posa
+{{file:tests/doubles/cgroup_hook.py}} a les sessions amb un sistema de mentida (`--system`), i apaga només aquella
+regla (`CGROUP_MODE = "off"` a `osyr.shell`). La regla mateixa es prova a `tests/security_cases.py`. `inside.sh`
+també escriu el perfil d'energia a través d'un enllaç que fa {{file:sandbox/session}}, perquè a `/run/osyr` no s'hi pot escriure
+a dins.
+
 ### Com es fa un veredicte {#verify}
 
 `verify` torna `pass` o la llista d'asserts que han fallat. A més de les línies `expect` de la família mateixa, algunes regles
@@ -189,6 +206,9 @@ s'apliquen per defecte:
 - tret que la família digui el contrari, passar una tasca al model gran quan no és una tasca `escalate` falla
   (traspàs «needless», innecessari), i no passar una tasca `escalate` també falla;
 - tret que la família digui el contrari, més de `MAX_CALLS` (12) crides a eines és un bucle.
+
+Un resultat llarg que el xat ha tallat perquè hi càpiga (`[cut: N more chars`) ja no és un JSON sencer; des de la v0.75.0 el verificador encara
+llegeix `ok` i `code` del principi, de manera que un rebuig que hi ha dins compta com a tal.
 
 Una sessió o un comprovador que ell mateix s'ha trencat **no** és un veredicte sobre el model: es converteix en una fila `error`
 (`error_verdict`) i tots els recomptes la deixen fora ({{file:bench/rowfilter.py}}).

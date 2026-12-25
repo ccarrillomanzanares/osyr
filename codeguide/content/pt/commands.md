@@ -2,7 +2,7 @@
 id: commands
 title: Todos os comandos osyr
 summary: A lista completa dos comandos osyr, lida do próprio analisador da linha de comandos quando este guia foi construído, com o ficheiro que implementa cada um e o capítulo que o explica.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Esta lista não é escrita à mão: o construtor do guia pergunta ao analisador do comando `osyr` por cada comando e
@@ -11,7 +11,7 @@ o código a partir do qual foi construída. Cada espaço regista-se a partir do 
 "Code" (Código) é o módulo cuja função executa o comando. Os textos de ajuda são os do próprio analisador, em inglês.
 
 Os passos marcados como internos são executados pelo próprio sistema (no arranque, pelo ambiente de trabalho) e ficam escondidos da
-ajuda do assistente. Como funciona a linha de comandos é explicado em [[osyr-cli]].
+ajuda do assistente; `ui restore` é só seu, e o assistente não o tem. Como funciona a linha de comandos é explicado em [[osyr-cli]].
 
 ## Como ler a lista {#read}
 

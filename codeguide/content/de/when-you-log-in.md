@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -100,20 +100,22 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
     Dateien (`osyr-skel-sync`), kopiert das Aussehen im Hintergrund auf den Anmeldebildschirm (`osyr-login-sync`), wartet auf die
     Grafikkarte, wählt einen Renderer und startet **sway** mit {{file:board/osyr/rootfs-overlay/etc/sway/config}},
     dessen Ausgabe in einem Protokoll landet, das nicht unbegrenzt wachsen kann (`osyr-logcap`, [[login-and-session#logcap]]).
-16. [[glossary#sway|sway]] startet die Leiste, die Benachrichtigungen, den Zwischenablage-Beobachter, den Dienst, der sich die Anordnung der Bildschirme merkt ([[desktop#screens]]), und die Tab-Leiste des Browsers (`osyr-tabbar`, [[falken-apps#tabbar]]), zeigt einen Hinweis, wenn der andere Browser nicht aktuell gehalten werden konnte ([[the-box#other-browser]]), und öffnet `osyr-console` auf dem ersten Arbeitsbereich:
+16. [[glossary#sway|sway]] startet die Leiste, die Benachrichtigungen, den Zwischenablage-Beobachter, den Dienst, der sich die Anordnung der Bildschirme merkt ([[desktop#screens]]), den Dienst, der die Fenster der letzten Sitzung wieder öffnet (`osyr ui restore watch`, [[desktop#restore]]), den Fensterumschalter von Alt+Tab (`osyr-switcher`, [[desktop#switcher]]) und die Tab-Leiste des Browsers (`osyr-tabbar`, [[falken-apps#tabbar]]), zeigt einen Hinweis, wenn der andere Browser nicht aktuell gehalten werden konnte ([[the-box#other-browser]]), und öffnet `osyr-console` auf dem ersten Arbeitsbereich:
     die Fragen des ersten Starts, wenn es die erste Anmeldung ist, dann den Assistenten ([[desktop]], [[assistant]]).
 
 ## Beim Abmelden {#logout}
 
 17. Man drückt Super+Shift+E (oder tippt `osyr-logout` im Starter). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) listet die offenen Fenster auf, denn deren nicht gespeicherte Arbeit
-    geht verloren, mit „Cancel“ zuerst. Wählt man „Log out“, schreibt es eine Markierung nach `$XDG_RUNTIME_DIR/osyr/` und sagt sway,
-    es solle sich beenden.
+    geht verloren, mit „Cancel“ zuerst. Wählt man „Log out“, schließt es zuerst den anderen Browser, Firefox, ordentlich, falls er
+    offen ist, damit seine Fenster beim nächsten Mal zurückkommen können (höchstens 15 Sekunden, [[the-box#other-browser-quit]]). Dann
+    schreibt es eine Markierung nach `$XDG_RUNTIME_DIR/osyr/` und sagt sway, es solle sich beenden.
 18. sway endet. **osyr-session** findet die Markierung und beendet sich, statt eine Shell auf tty1 zu hinterlassen (eine Shell bleibt nur dann,
     wenn sway nicht starten konnte, oder nach jedem Fehler auf dem USB-Stick; auf einem installierten Computer beendet ein
     abstürzender Desktop die Sitzung genauso). Es wurde mit `exec` gestartet, sodass die Anmeldung mit ihm endet. Dann
-    führt `pam_osyr_home.so` **osyr-homekey close** aus, das die übrigen Programme der Person beendet und ihren Schlüssel aus dem
-    Kernel entfernt. greetd zeigt wieder den Anmeldebildschirm, und osyr-getty führt den Aufräumlauf noch einmal aus, falls etwas übrig geblieben ist.
+    führt `pam_osyr_home.so` **osyr-homekey close** aus. Hat man keine andere Sitzung offen, bittet es die übrigen Programme,
+    sich zu beenden, gibt ihnen bis zu 5 Sekunden, tötet, was übrig ist, und entfernt den eigenen Schlüssel aus dem Kernel: Das Home ist
+    gesperrt, bevor das Anmeldeprogramm endet ([[people-and-homes#sweep]]). greetd zeigt wieder den Anmeldebildschirm, und osyr-getty führt den Aufräumlauf noch einmal aus, falls etwas übrig geblieben ist.
     Siehe [[login-and-session#logout]].
 
 :::why

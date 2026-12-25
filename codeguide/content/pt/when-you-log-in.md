@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -99,20 +99,21 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
     shell (`osyr-skel-sync`), copia o seu aspeto para o ecrã de início de sessão em segundo plano (`osyr-login-sync`), espera pela
     placa gráfica, escolhe um renderizador e inicia o **sway** com {{file:board/osyr/rootfs-overlay/etc/sway/config}},
     com a sua saída guardada num registo que não pode crescer sem limite (`osyr-logcap`, [[login-and-session#logcap]]).
-16. O [[glossary#sway|sway]] inicia a barra, as notificações, o vigia da área de transferência, o serviço que recorda a disposição dos ecrãs ([[desktop#screens]]) e a barra de separadores do navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra um aviso se o outro navegador não pôde ser mantido atualizado ([[the-box#other-browser]]), e abre o `osyr-console` no primeiro espaço de trabalho:
+16. O [[glossary#sway|sway]] inicia a barra, as notificações, o vigia da área de transferência, o serviço que recorda a disposição dos ecrãs ([[desktop#screens]]), o que volta a abrir as janelas da sua última sessão (`osyr ui restore watch`, [[desktop#restore]]), o alternador de janelas do Alt+Tab (`osyr-switcher`, [[desktop#switcher]]) e a barra de separadores do navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), mostra um aviso se o outro navegador não pôde ser mantido atualizado ([[the-box#other-browser]]), e abre o `osyr-console` no primeiro espaço de trabalho:
     as perguntas do primeiro arranque se este é o seu primeiro início de sessão, depois o assistente ([[desktop]], [[assistant]]).
 
 ## Quando termina a sessão {#logout}
 
 17. Prime Super+Shift+E (ou escreve `osyr-logout` no lançador). O **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) lista as suas janelas abertas, já que o trabalho por guardar
-    se perde, com "Cancel" (Cancelar) primeiro. Quando escolhe "Log out" (Terminar sessão), escreve uma marca em `$XDG_RUNTIME_DIR/osyr/` e diz ao sway
+    se perde, com "Cancel" (Cancelar) primeiro. Quando escolhe "Log out" (Terminar sessão), fecha primeiro por ordem o outro navegador, o Firefox, se estiver aberto, para que as suas janelas possam voltar da próxima vez (no máximo 15 segundos, [[the-box#other-browser-quit]]). Depois escreve uma marca em `$XDG_RUNTIME_DIR/osyr/` e diz ao sway
     para sair.
 18. O sway termina. O **osyr-session** encontra a marca e sai em vez de deixar uma shell no tty1 (só se deixa uma shell
     quando o sway falhou ao arrancar, ou após qualquer falha na pen USB; num computador instalado, um ambiente de
     trabalho que dá erro termina a sessão da mesma maneira). Foi iniciado com `exec`, por isso o seu início de sessão termina com ele. Depois
-    o `pam_osyr_home.so` executa o **osyr-homekey close**, que termina os seus restantes programas e retira a sua chave do
-    kernel. O greetd mostra de novo o ecrã de início de sessão, e o osyr-getty executa a limpeza mais uma vez, caso tenha ficado alguma coisa.
+    o `pam_osyr_home.so` executa o **osyr-homekey close**. Se não tem outra sessão aberta, pede aos seus
+    programas restantes que terminem, dá-lhes até 5 segundos, mata o que sobrar e retira a sua chave do kernel: a sua
+    pasta pessoal fica trancada antes de o programa de início de sessão terminar ([[people-and-homes#sweep]]). O greetd mostra de novo o ecrã de início de sessão, e o osyr-getty executa a limpeza mais uma vez, caso tenha ficado alguma coisa.
     Veja [[login-and-session#logout]].
 
 :::why

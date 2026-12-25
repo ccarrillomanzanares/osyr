@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}

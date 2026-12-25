@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -87,7 +87,7 @@ pasta). Comandos: `now`, `list`, `files`, `status`, `verify`, `restore`, `forget
 - Os ficheiros são cortados em pedaços (`PIECE`, 4 MB) e os pedaços são escritos em pacotes (`PACK`, cerca de 32 MB). Um instantâneo é
   nomeado pela data e hora e por uma etiqueta hexadecimal curta (`SNAP_RE`). A primeira cópia cria a chave.
 - `NEVER` lista o que fica de fora: `.cache`, o lixo, o armazenamento da caixa (`.local/share/containers`), as chaves e o estado
-  da própria cópia, os dados de sincronização e o índice de pesquisa. Os ficheiros de modelos (`MODEL_EXT`) também são ignorados.
+  da própria cópia, os dados de sincronização, o índice de pesquisa e o registo das janelas da última sessão (`osyr ui restore`, [[desktop]]). Os ficheiros de modelos (`MODEL_EXT`) também são ignorados.
 - `now`, `verify` e `restore` correm **em segundo plano** e terminam com um aviso, a menos que se use `--wait`.
 - O `restore` pergunta primeiro e **não apaga nada**: traz os ficheiros de volta para a pasta pessoal (ou para outra pasta com `--to`). Um
   ficheiro que difere do da cópia é primeiro posto de parte em `~/.local/share/osyr/backup-aside` (`ASIDE`), não perdido.

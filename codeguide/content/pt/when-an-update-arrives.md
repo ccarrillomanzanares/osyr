@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: O que acontece quando chega uma atualização
 summary: A verificação diária, o aviso, a assinatura e a cópia para a outra ranhura, o arranque de teste e manter a versão nova ou voltar atrás.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Este percurso segue uma **imagem de sistema** nova (não apenas código novo) num OSYR instalado num disco, desde o dia em que o

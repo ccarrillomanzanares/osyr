@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -28,6 +28,9 @@ les notificacions; **swayidle** executa ordres quan l'ordinador ha estat inactiu
 | Feina | Programa | La part d'OSYR |
 | --- | --- | --- |
 | finestres, tecles, àrees de treball | sway | {{file:board/osyr/rootfs-overlay/etc/sway/config}} |
+| Alt+Tab | els esdeveniments de sway | `switcher.py`, `osyr-switcher` |
+| finestres que es tornen a obrir en iniciar la sessió | sway, foot | `restore.py`, `osyr ui restore` |
+| copiar, enganxar, desfer, refer | foot, wmenu, bash | `foot.ini`, `editkeys.py`, `edit-keys.bash` |
 | la barra | la barra de sway | `osyr-status` |
 | l'aspecte | sway, foot, mako, swaylock | `theme.py`, `osyr ui theme`, `osyr ui accent` |
 | la pantalla d'inici del xat | el terminal | `welcome.py`, `osyr ui welcome` |
@@ -49,7 +52,7 @@ touchpad, i Xwayland (un ajudant que deixa executar programes vells només per a
 inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 
 - **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O el
-  navegador (Súper+T una pestanya nova); Súper+Maj+B l'altre navegador ([[the-box#other-browser]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Impr Pant una captura; Súper+Espai (mantinguda) parla amb
+  navegador (Súper+T una pestanya nova); Súper+Maj+B l'altre navegador ([[the-box#other-browser]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Alt+Tab el commutador de finestres ([[desktop#switcher]]); Impr Pant, Maj+Impr Pant i Súper+Maj+S captures de pantalla ([[desktop#screenshots]]); Súper+Espai (mantinguda) parla amb
   l'assistent; Súper+Esquerra i Súper+Dreta canvien la pestanya del navegador (i mouen el focus a qualsevol altra finestra), Súper+Maj+O mostra
   o amaga la línia d'adreça de la barra de pestanyes i Súper+Maj+P fixa la pestanya visible ([[falken-apps#tabbar]]); Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
   les finestres obertes, [[login-and-session#logout]]); les tecles de volum i de brillantor criden `osyr audio` i `osyr ui`. Les tecles
@@ -62,7 +65,7 @@ inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
   finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball. Súper+A executa
   `osyr-voice ask`, l'indicador flotant (id d'aplicació `osyr-ask`), que sura enmig de la pantalla i no s'obre mai a la pantalla
   bloquejada ([[voice-anywhere#prompt]]).
-- **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr screen layout watch` (més avall, Pantalles), `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
+- **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr screen layout watch` (més avall, Pantalles), `osyr ui restore watch` ([[desktop#restore]]), `/usr/lib/osyr/osyr-switcher` ([[desktop#switcher]]), `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
   `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada,
   i per últim la finestra de la consola, `osyr-console`, en un terminal titulat «OSYR».
 - **Fitxers addicionals.** La configuració acaba incloent `/etc/sway/config.d/*` (els del sistema: només
@@ -73,6 +76,123 @@ inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 
 `osyr-session` arrenca sway ([[login-and-session]]). Els paquets venen del propi sway de [[glossary#buildroot|Buildroot]], de [[glossary#cage|cage]], foot i
 wlroots (vegeu `configs/osyr_x86_64_defconfig`) i dels petits d'OSYR a `package/` (més avall).
+
+## Alt+Tab: el commutador de finestres {#switcher}
+
+*Nou a la v0.75.0.* Alt+Tab recorre totes les finestres de la sessió, de totes les àrees de treball, amb la que s'ha fet servir més recentment primer;
+Alt+Maj+Tab va cap enrere, en deixar anar Alt es va a la finestra marcada, i Escapada et deixa on ets. sway no guarda
+cap llista de finestres fetes servir recentment i no pot saber quan es deixa anar Alt després d'haver premut una altra tecla, així que un petit servei
+per sessió fa totes dues coses: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-switcher}}, que executa
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/switcher.py}}.
+
+- Segueix els esdeveniments de finestra de sway i conserva l'ordre en què les finestres han tingut el focus.
+- Les dues tecles són enllaços `nop` (no engeguen cap programa): sway avisa el servei amb el seu esdeveniment `binding`.
+- La primera pulsació mostra la llista com una [[glossary#layer-surface|superfície de capa]] que agafa el teclat (un client
+  Wayland mínim propi, dibuixat amb Pillow amb els colors de l'aspecte, com a màxim `MAX_ROWS` = 12 files alhora). Quan el
+  compositor diu que Alt s'ha deixat anar, la finestra triada rep el focus a la seva àrea de treball; una finestra a pantalla completa que la taparia
+  surt de la pantalla completa.
+- Si la llista no es pot mostrar, cada pulsació posa el focus a la finestra següent a l'instant. Una llista que queda oberta es tanca després de
+  `MAX_OPEN_SECONDS` (60) i no canvia res.
+
+Les finestres del *scratchpad* de sway no es llisten (les altres pestanyes del navegador Falken hi esperen, així que compta com una
+finestra), ni tampoc les barres. Les tecles no són `--locked`, i el servei també ho pregunta al bloqueig: res no canvia en una
+pantalla bloquejada. Els canvis i les fallades es tracen com a `alttab`, mai amb el títol d'una finestra.
+
+## Les teves finestres es tornen a obrir {#restore}
+
+*Nou a la v0.75.0.* Després de reiniciar, o de tancar la sessió i tornar-la a iniciar, les finestres que eren obertes tornen a les seves àrees de treball,
+flotants o a pantalla completa tal com eren. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} és alhora el
+servei (`osyr ui restore watch`, arrencat per sway) i l'ordre. Està activat tret que la persona el desactivi.
+
+Restaura dues menes de finestra: els **terminals** amb el shell de la persona (cadascun a la seva carpeta) i les finestres de les
+**aplicacions Falken** que tenen una vista (Notes, Agenda, Correu, Fotos, Documents, Fulls, Diapositives, Diagrames, Contactes,
+Música, Vídeos; [[falken-apps]]).
+
+**El que no torna:** el que s'havia escrit o s'executava en un terminal, el text sense desar, les trucades, les gravacions, els programes de
+la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. Els navegadors restauren les seves pròpies
+finestres ([[the-box#other-browser]]) i el xat s'obre sol.
+
+| Ordre | Què fa |
+| --- | --- |
+| `osyr ui restore [status]` | activat o desactivat, i quantes finestres es guarden |
+| `osyr ui restore on` | l'activa (és el valor per defecte); les finestres que no s'han pogut obrir es descarten |
+| `osyr ui restore off` | el desactiva i esborra el que hi ha guardat |
+| `osyr ui restore pause` / `resume` | conserva el que hi ha i no anota canvis / torna a anotar |
+| `osyr ui restore forget` | esborra el que hi ha guardat; el canvi següent es torna a anotar |
+| `osyr ui restore now` | obre el que hi ha guardat i no és obert ja |
+
+Aquestes ordres són de la persona: l'analitzador de l'assistent no les té (`PERSON_COMMANDS` a `ui.py`).
+
+**Què es guarda**, a `~/.local/state/osyr/session.json` (mode 0600, amb la còpia anterior al costat): per a cada finestra,
+la seva mena, àrea de treball, pantalla, ordre, si és flotant, a pantalla completa i té el focus, i o bé la carpeta del terminal o bé allò que es va
+demanar a la vista que mostrés (cosa que pot incloure paraules de cerca i noms de notes, esdeveniments, contactes i documents). Mai el títol
+d'una finestra, una adreça web ni una línia d'ordres. `osyr backup` deixa fora aquests fitxers ([[everyday-tools#backup]]).
+
+**Quan es desa:** 2 segons després de l'últim esdeveniment de finestra de sway (`DEBOUNCE`) i cada 30 segons (`EVERY`). Menys
+finestres que abans només es desen després de 10 segons de calma (`SHRINK`), i no es desa res un cop es veu un tancament de sessió o una
+apagada: les finestres que es tanquen quan l'ordinador s'apaga no són una elecció de la persona.
+
+**La restauració** s'executa una vegada, a l'inici de l'escriptori:
+
+1. Espera que les pantalles s'hagin tornat a col·locar ([[desktop#screens]]; el servei de disposició deixa una marca), una pantalla
+   desbloquejada i, mentre una versió nova del sistema és a prova, que aquesta versió es conservi ([[updates#trial]]). Una versió
+   que no s'ha conservat no obre res ni anota res.
+2. Obre les finestres d'una en una, sense donar-los el teclat, i mou cadascuna a la seva àrea de treball. Un terminal
+   la carpeta del qual ja no hi és, o no és de la persona, s'obre a la carpeta personal.
+3. La finestra que tenia el focus només el recupera si mentrestant la persona no ha tocat res.
+4. Una finestra que no s'ha pogut obrir es guarda en un fitxer a part i es torna a provar al proper inici de sessió o amb `now`.
+
+:::why
+El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen dues coses, cadascuna amb una llista d'arguments fixa
+i sense shell: el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
+durant una restauració o en els 30 segons posteriors (`GUARD`), no es repeteix sola a cada inici de sessió: un avís ofereix
+`osyr ui restore now`, i no s'anota res fins que la persona decideix.
+:::
+
+## Copiar, enganxar, desfer i refer {#editkeys}
+
+*Nou a la v0.75.0.* Les mateixes tecles funcionen a totes les finestres, terminals inclosos: Ctrl+C copia, Ctrl+V enganxa, Ctrl+Z desfà
+i Ctrl+Y refà el que escrius. En un terminal Ctrl+C també atura programes, així que només copia quan hi ha text seleccionat (i
+treu la selecció); sense res seleccionat va al programa. Ctrl+Maj+C i Ctrl+Maj+V ja no fan res.
+Un arrossegament simple del ratolí selecciona text també en un programa que agafa el ratolí (vim, htop); els clics i la roda continuen
+anant al programa, Alt+arrossegar és del programa i Ctrl+arrossegar selecciona un rectangle.
+
+| On | Com es fa |
+| --- | --- |
+| terminals | `foot.ini` i dos pegats de foot ({{dir:board/osyr/patches/foot}}): `0003` afegeix l'acció «copiar només amb una selecció» (una tecla mantinguda ho fa una sola vegada), `0004` l'opció `drag-selects` |
+| els indicadors de dalt de la pantalla (Súper+D, Súper+O, Ctrl+L) | un pegat de `wmenu` ({{file:board/osyr/patches/wmenu/0002-same-editing-keys.patch}}): Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y; Esc tanca. Una entrada de contrasenya mai no es copia |
+| l'indicador del shell | {{file:board/osyr/rootfs-overlay/usr/share/osyr/edit-keys.bash}} |
+| el xat i l'indicador flotant | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/editkeys.py}} |
+
+- **El shell.** El terminal converteix Ctrl+Z en «suspendre» abans que el shell el pugui llegir, així que `edit-keys.bash` desactiva
+  això mentre l'indicador espera i ho torna a activar abans que s'executi una ordre: Ctrl+Z continua suspenent un programa en marxa. El
+  desfer i el refer necessiten les tecles habituals del shell (emacs). Cada [[glossary#bash|bash]] interactiu llegeix el fitxer:
+  {{file:board/osyr/rootfs-overlay/etc/bash.bashrc}} (que bash només llegeix gràcies a
+  {{file:board/osyr/patches/bash/0001-system-bashrc.patch}}), {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-keys.sh}}
+  per als shells d'inici de sessió, el `.bashrc` que OSYR dona a cada persona, i el shell de la caixa, que rep el text
+  ([[the-box]]).
+- **El text enganxat espera l'Intro.** Amb l'[[glossary#bracketed-paste|enganxament delimitat]] un salt de línia dins d'un text enganxat
+  no executa res. {{file:board/osyr/rootfs-overlay/etc/inputrc}} l'activa per a tots els programes que llegeixen línies amb
+  [[glossary#readline|readline]], i `/etc/osyr/inputrc` per al xat. Al xat, `chatline.py` gestiona el que s'escriu i
+  s'enganxa mentre l'assistent treballa ([[assistant#waiting]]).
+- **Preguntes.** `fresh()` a `editkeys.py` descarta el que s'ha escrit o enganxat abans d'una pregunta de sí o no, de manera que només les tecles
+  premudes després la responen (com pregunten les ordres `osyr` és a [[osyr-cli]]).
+
+## Captures de pantalla {#screenshots}
+
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} fa la imatge amb `grim`, la desa a
+`~/Pictures/Screenshots` (es conserven les 50 més noves) i deixa traça del resultat.
+
+| Com | Què obtens |
+| --- | --- |
+| Impr Pant | tota la pantalla, desada i copiada al porta-retalls |
+| Maj+Impr Pant, Súper+Maj+S, `osyr ui screenshot --area` | un rectangle triat amb el ratolí (`slurp`), desat i copiat; Escapada ho cancel·la |
+| `osyr ui screenshot` | tota la pantalla, desada |
+
+Només es tria un rectangle alhora, la tria s'acaba sola al cap de 120 segons, i un de menys de 5 píxels no captura
+res. L'ordre `osyr ui screenshot` (no les tecles, que són de la persona) es nega mentre pot haver-hi una contrasenya a
+la pantalla o una trucada mostra vídeo; amb `--area` torna a mirar un cop triat el rectangle. L'historial del
+porta-retalls no conserva imatges ([[desktop#clipboard]]).
 
 ## La barra: osyr-status {#bar}
 
@@ -151,16 +271,13 @@ només les afirmacions que són certes en aquest ordinador (una carpeta personal
 | Programa | Què fa |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arrenca foot amb `/etc/xdg/foot/foot.ini` i el contrast i la mida de lletra de la persona (`a11y.foot_command`); si alguna cosa falla, igualment obre foot normal. Els seus programes són normals quan s'acaba la memòria (100, [[login-and-session#memory]]), llevat del terminal del mateix xat |
-| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; OSC 52 (un programa que llegeix o omple el porta-retalls) apagat i els avisos del propi terminal sense mostrar res, perquè un programa de la caixa també s'executa a foot ([[the-box#terminal]]); `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
+| {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; OSC 52 (un programa que llegeix o omple el porta-retalls) apagat i els avisos del propi terminal sense mostrar res, i les tecles de copiar, enganxar i arrossegar de [[desktop#editkeys]], perquè un programa de la caixa també s'executa a foot ([[the-box#terminal]]); `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | el que foot executa quan la persona tria un enllaç en el mode URL (`[url] launch` de `foot.ini`). Només passen `http://` i `https://` (foot lliura un enllaç `file:` com una ruta solta, que el navegador cercaria a la web); es rebutja una adreça amb un espai, una barra invertida, un caràcter que no es veu, un caràcter no ASCII o de més de 2000 caràcters. Abans d'obrir res, un avís de selecció (`osyr-menu`) anomena el lloc ("not secure" si és `http` simple) i té l'adreça sencera com a únic element: Retorn l'obre amb `osyr browser open --target=ADREÇA --new-tab`, Esc surt, i el text escrit no obre res. Cada rebuig és un avís de l'escriptori, perquè foot no envia la sortida del programa enlloc |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` amb `--run`) amb els colors i el tipus de lletra de l'aspecte de `theme.menu_args`; si falla, els colors clàssics. El que engega pren el lloc d'un programa normal quan s'acaba la memòria (100) |
-| {{file:board/osyr/rootfs-overlay/usr/bin/osyr-screenshot}} | `grim` a `~/Pictures/Screenshots`, conserva les 50 més noves, deixa traça del resultat |
-| {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent, llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
+| {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent (amb desfer i enganxament delimitat), llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
 | `usr/share/X11/locale/` | la taula Compose de libX11 (llicència MIT), sense la qual les tecles mortes (accents) no funcionen amb la disposició castellana |
 
-`osyr ui screenshot` demana a `osyr-screenshot`, però ho rebutja mentre pot haver-hi una contrasenya a la pantalla o una trucada mostra vídeo.
-
-**Enllaços en un terminal sense ratolí** (v0.74.0). Un programa que imprimeix un enllaç llarg partit en diverses línies (un enllaç d'inici de sessió) no deixa al ratolí manera de seleccionar-lo, i el text d'un terminal no és de fiar, perquè el tria un programa. Per això `foot.ini` assigna Ctrl+Maj+Y (`show-urls-copy`) al mode URL de foot, que posa una etiqueta de lletra a cada enllaç de la pantalla; en teclejar una etiqueta es copia aquest enllaç al porta-retalls. Ctrl+Maj+O és la tecla pròpia de foot per a les mateixes etiquetes i obre l'enllaç a través de `osyr-term-open-link`. Les dues són pulsacions de la mateixa persona i la còpia la fa foot, així que continua en peu la decisió sobre OSC 52: un programa continua sense poder llegir ni omplir el porta-retalls. Dos pegats de foot ({{dir:board/osyr/patches/foot}}) fan honestes les etiquetes: `0001` fa que cada etiqueta porti l'adreça a la qual l'enllaç va de debò (el text que un programa imprimeix per a un enllaç pot dir una adreça i apuntar a una altra) i `0002` mou una etiqueta a l'esquerra quan la vora dreta de la finestra la tallaria. [[build-and-image#externalmk]] els aplica. Les etiquetes encara es poden tapar entre elles, i per això l'obridor pregunta abans amb un avís que no es pot tapar. El raonament de seguretat és a `docs/SECURITY.md`, «The terminal».
+**Enllaços en un terminal sense ratolí** (v0.74.0). Un programa que imprimeix un enllaç llarg partit en diverses línies (un enllaç d'inici de sessió) no deixa al ratolí manera de seleccionar-lo, i el text d'un terminal no és de fiar, perquè el tria un programa. Per això `foot.ini` assigna Ctrl+Maj+Y (`show-urls-copy`) al mode URL de foot, que posa una etiqueta de lletra a cada enllaç de la pantalla; en teclejar una etiqueta es copia aquest enllaç al porta-retalls. Ctrl+Maj+O és la tecla pròpia de foot per a les mateixes etiquetes i obre l'enllaç a través de `osyr-term-open-link`. Les dues són pulsacions de la mateixa persona i la còpia la fa foot, així que continua en peu la decisió sobre OSC 52: un programa continua sense poder llegir ni omplir el porta-retalls. Dos dels pegats de foot ({{dir:board/osyr/patches/foot}}) fan honestes les etiquetes: `0001` fa que cada etiqueta porti l'adreça a la qual l'enllaç va de debò (el text que un programa imprimeix per a un enllaç pot dir una adreça i apuntar a una altra) i `0002` mou una etiqueta a l'esquerra quan la vora dreta de la finestra la tallaria. [[build-and-image#externalmk]] els aplica. Les etiquetes encara es poden tapar entre elles, i per això l'obridor pregunta abans amb un avís que no es pot tapar. El raonament de seguretat és a `docs/SECURITY.md`, «The terminal».
 
 ## Notificacions {#notify}
 
@@ -186,7 +303,7 @@ Mai no conserva una còpia que sembli una contrasenya: una que l'origen marca (t
 «secret» al nom), una feta mentre la finestra d'un gestor de contrasenyes té el focus (`MANAGERS`), o una sola paraula amb forma
 de clau (`looks_secret`; pot ometre una paraula innocent, que és l'error més barat). Els textos de més de 100.000
 caràcters i les imatges no es conserven. Súper+V executa {{file:board/osyr/rootfs-overlay/usr/bin/osyr-clipboard-pick}}: llista l'historial al
-llançador i torna a posar l'elecció al porta-retalls; llavors prems Ctrl+V. L'assistent mai no rep l'historial excepte
+llançador i torna a posar l'elecció al porta-retalls; llavors prems Ctrl+V. (En aquesta llista Ctrl+C tria l'entrada, com Intro: la seva línia s'escurça, l'entrada és sencera.) L'assistent mai no rep l'historial excepte
 mitjançant l'eina de porta-retalls del xat amb vistes prèvies curtes, i les ordres `osyr clipboard` li són rebutjades.
 
 ## Pantalles {#screens}
@@ -367,5 +484,6 @@ proves; les imatges són per a la documentació.
 - L'aspecte només canvia valors fixos i llistats; no hi ha cap color ni tipus de lletra personalitzat.
 - El zoom i el contrast s'apliquen a la sessió en marxa; fora d'una tenen efecte al proper inici de sessió.
 - El porta-retalls només conserva text, i pot descartar una sola paraula innocent que sembli una clau.
+- Les finestres que es tornen a obrir són només terminals i les vistes de l'assistent, sense el que hi havia a dins.
 - Llegir en veu alta funciona per als terminals, el navegador d'OSYR i, lentament, altres finestres mitjançant el model de visió; no llegeix
   el que hi ha darrere d'un bloqueig.

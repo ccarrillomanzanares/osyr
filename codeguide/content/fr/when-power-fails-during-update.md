@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Ce qui se passe quand le courant est coupé pendant une mise à jour
 summary: Pourquoi une coupure à n'importe quel moment d'une mise à jour laisse un ordinateur qui démarre : ce qui a été écrit où, et ce que fait le démarrage suivant.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 La batterie d'un portable peut se vider, ou quelqu'un peut débrancher la prise, à n'importe quelle seconde d'une mise à jour de l'image. Ce parcours reprend

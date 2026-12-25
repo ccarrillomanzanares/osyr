@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -317,7 +317,7 @@ escrever um registo que não esteja em nenhuma das listas. As aplicações Falke
 um leitor vê. Depois, cada uma opcional e desligada por omissão: imagens das áreas de trabalho, quais das
 últimas três capturas de ecrã incluir (máximo 4 MB cada e 12 MB no total), e as últimas cinco conversas dos
 últimos sete dias (`SEND_CHATS`, até 2 MB). Por fim **lista cada ficheiro com o seu tamanho e pergunta "Send this
-report?"** (Enviar este relatório?). Sem terminal não envia de todo, a menos que `--yes` tenha sido dado por um programa que a pessoa iniciou
+report?"** (Enviar este relatório?). Cada uma destas perguntas só é respondida pelo que se escreve depois dela: o que foi escrito ou colado antes é deitado fora. Sem terminal não envia de todo, a menos que `--yes` tenha sido dado por um programa que a pessoa iniciou
 sabendo que envia um relatório.
 
 **As áreas de trabalho, uma a uma.** A falha costuma estar noutra área de trabalho que a que se vê. Quando o terminal é uma janela do sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} vai a cada espaço de trabalho que tem janelas, para que a pessoa veja o que seria capturado, pergunta sim ou não por esse (também com `--shot-now`), só tira a captura com um sim e no fim volta ao espaço de trabalho e à janela que a pessoa tinha; o terminal do relatório afasta-se para o scratchpad enquanto se tira a captura. Uma área de trabalho com uma janela do cofre ou de um segredo (também o seu pedido de chave), o vídeo de uma chamada ou o ecrã bloqueado nem sequer é mostrada; uma palavra-passe preenchida numa página não o impede (essa regra é só para a captura do assistente): a pessoa vê a área de trabalho, recebe um lembrete para a verificar se houve um preenchimento, e decide. Sem sway, sem terminal ou quando o terminal não é uma janela do sway, pergunta uma vez pelo ecrã à vista, como antes.

@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Cosa succede quando un amministratore aggiunge una persona
 summary: Da osyr people add nel terminale al primo accesso della nuova persona: sudo, l'account, la cartella personale cifrata, la frase di recupero e l'altro slot.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Questo percorso segue un solo comando, `osyr people add ana`, digitato da un amministratore su un OSYR **installato**, fino a quando

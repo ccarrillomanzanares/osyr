@@ -3,7 +3,7 @@ id: osyr-cli
 title: Il comando osyr e le sue risposte JSON
 short: Il comando osyr
 summary: Un solo comando per la persona e per l'assistente: come cli.py smista verso ogni spazio, la forma del risultato che ogni comando restituisce, l'aiuto per il modello e la traccia che ogni esecuzione lascia.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -35,7 +35,7 @@ pacchetto) e ogni modulo ha una funzione `register(sub)`. Aggiunge il proprio so
 `sub.add_parser(name, help=...)`, aggiunge i suoi sotto-comandi e le sue opzioni, e collega la funzione che esegue
 ciascuno con `set_defaults(func=...)`. `ui` è un buon esempio:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} registra da sé `brightness`, `keyboard`, `clock` e
-`screenshot`, e chiede a `idle`, `theme` e `display` di aggiungere i propri ([[desktop]]).
+`screenshot`, e chiede a `idle`, `theme` e `display` di aggiungere i propri ([[desktop]]). Aggiunge anche `ui restore`, un comando solo della persona: viene lasciato fuori quando il parser è costruito dentro la chat (`PERSON_COMMANDS` in `ui.py`, o `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} è l'unico posto in cui esiste l'elenco degli
 spazi. Importa ogni modulo e chiama il suo `register`, in un unico elenco fisso (quasi alfabetico); `people`
@@ -171,7 +171,7 @@ aggiornamento del codice o un ripristino della versione precedente ([[updates]])
 
 | File | Cosa offre |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: una risposta digitata a una domanda nelle sette lingue (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una risposta vuota è il valore predefinito della domanda. Scritto dopo che "oui" e "ja" erano stati presi per un no |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: una risposta digitata a una domanda nelle sette lingue (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una risposta vuota è il valore predefinito della domanda. Scritto dopo che "oui" e "ja" erano stati presi per un no. `typed()` pone la domanda di un comando al posto di `input()`: contano solo i tasti premuti dopo la domanda, e un testo incollato aspetta Invio |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | legge una password mostrando un `*` per carattere; Backspace e Ctrl+U funzionano |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dà al processo un nome proprio in `ps`, `pgrep` e `top`, così `pkill python3` non termina mai l'assistente né i servizi di OSYR |
 

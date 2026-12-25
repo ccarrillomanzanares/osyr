@@ -3,7 +3,7 @@ id: people-and-homes
 title: Les personnes, les dossiers personnels chiffrés et la récupération
 short: Personnes et dossiers
 summary: Comment un ordinateur sert plusieurs personnes : comptes et administrateurs, un dossier personnel chiffré avec la clé propre de chacune, comment la connexion l'ouvre, la phrase de récupération, et comment les deux emplacements système connaissent les mêmes personnes.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -103,7 +103,7 @@ Les programmes de connexion (l'écran de connexion graphique et le `login` texte
 | `auth` | `pam_osyr_home.so stash` | une fois le mot de passe accepté, une copie est gardée en mémoire (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check` : le fichier de clé est-il là et valide ? Un fichier de clé manquant, abîmé ou trop faible laisse quand même passer la connexion : la session s'ouvre alors verrouillée et le dit |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` reçoit le mot de passe sur son entrée standard ; la copie est effacée |
-| fin de session | (la même ligne) | `osyr-homekey close` termine les programmes de la personne et retire la clé |
+| fin de session | (la même ligne) | `osyr-homekey close` : si c'était la dernière session de la personne, elle termine ses programmes et retire la clé ([[people-and-homes#sweep]]) |
 
 `cmd_open` dans `homekey.py` revérifie le compte (ni verrouillé ni expiré dans `/etc/shadow`), descelle la clé avec le mot de passe, vérifie que l'identifiant de la clé est celui du fichier de clé **et** celui que nomme la propre politique du dossier personnel (`give_key`), et seulement alors la donne au noyau. La séquence complète, pas à pas, est le parcours [[when-you-log-in]].
 
@@ -115,7 +115,21 @@ Le dossier personnel s'ouvre à l'étape `session`, pas à `auth`, donc il ne s'
 
 ### Reverrouiller les dossiers personnels {#sweep}
 
-`close` s'exécute quand une session se termine. Comme seconde ligne de défense, `osyr-homekey sweep` retire la clé de chaque personne qui n'a **aucune** session logind. Il s'exécute chaque minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), et `osyr-getty` le lance chaque fois que l'écran de connexion apparaît. Avant de retirer une clé, il termine les programmes restants de cette personne (`kill_uid`), parce que le noyau ne peut pas oublier une clé tant que des fichiers sont ouverts avec elle.
+`close` s'exécute quand une session se termine, appelé par le module PAM à l'intérieur du programme de connexion qui se termine, et verrouille le dossier personnel sur-le-champ, sauf si la personne a une autre session ouverte. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} le décide à partir des fichiers de logind dans `/run/systemd/sessions`. Trois sortes de session ne comptent pas :
+
+- celle que logind marque déjà comme en train de se fermer ;
+- la session du propre gestionnaire de services de la personne (`systemd --user` ; les classes de `NOT_THE_PERSON`), qui reste « active » environ 10 secondes après la dernière déconnexion ;
+- pour `close`, la session même qu'on ferme. Le fichier de logind dit encore « active » jusqu'à la fin du programme de connexion, donc `close` la reconnaît à son meneur (leader) : le processus qui a appelé l'aide.
+
+Toute autre classe de session, une inconnue comprise, garde le dossier personnel ouvert. Jusqu'à la v0.74.0, les deux dernières comptaient, si bien que `close` laissait le dossier personnel ouvert et que seul le balayage de la minute suivante le verrouillait.
+
+Comme seconde ligne de défense, `osyr-homekey sweep` retire la clé de chaque personne qui n'a **aucune** session logind. Il s'exécute chaque minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), et `osyr-getty` le lance chaque fois que l'écran de connexion apparaît.
+
+Avant de retirer une clé, les programmes restants de la personne sont terminés, parce que le noyau ne peut pas oublier complètement une clé tant que des fichiers sont ouverts avec elle. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} le fait en deux étapes (nouveau dans la v0.75.0) : d'abord SIGTERM, le signal qui demande à un programme de finir, puis, après au plus 5 secondes (`KILL_GRACE`, une seule limite pour toute l'exécution, quel que soit le nombre de personnes qu'un balayage verrouille), SIGKILL pour ce qui reste. Il continue dès qu'ils sont tous terminés. Si la personne se reconnecte pendant cette attente, `close` et `sweep` ne tuent plus rien et laissent le dossier personnel ouvert. Quand la clé est encore en cours d'utilisation après cela, `lock_key` attend 2 secondes et essaie une fois de plus, cette fois avec SIGKILL d'emblée ; si cela échoue aussi, la réponse est `BUSY`, et le balayage suivant réessaie.
+
+:::why
+`close` ne demande pas à logind de terminer les sessions de la personne (`loginctl terminate-user`) : l'aide et le programme de connexion s'exécutent à l'intérieur de la session qu'on ferme, et systemd les terminait avec elle avant que la clé soit retirée. Seules les commandes `lock` et `reset`, qui sont lancées de l'extérieur, le demandent d'abord à logind, et elles lui laissent au plus 10 secondes (`LOGINCTL_WAIT`).
+:::
 
 À chaque démarrage, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} retire tout réglage « linger » d'une personne (le linger garderait ses programmes en marche après la déconnexion, et donc son dossier personnel ouvert).
 

@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -349,6 +349,13 @@ nome é resolvido uma vez e usa-se esse endereço), com limite de tamanho, de te
 proxy está definido ou o histórico está em pausa. A imagem é descodificada no `bubblewrap` sem rede (só ICO, PNG, GIF, JPEG ou
 WebP) para exatamente 4096 bytes de 32x32 pixéis, e guardada em cache na pasta de dados (no máximo 500, buscada de novo passada uma
 semana). A barra só desenha um ficheiro com exatamente esse tamanho, e só quando a origem que desenha é a do separador.
+
+**Pastas privadas.** As pastas do próprio navegador são criadas e verificadas por `private_dir`, um no
+`browser_app.py` e outro no `browser_icon.py`: uma pasta que seja uma ligação é recusada, e só o dono lhe tem acesso
+(modo 0700). Desde a v0.75.0, também todas as pastas em falta pelo caminho são criadas com esse modo
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). O `os.makedirs` do
+Python só dá o modo à última pasta, por isso, da primeira vez que o navegador criava `~/.local/share/falken`, essa
+pasta ficava aberta a outras contas até ao arranque seguinte.
 
 **Um arranjo no ecrã.** {{dir:board/osyr/patches/wpebackend-fdo/}} contém um patch ao WPEBackend-fdo, a biblioteca que dá ao processo web do motor o seu ecrã, aplicado a partir do `external.mk`. Sem ele, um processo web reutilizado depois de uma
 navegação entre sites ficava cortado do ecrã e o separador não mostrava nenhuma página nova.

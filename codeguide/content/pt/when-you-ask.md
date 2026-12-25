@@ -2,7 +2,7 @@
 id: when-you-ask
 title: O que acontece quando pede ao assistente para fazer algo
 summary: Um pedido do teclado ao resultado: o osyr-chat, o modelo, uma chamada de ferramenta, as guardas, o comando osyr e a resposta lida de volta.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Este percurso segue um pedido: escreve **"escurece o ecrã, 30 por cento"** na janela do assistente. O
@@ -15,7 +15,7 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
 
 ## Escreve, a conversa prepara o turno {#prepare}
 
-1. O **osyr-chat** lê a sua linha e entrega-a a `Agent.turn`
+1. O **osyr-chat** lê a sua linha (um texto colado espera aí pelo seu Enter) e entrega-a a `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Um *turno* é tudo o que vai da sua
    pergunta à resposta final. O método acrescenta as suas palavras à conversa e limpa as notas do último
    turno: a lista das coisas a que disse não, a contagem de chamadas repetidas, e a marca "contaminado". Um turno está
@@ -70,7 +70,7 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
 9. O nosso comando passa essas verificações. Agora a conversa decide se pergunta. `is_read_only` é verdadeiro para os comandos que
    só olham (`net status`, `ai list`...); `ui brightness` com um número *altera* algo, por isso não é
    só de leitura. A conversa imprime a pergunta na janela: `Run 'osyr ui brightness 30'? [y/a/N]` (Executar...?)
-   (`ask` no `osyr-chat`). Se perguntou a partir de outra janela (premir para falar, o prompt flutuante), a pergunta é
+   (`ask` no `osyr-chat`). Só respondem as teclas premidas depois de a pergunta estar no ecrã: o que escreveu ou colou antes não. Se perguntou a partir de outra janela (premir para falar, o prompt flutuante), a pergunta é
    posta no prompt flutuante, respondida com uma tecla premida sozinha ([[voice-anywhere#questions]]).
 10. A sua resposta é uma de três. **y** executa-o uma vez. **a** (sempre) guarda uma regra no ficheiro da própria pessoa
     (`shell.add`); a regra é feita por `always_key`, que para `ui` e `audio` deixa de fora o nível, de modo que "sempre" para

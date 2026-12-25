@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Ce qui se passe quand vous demandez à l'assistant de faire quelque chose
 summary: Une demande, du clavier au résultat : osyr-chat, le modèle, un appel d'outil, les garde-fous, la commande osyr et la réponse relue.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Ce parcours suit une demande : vous tapez **« rends l'écran plus sombre, 30 pour cent »** dans la fenêtre de l'assistant. L'
@@ -15,7 +15,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 
 ## Vous tapez, la conversation prépare le tour {#prepare}
 
-1. **osyr-chat** lit votre ligne et la remet à `Agent.turn`
+1. **osyr-chat** lit votre ligne (un texte collé y attend votre Entrée) et la remet à `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Un *tour* est tout ce qui va de votre
    question à la réponse finale. La méthode ajoute vos mots à la conversation et efface les notes du dernier
    tour : la liste des choses auxquelles vous avez dit non, le compte des appels répétés, et la marque « souillé ». Un tour est
@@ -66,7 +66,7 @@ celui d'Anthropic par sa propre API Messages ; avant l'étape 3, la conversation
 9. Notre commande passe ces contrôles. Maintenant la conversation décide si elle demande. `is_read_only` est vrai pour les commandes qui
    ne font que regarder (`net status`, `ai list`...) ; `ui brightness` avec un nombre *change* quelque chose, donc ce n'est pas de la
    lecture seule. La conversation affiche la question dans la fenêtre : `Run 'osyr ui brightness 30'? [y/a/N]`
-   (`ask` dans `osyr-chat`). Si vous avez demandé depuis une autre fenêtre (appuyer pour parler, l'invite flottante), la question est posée dans l'invite flottante, avec une réponse par une touche pressée seule ([[voice-anywhere#questions]]).
+   (`ask` dans `osyr-chat`). Seules les touches pressées après que la question est à l'écran y répondent : ce que vous avez tapé ou collé avant n'y répond pas. Si vous avez demandé depuis une autre fenêtre (appuyer pour parler, l'invite flottante), la question est posée dans l'invite flottante, avec une réponse par une touche pressée seule ([[voice-anywhere#questions]]).
 10. Votre réponse est l'une de trois. **y** l'exécute une fois. **a** (toujours) enregistre une règle dans le fichier propre à la personne
     (`shell.add`) ; la règle est faite par `always_key`, qui pour `ui` et `audio` omet le niveau, si bien que « toujours » pour
     une luminosité de 30 couvre aussi une luminosité de 60. Tout le reste est **non** ; les mots que vous avez tapés sont remis au modèle comme

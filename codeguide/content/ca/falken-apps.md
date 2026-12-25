@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -348,6 +348,13 @@ nom es resol una vegada i es fa servir aquella adreça), amb un límit de mida, 
 un servidor intermediari configurat o l'historial està en pausa. La imatge es descodifica a `bubblewrap` sense xarxa (només ICO, PNG, GIF, JPEG o
 WebP) a exactament 4096 bytes de 32x32 píxels, i es guarda a la memòria cau de la carpeta de dades (com a màxim 500, tornades a obtenir al cap d'una
 setmana). La barra només dibuixa un fitxer d'exactament aquesta mida, i només quan l'origen que dibuixa és el de la pestanya.
+
+**Carpetes privades.** Les carpetes pròpies del navegador les crea i comprova `private_dir`, una a `browser_app.py` i una a
+`browser_icon.py`: una carpeta que és un enllaç es rebutja, i només és oberta al seu propietari (mode 0700). Des de la v0.75.0
+totes les carpetes que falten pel camí també es creen amb aquest mode
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). L'`os.makedirs` de Python només dona el mode
+a l'última carpeta, així que la primera vegada que el navegador creava `~/.local/share/falken`, aquella carpeta era oberta als altres comptes
+fins a la següent arrencada.
 
 **Un arranjament a la pantalla.** {{dir:board/osyr/patches/wpebackend-fdo/}} conté un pedaç per a WPEBackend-fdo, la biblioteca que dona la pantalla al
 procés web del motor, aplicat des d'`external.mk`. Sense ell, un procés web reutilitzat després d'una navegació entre llocs

@@ -3,7 +3,7 @@ id: people-and-homes
 title: Personas, carpetas personales cifradas y recuperación
 short: Personas y carpetas
 summary: Cómo un solo ordenador sirve a varias personas: cuentas y administradores, una carpeta personal cifrada con la clave propia de cada persona, cómo la abre el inicio de sesión, la frase de recuperación y cómo las dos ranuras del sistema conocen a las mismas personas.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -103,7 +103,7 @@ Los programas de inicio de sesión (la pantalla de entrada gráfica y el `login`
 | `auth` | `pam_osyr_home.so stash` | tras aceptarse la contraseña, se guarda una copia en memoria (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check`: ¿está el archivo de clave y es válido? Un archivo de clave que falta, está dañado o es demasiado débil deja pasar igualmente el inicio de sesión: la sesión se abre entonces bloqueada y lo dice |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` recibe la contraseña por su entrada estándar; la copia se borra |
-| fin de sesión | (la misma línea) | `osyr-homekey close` termina los programas de la persona y quita la clave |
+| fin de sesión | (la misma línea) | `osyr-homekey close`: si era la última sesión de la persona, termina sus programas y quita la clave ([[people-and-homes#sweep]]) |
 
 `cmd_open` en `homekey.py` vuelve a comprobar la cuenta (no bloqueada ni caducada en `/etc/shadow`), abre el sello de la clave con la contraseña, comprueba que el identificador de la clave sea el del archivo de clave **y** el que nombra la política de la propia carpeta personal (`give_key`), y solo entonces se la da al kernel. La secuencia completa, paso a paso, es el recorrido [[when-you-log-in]].
 
@@ -115,7 +115,40 @@ La carpeta personal se abre en el paso `session`, no en `auth`, de modo que solo
 
 ### Volver a bloquear las carpetas personales {#sweep}
 
-`close` se ejecuta cuando termina una sesión. Como segunda línea de defensa, `osyr-homekey sweep` quita la clave de toda persona que **no** tiene sesión en logind. Se ejecuta cada minuto ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), y `osyr-getty` lo ejecuta cada vez que aparece la pantalla de entrada. Antes de quitar una clave termina los programas sobrantes de esa persona (`kill_uid`), porque el kernel no puede olvidar una clave mientras haya archivos abiertos con ella.
+`close` se ejecuta cuando termina una sesión, llamado por el módulo de PAM dentro del programa de inicio de sesión que
+está terminando, y bloquea la carpeta personal en ese mismo momento, salvo que la persona tenga otra sesión abierta.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} lo decide a partir de los archivos
+de logind en `/run/systemd/sessions`. Tres tipos de sesión no cuentan:
+
+- una que logind ya marca como «closing» (cerrándose);
+- la sesión del gestor de servicios propio de la persona (`systemd --user`; las clases de `NOT_THE_PERSON`), que sigue
+  «active» unos 10 segundos después del último cierre de sesión;
+- para `close`, la propia sesión que se está cerrando. El archivo de logind aún dice «active» hasta que termina el
+  programa de inicio de sesión, así que `close` la reconoce por su líder: el proceso que llamó al ayudante.
+
+Cualquier otra clase de sesión, incluida una desconocida, mantiene la carpeta abierta. Hasta la v0.74.0 las dos últimas
+sí contaban, así que `close` dejaba la carpeta abierta, y solo la bloqueaba el barrido del minuto siguiente.
+
+Como segunda línea de defensa, `osyr-homekey sweep` quita la clave de toda persona que **no** tiene sesión en logind. Se
+ejecuta cada minuto ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), y `osyr-getty` lo
+ejecuta cada vez que aparece la pantalla de entrada.
+
+Antes de quitar una clave se terminan los programas que le quedan a la persona, porque el kernel no puede olvidar del todo
+una clave mientras haya archivos abiertos con ella.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} lo hace en dos pasos (novedad de la
+v0.75.0): primero SIGTERM, la señal que pide a un programa que termine, y después, tras 5 segundos como máximo
+(`KILL_GRACE`, un solo límite para toda la ejecución, sean cuantas sean las personas que bloquee un barrido), SIGKILL
+para lo que quede. Continúa en cuanto todos han terminado. Si la persona vuelve a entrar durante esa espera, `close` y
+`sweep` no matan nada más y dejan la carpeta abierta. Cuando la clave sigue en uso después de eso, `lock_key` espera 2
+segundos y lo intenta una vez más, esta vez con SIGKILL directamente; si también falla, la respuesta es `BUSY`, y el
+siguiente barrido lo vuelve a intentar.
+
+:::why
+`close` no pide a logind que termine las sesiones de la persona (`loginctl terminate-user`): el ayudante y el programa de
+inicio de sesión se ejecutan dentro de la sesión que se cierra, y systemd los terminaba con ella antes de que la clave se
+quitara. Solo las órdenes `lock` y `reset`, que se ejecutan desde fuera, preguntan antes a logind, y le dan como máximo 10
+segundos (`LOGINCTL_WAIT`).
+:::
 
 En cada arranque, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} quita cualquier ajuste «linger» de una persona (el linger mantendría sus programas en marcha tras cerrar la sesión, y por tanto su carpeta personal abierta).
 

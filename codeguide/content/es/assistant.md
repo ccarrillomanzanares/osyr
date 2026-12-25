@@ -3,7 +3,7 @@ id: assistant
 title: "El asistente: el bucle del chat, sus herramientas y sus proveedores"
 short: El asistente
 summary: osyr-chat y el núcleo del agente: un turno desde tus palabras hasta el modelo y vuelta, las herramientas fijas, las herramientas de las aplicaciones, la memoria, el modelo local y los proveedores remotos.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -87,7 +87,7 @@ El modelo solo puede actuar mediante herramientas. La lista se construye en `osy
 | `use_<app>`, `app_call`, `<app>_<capability>` | las herramientas de las aplicaciones | mira más abajo |
 | `ask_server` | pasar la tarea al segundo modelo | solo para el modelo local, y solo cuando hay un segundo modelo fijado |
 
-La descripción de la herramienta `osyr` es una lista larga de las órdenes que el modelo puede usar; es código, en `TOOLS` en `osyr-chat`. Cada herramienta la ejecuta un manejador (`tool_osyr`, `tool_shell`, `tool_look`...) registrado en `AGENT.handlers`. Para `osyr`, `run_osyr_args()` comprueba primero la orden con el analizador y devuelve al modelo una mal escrita con su ayuda, sin molestarte a ti. `screen layout show` (la disposición de las pantallas que OSYR recuerda, [[desktop#screens]]) está en la lista de órdenes que solo miran, así que se ejecuta sin preguntar; `screen layout forget` se pregunta como cualquier cambio.
+La descripción de la herramienta `osyr` es una lista larga de las órdenes que el modelo puede usar; es código, en `TOOLS` en `osyr-chat`. Cada herramienta la ejecuta un manejador (`tool_osyr`, `tool_shell`, `tool_look`...) registrado en `AGENT.handlers`. Para `osyr`, `run_osyr_args()` comprueba primero la orden con el analizador y devuelve al modelo una mal escrita con su ayuda, sin molestarte a ti. `screen layout show` (la disposición de las pantallas que OSYR recuerda, [[desktop#screens]]) está en la lista de órdenes que solo miran, así que se ejecuta sin preguntar; `screen layout forget` se pregunta como cualquier cambio. `ui screenshot --area` también se pregunta, aunque `ui screenshot` solo mira: elegir el rectángulo retiene la pantalla y el teclado. `osyr ui restore` ([[desktop]]) es solo de la persona: el analizador del chat no lo tiene (`ui.PERSON_COMMANDS`).
 
 Algunas órdenes de `osyr` son propias de la persona y nunca se ejecutan desde la herramienta: `box shell`, `box term`, `box camera` y, en la v0.72.0, `box microphone` responden `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (dejar que el asistente trabaje en Firefox) tampoco se ejecuta: `engine_request` muestra a la persona una pregunta cuyas palabras están fijas en OSYR (`falkencli.ENGINE_QUESTION`), que se contesta solo con el teclado, y solo su sí activa el ajuste. Un no se guarda durante la conversación; en un turno que ha leído contenido de fuera (`sess.read_outside`, también en el modo conversación) la pregunta ni siquiera se muestra (`ENGINE_NOT_FROM_OUTSIDE`), la misma regla que frena la herramienta `front`. `firefox off` no pregunta nada. Cuando una página se abre en el navegador propio de OSYR después de que la persona pidiera Firefox, `Agent.firefox_notice` añade una frase al resultado para que la respuesta diga que no fue Firefox.
 
@@ -159,6 +159,12 @@ El modelo puede ser lento, así que tres piezas te mantienen informado y ocupado
   [[desktop#welcome]]), el aviso de uso solo la primera vez (`welcome.disclaimer_due()`) y una línea al pie, bajo el
   indicador, que nombra al asistente que responde (un proveedor remoto como lo nombra la barra superior, `ai.assistant_label()`; el modelo local como «Asistente en este ordenador»). Un «sí» (o «vale», «léemelo»...) como primer mensaje tras «¿Te lo leo?» lee lo que enseñaban las tarjetas, completo, con los datos reunidos para ellas (`read_summary()`), sin modelo y sin red; un «no» se acepta sin más; cualquier otra cosa va al modelo (`welcome.read_answer()`).
 - **Escribir durante un turno** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` lee el teclado mientras el modelo trabaja, `Queue` guarda lo que escribiste, dijiste o escribiste en el prompt flotante (tipos `typed`, `voice`, `heard`, `prompt`, cada uno con la ventana de delante de cuando empezó) y lo responde justo después, y `StatusLine` dibuja una línea que dice qué está pasando («Reading the instructions 47 %» («Leyendo las instrucciones 47 %»), «Using Notes...» («Usando Notas...»)).
+- **Pegar y preguntas.** Un texto pegado nunca se envía solo: sus saltos de línea se convierten en espacios y espera a tu
+  Enter, en el prompt y mientras el asistente trabaja (`TypeAhead` y `waiting()` en `chatline.py`). Una pregunta de sí o
+  no solo se contesta con teclas pulsadas después de que esté en la pantalla (`typed_answer()` en `osyr-chat`): lo que
+  se escribió o se pegó antes se descarta de la pregunta y, si no dejan de llegar teclas, la respuesta es no. Una línea
+  que tenías a medio escribir espera y vuelve después. Ctrl+Z y Ctrl+Y deshacen y rehacen lo que escribes en el prompt
+  ([[desktop]]).
 
 ### Dos estados guardados del prompt fijo {#saved-states}
 

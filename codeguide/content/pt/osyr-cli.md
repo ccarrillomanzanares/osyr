@@ -3,7 +3,7 @@ id: osyr-cli
 title: O comando osyr e as suas respostas em JSON
 short: O comando osyr
 summary: Um só comando para a pessoa e para o assistente: como o cli.py despacha para cada espaço, a forma do resultado que cada comando devolve, a ajuda para o modelo e o rasto que cada execução deixa.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -33,7 +33,7 @@ pequeno pacote) e cada módulo tem uma função `register(sub)`. Acrescenta o se
 principal com `sub.add_parser(name, help=...)`, acrescenta os seus subcomandos e opções, e liga a função que executa
 cada um com `set_defaults(func=...)`. `ui` é um bom exemplo:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} regista ele próprio `brightness`, `keyboard`,
-`clock` e `screenshot`, e pede a `idle`, `theme` e `display` que acrescentem os seus ([[desktop]]).
+`clock` e `screenshot`, e pede a `idle`, `theme` e `display` que acrescentem os seus ([[desktop]]). Acrescenta também `ui restore`, um comando só da pessoa: fica de fora quando o analisador é construído dentro do chat (`PERSON_COMMANDS` no `ui.py`, ou `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} é o único sítio onde a lista de espaços
 existe. Importa cada módulo e chama o seu `register`, numa lista fixa (quase alfabética); `people`
@@ -170,7 +170,7 @@ uma reversão ([[updates]]).
 
 | Ficheiro | O que dá |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: uma resposta escrita a uma pergunta nas sete línguas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Uma resposta vazia é a predefinição da pergunta. Escrito depois de "oui" e "ja" terem sido tomados como um não |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: uma resposta escrita a uma pergunta nas sete línguas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Uma resposta vazia é a predefinição da pergunta. Escrito depois de "oui" e "ja" terem sido tomados como um não. `typed()` faz a pergunta de um comando em vez do `input()`: só contam as teclas premidas depois da pergunta, e um texto colado espera pelo Enter |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lê uma palavra-passe mostrando um `*` por caracter; Backspace e Ctrl+U funcionam |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dá ao processo o seu próprio nome em `ps`, `pgrep` e `top`, para que `pkill python3` nunca termine o assistente nem os serviços do OSYR |
 

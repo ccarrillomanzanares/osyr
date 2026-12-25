@@ -3,7 +3,7 @@ id: voice-anywhere
 title: La voix partout : la fenêtre au premier plan et l'invite flottante
 short: La voix partout
 summary: Comment appuyer pour parler, le mode conversation et une invite flottante (Super+A) atteignent l'assistant depuis n'importe quelle fenêtre : la fenêtre au premier plan figée par le système, l'outil front, les questions posées là où est la personne, et des tours qui laissent le bureau comme il était.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -71,11 +71,11 @@ Super+A lance `osyr-voice ask`, qui envoie au chat `ASK_SIGNAL` (`SIGRTMIN+7`). 
 3. Il fabrique un socket dans le dossier d'exécution caché (`$XDG_RUNTIME_DIR/osyr/`, 0700) et un jeton aléatoire, écrit le jeton dans un fichier 0600 de ce dossier, et démarre {{file:board/osyr/rootfs-overlay/usr/bin/osyr-ask}} dans une fenêtre foot (id d'application `osyr-ask`) avec dans son environnement seulement le chemin de ce fichier (`OSYR_ASK_TOKEN_FILE`), jamais le jeton, et jamais sur sa ligne de commande. La fenêtre lit le fichier une fois et le supprime (`_take_token`), si bien que rien de ce que foot démarre ensuite ne l'a.
 4. Il n'accepte qu'un seul pair : un processus du même utilisateur, sous la fenêtre foot qu'il a démarrée, qui dit le jeton (comparé en temps constant). Tout le reste est fermé et tracé.
 
-La fenêtre montre les trois derniers échanges (`HISTORY_EXCHANGES`), puis le tour tel qu'il s'écrit. Chaque ligne tapée est mise en file pour le chat comme un message `prompt` (`Server.line`) et traitée comme les mots tapés de la personne. Une ligne qui ressemble à un mot de passe est refusée et n'est pas envoyée. Seules certaines commandes du chat y fonctionnent (`SLASH_OK` : `/new`, `/talk`, `/look`, `/stop` et quelques autres). `/stop`, Ctrl+C dans l'invite (envoyé comme `/stop`) et `/talk off` agissent aussitôt, comme dans le chat, et ne sont jamais mis en file (`control_line` dans `osyr-chat`). Les autres, et tout mot de passe ou secret, demandent la propre fenêtre du chat, et l'invite le dit. Le texte envoyé à la fenêtre est nettoyé deux fois (par le chat et par `osyr-ask`) : seuls des caractères imprimables arrivent au terminal, jamais une séquence de contrôle, un balisage ou un lien. Échap sur une ligne vide la ferme.
+La fenêtre montre les trois derniers échanges (`HISTORY_EXCHANGES`), puis le tour tel qu'il s'écrit. Chaque ligne tapée est mise en file pour le chat comme un message `prompt` (`Server.line`) et traitée comme les mots tapés de la personne. Une ligne qui ressemble à un mot de passe est refusée et n'est pas envoyée. Seules certaines commandes du chat y fonctionnent (`SLASH_OK` : `/new`, `/talk`, `/look`, `/stop` et quelques autres). `/stop`, Ctrl+C dans l'invite (envoyé comme `/stop`) et `/talk off` agissent aussitôt, comme dans le chat, et ne sont jamais mis en file (`control_line` dans `osyr-chat`). Les autres, et tout mot de passe ou secret, demandent la propre fenêtre du chat, et l'invite le dit. Le texte envoyé à la fenêtre est nettoyé deux fois (par le chat et par `osyr-ask`) : seuls des caractères imprimables arrivent au terminal, jamais une séquence de contrôle, un balisage ou un lien. Échap sur une ligne vide la ferme. Le texte qu'on y colle tient sur une ligne et ne s'envoie jamais tout seul, et Ctrl+Z et Ctrl+Y annulent et rétablissent ce que vous tapez ([[desktop]]).
 
 ## Les questions vont là où est la personne {#questions}
 
-Le `where_person` du chat décide où une question de consentement est posée : dans le terminal du chat tant que la fenêtre du chat a le focus, comme avant ; sinon dans l'invite flottante (`ask_in_prompt`, ouverte au besoin), avec la règle de touches du coffre de mots de passe ([[everyday-tools]]) :
+Le `where_person` du chat décide où une question de consentement est posée : dans le terminal du chat tant que la fenêtre du chat a le focus, comme avant ; sinon dans l'invite flottante (`ask_in_prompt`, ouverte au besoin), avec la règle de touches du coffre de mots de passe ([[everyday-tools]] ; les touches tapées ou collées avant la question sont d'abord retirées) :
 
 - une lettre aléatoire par choix (`KEYS` ; jamais Y, N ni d'autres lettres faciles à presser par habitude) ;
 - une lettre ne compte que pressée seule, après que la fenêtre a eu le focus et 2 secondes sans touches ;

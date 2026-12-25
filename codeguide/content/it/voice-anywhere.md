@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voce ovunque: la finestra davanti e il prompt flottante
 short: Voce ovunque
 summary: Come premi per parlare, la modalità conversazione e un prompt flottante (Super+A) raggiungono l'assistente da qualsiasi finestra: la finestra davanti congelata dal sistema, lo strumento front, le domande poste dove sta la persona e i turni che lasciano il desktop com'era.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -126,13 +126,13 @@ una password viene rifiutata e non inviata. Funzionano lì solo alcuni comandi d
 e non vengono mai messi in coda (`control_line` in `osyr-chat`). Gli altri, e ogni password o
 segreto, richiedono la finestra propria della chat, e il prompt lo dice. Il testo inviato alla finestra viene ripulito due volte (dalla chat e da
 `osyr-ask`): al terminale arrivano solo caratteri stampabili, mai una sequenza di controllo, markup o un collegamento. Esc
-su una riga vuota lo chiude.
+su una riga vuota lo chiude. Il testo incollato lì è una sola riga e non parte mai da solo, e Ctrl+Z e Ctrl+Y annullano e ripristinano ciò che digiti ([[desktop]]).
 
 ## Le domande vanno dove sta la persona {#questions}
 
 Il `where_person` della chat decide dove si pone una domanda di consenso: nel terminale della chat finché la finestra della chat
 ha il fuoco, come prima; altrimenti nel prompt flottante (`ask_in_prompt`, aperto se serve), con la regola dei tasti del
-portachiavi delle password ([[everyday-tools]]):
+portachiavi delle password ([[everyday-tools]]; i tasti digitati o incollati prima della domanda vengono prima scartati):
 
 - una lettera casuale per ogni scelta (`KEYS`; mai Y, N o altre lettere facili da premere per abitudine);
 - una lettera conta solo se premuta da sola, dopo che la finestra aveva il fuoco e 2 secondi senza tasti;

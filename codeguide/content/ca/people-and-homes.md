@@ -3,7 +3,7 @@ id: people-and-homes
 title: Persones, carpetes personals xifrades i recuperació
 short: Persones i carpetes
 summary: Com un ordinador serveix diverses persones: comptes i administradors, una carpeta personal xifrada amb la clau pròpia de cada persona, com l'inici de sessió l'obre, la frase de recuperació i com les dues ranures del sistema coneixen les mateixes persones.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -166,7 +166,7 @@ criptografia: només guarda un moment la contrasenya i executa `osyr-homekey`.
 | `auth` | `pam_osyr_home.so stash` | després que s'ha acceptat la contrasenya, se'n guarda una còpia a la memòria (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check`: el fitxer de clau hi és i és vàlid? Un fitxer de clau que falta, malmès o massa feble deixa passar l'inici de sessió igualment: la sessió s'obre llavors bloquejada i ho diu |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` rep la contrasenya per la seva entrada estàndard; la còpia s'esborra |
-| final de la sessió | (la mateixa línia) | `osyr-homekey close` acaba els programes de la persona i treu la clau |
+| final de la sessió | (la mateixa línia) | `osyr-homekey close`: si aquesta era l'última sessió de la persona, acaba els seus programes i treu la clau ([[people-and-homes#sweep]]) |
 
 `cmd_open` a `homekey.py` torna a comprovar el compte (no bloquejat ni caducat a `/etc/shadow`), desfà el segell de la clau amb
 la contrasenya, comprova que l'identificador de la clau sigui el del fitxer de clau **i** el que anomena la política de la
@@ -185,10 +185,36 @@ mòdul mateix es manté petit i sense criptografia; tot el codi delicat és en u
 
 ### Tornar a bloquejar les carpetes personals {#sweep}
 
-`close` s'executa quan acaba una sessió. Com a segona línia de defensa, `osyr-homekey sweep` treu la clau de cada persona
-que **no** té cap sessió de logind. S'executa cada minut ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}),
-i `osyr-getty` l'executa cada vegada que apareix la pantalla d'inici de sessió. Abans de treure una clau acaba els programes
-sobrants d'aquella persona (`kill_uid`), perquè el kernel no pot oblidar una clau mentre hi ha fitxers oberts amb ella.
+`close` s'executa quan acaba una sessió, cridat pel mòdul PAM dins del programa d'inici de sessió que s'està acabant, i bloqueja la carpeta personal
+allà mateix, tret que la persona tingui una altra sessió oberta. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} ho decideix
+a partir dels fitxers de logind a `/run/systemd/sessions`. Tres menes de sessió no compten:
+
+- una que logind ja marca com a tancant-se;
+- la sessió del gestor de serveis propi de la persona (`systemd --user`; les classes de `NOT_THE_PERSON`), que continua
+  «activa» uns 10 segons després de l'últim tancament de sessió;
+- per a `close`, la mateixa sessió que s'està tancant. El fitxer de logind encara diu «active» fins que el programa d'inici de sessió s'acaba, així que
+  `close` la reconeix pel seu líder: el procés que ha cridat l'ajudant.
+
+Qualsevol altra classe de sessió, incloosa una de desconeguda, manté la carpeta personal oberta. Fins a la v0.74.0 les dues últimes sí que comptaven, així que
+`close` deixava la carpeta personal oberta, i només la neteja del minut següent la bloquejava.
+
+Com a segona línia de defensa, `osyr-homekey sweep` treu la clau de cada persona que **no** té cap sessió de logind.
+S'executa cada minut ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), i `osyr-getty` l'executa cada
+vegada que apareix la pantalla d'inici de sessió.
+
+Abans de treure una clau s'acaben els programes que queden de la persona, perquè el kernel no pot oblidar del tot una clau mentre
+hi ha fitxers oberts amb ella. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} ho fa en dos passos (nou a la v0.75.0): primer SIGTERM,
+el senyal que demana a un programa que acabi, i després, al cap de 5 segons com a màxim (`KILL_GRACE`, un sol límit per a tota l'execució,
+per moltes persones que bloquegi una neteja), SIGKILL per al que quedi. Continua tan bon punt tots s'han acabat. Si la
+persona torna a iniciar sessió durant aquesta espera, `close` i `sweep` no maten res més i deixen la carpeta personal oberta. Quan la clau
+encara s'usa després d'això, `lock_key` espera 2 segons i ho torna a provar una vegada, aquesta amb SIGKILL a l'acte; si
+també falla, la resposta és `BUSY`, i la neteja següent ho torna a provar.
+
+:::why
+`close` no demana a logind que acabi les sessions de la persona (`loginctl terminate-user`): l'ajudant i el programa d'inici de sessió
+s'executen dins de la sessió que s'està tancant, i systemd els acabava amb ella abans que es tragués la clau. Només les ordres
+`lock` i `reset`, que s'executen des de fora, ho demanen primer a logind, i li donen com a màxim 10 segons (`LOGINCTL_WAIT`).
+:::
 
 A cada arrencada, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} treu qualsevol
 ajust de «linger» d'una persona (el linger mantindria els seus programes en marxa després de tancar la sessió, i per tant la seva carpeta personal oberta).

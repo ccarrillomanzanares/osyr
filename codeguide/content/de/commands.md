@@ -2,7 +2,7 @@
 id: commands
 title: Jeder osyr-Befehl
 summary: Die vollständige Liste der osyr-Befehle, beim Bau dieses Leitfadens aus dem eigenen Parser der Befehlszeile gelesen, mit der Datei, die jeden umsetzt, und dem Kapitel, das ihn erklärt.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Diese Liste ist nicht von Hand geschrieben: Der Builder des Leitfadens fragt den Parser des Befehls `osyr` nach jedem Befehl und
@@ -11,7 +11,7 @@ den Code, aus dem sie gebaut wurde, immer vollständig ist. Jeder Bereich (space
 ist das Modul, dessen Funktion den Befehl ausführt. Die Hilfetexte sind die des Parsers, auf Englisch.
 
 Als intern markierte Schritte führt das System selbst aus (beim Start, vom Desktop), und sie sind der Hilfe des Assistenten
-verborgen. Wie die Befehlszeile funktioniert, erklärt [[osyr-cli]].
+verborgen; `ui restore` gehört der Person allein, und der Assistent hat den Befehl nicht. Wie die Befehlszeile funktioniert, erklärt [[osyr-cli]].
 
 ## So liest man die Liste {#read}
 

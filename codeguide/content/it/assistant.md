@@ -3,7 +3,7 @@ id: assistant
 title: L'assistente: il ciclo della chat, i suoi strumenti e i suoi fornitori
 short: L'assistente
 summary: osyr-chat e il nucleo dell'agente: un turno dalle tue parole al modello e ritorno, gli strumenti fissi, gli strumenti delle applicazioni, la memoria, il modello locale e i fornitori remoti.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -156,7 +156,7 @@ Il modello può agire solo attraverso gli strumenti. L'elenco si costruisce in `
 La descrizione dello strumento `osyr` è un lungo elenco dei comandi che il modello può usare; è codice, in `TOOLS` in `osyr-chat`.
 Ogni strumento è eseguito da un gestore (`tool_osyr`, `tool_shell`, `tool_look`...) registrato in `AGENT.handlers`. Per `osyr`,
 `run_osyr_args()` controlla prima il comando con il parser e rimanda al modello un comando scritto male insieme al suo aiuto,
-senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica.
+senza disturbare te. `screen layout show` (la disposizione degli schermi che OSYR ricorda, [[desktop#screens]]) è nell'elenco dei comandi che si limitano a guardare, perciò viene eseguito senza domande; `screen layout forget` viene chiesto come qualsiasi modifica. Anche `ui screenshot --area` viene chiesto, benché `ui screenshot` si limiti a guardare: scegliere il rettangolo tiene occupati lo schermo e la tastiera. `osyr ui restore` ([[desktop]]) è solo della persona: il parser della chat non ce l'ha (`ui.PERSON_COMMANDS`).
 
 `tests/toolcmds_cases.py` tiene onesta quella lista: ogni comando che il parser registra deve stare nel testo o in una lista nascosta con il motivo per cui è lasciato fuori, e anche un comando citato nel testo che il parser non conosce fallisce. Esiste perché `osyr ai temperature` non era in nessuna riga del testo e il modello non poteva trovarlo. Un testo più lungo fa rileggere il prompt a llama.cpp una volta, come detto più avanti per l'elenco degli strumenti. Nella v0.72.0 il testo ha guadagnato una voce, `audio mic list|use [headset|computer|auto]` (il microfono con cui OSYR ascolta: [[voice#micpick]]); `audio mic list` e `audio mic use` senza argomento si limitano a guardare, quindi si eseguono senza domande.
 
@@ -305,6 +305,12 @@ Il modello può essere lento, perciò tre pezzi ti tengono informato e occupato.
   conserva ciò che hai scritto, detto o scritto nel prompt flottante (tipi `typed`, `voice`, `heard`, `prompt`, ciascuno con la
   finestra davanti quando è iniziato) e risponde subito dopo, e `StatusLine` disegna una riga che dice che cosa sta succedendo
   ("Reading the instructions 47 %", "Using Notes...").
+- **Incollare e domande.** Un testo incollato non parte mai da solo: le sue interruzioni di riga diventano spazi e
+  aspetta il tuo Invio, al prompt e mentre l'assistente lavora (`TypeAhead` e `waiting()` in `chatline.py`). A una
+  domanda sì o no si risponde solo con tasti premuti dopo che è comparsa sullo schermo (`typed_answer()` in
+  `osyr-chat`): ciò che era stato digitato o incollato prima viene tolto dalla domanda e, se i tasti non smettono di
+  arrivare, la risposta è no. Una riga che avevi scritto a metà aspetta e ritorna dopo. Ctrl+Z e Ctrl+Y annullano e
+  ripristinano ciò che digiti al prompt ([[desktop]]).
 
 ### Due stati salvati del prompt fisso {#saved-states}
 

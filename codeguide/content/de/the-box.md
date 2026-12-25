@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -126,7 +126,7 @@ Einige wissenswerte Einzelheiten:
 
 ### Das Terminal der Person, die Kamera und das Mikrofon {#terminal}
 
-`osyr box shell` und `osyr box term` öffnen die Box im eigenen Terminal der Person: `shell` führt bash mit dem Prompt `(box)` aus, `term` ein Programm (zum Beispiel ein Kommandozeilenwerkzeug, das ein Terminal will). Beide benutzen {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#terminal_session}} (`podman exec -it`, in einem Ordner im Home) und beide werden **dem Assistenten verweigert**: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#person_only}} antwortet `USER_ONLY`, wenn die Eingabe kein Terminal ist oder die Variable `OSYR_CHAT_SESSION` des Chats gesetzt ist.
+`osyr box shell` und `osyr box term` öffnen die Box im eigenen Terminal der Person: `shell` führt bash mit dem Prompt `(box)` und OSYRs Tasten für Rückgängig und Wiederherstellen aus (Strg+Z, Strg+Y, [[desktop#editkeys]]; `shell_rc` schickt ihren Text mit, weil die Box die Datei nicht sieht), `term` ein Programm (zum Beispiel ein Kommandozeilenwerkzeug, das ein Terminal will). Beide benutzen {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#terminal_session}} (`podman exec -it`, in einem Ordner im Home) und beide werden **dem Assistenten verweigert**: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#person_only}} antwortet `USER_ONLY`, wenn die Eingabe kein Terminal ist oder die Variable `OSYR_CHAT_SESSION` des Chats gesetzt ist.
 
 Die Box selbst hat nie die Kamera. Die Person kann sie **einem Programm** geben: `osyr box camera allow PROGRAM` trägt die Datei, auf die es in der Box aufgelöst wird (bei einem Interpreter wie `python3` die Skriptdatei, nie der Interpreter allein), in `camera.json` ein, eine Datei, die die Box nicht sieht; `osyr box term --camera PROGRAM` startet es dann. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#camera_session}} führt es in einem zweiten, kurzlebigen Container (`osyr-box-camera`) aus, auf den eigenen Dateien der Box, nur lesbar, ohne Netzwerk, mit dem Home nur lesbar außer dem Ordner, in dem es gestartet wurde (`camera_writable`), einem eigenen Laufzeitordner und nur der gewählten Kamera, als `/dev/video0`. Eines auf einmal (eine Sperre). Ein Desktop-Hinweis sagt, wann es beginnt und endet, die Leiste zeigt `● CAM`, und `camera.log` bekommt an beiden Enden eine Zeile. Ist das Programm beendet, sucht `box.py` jeden Prozess der Person, der die Kamera noch geöffnet hat (`camera.holders`, über das Gerät selbst), und sagt es in einem Hinweis, der stehen bleibt (`BOX_CAMERA_STILL_IN_USE`).
 
@@ -253,11 +253,58 @@ Profil unter `~/.local/share/falken/`, das die Dateiwerkzeuge nie sehen ([[guard
 seiner pid auf einen freien Arbeitsbereich. Vom Assistenten gestartet, öffnet er sich leer:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#check_address}} lehnt dann eine Adresse ab. Er weigert sich auch zu starten, solange einer der Ordner, in denen der Browser Programme zum Ausführen fände, etwas enthält ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#foreign_files}}): der andere Browser bringt keine mit. Der Assistent hat darin keine Werkzeuge, außer die Person schaltet eine Einstellung ein ([[falken-apps#firefox]]). `osyr update other-browser status|now|rollback` zeigt und steuert denselben Zustand.
 
-**Ein einziger Platzierer für sein Fenster.** Neu in v0.72.0. Bei `osyr app run "Other browser" --desktop N` übergibt `app.py` die Arbeitsfläche in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`), und der Starter ist der **einzige Platzierer** seines Fensters ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} liest sie; `place` verschiebt das Fenster und liest sway dann erneut, um zu vermerken, wo es ist). `run` wartet auf den Starter (`LAUNCHER_WAIT`, 25 s) und prüft nur, wo das Fenster ist: Es wird nie ein zweites Mal verschoben. Ohne `--desktop` wählt der Starter selbst eine freie Arbeitsfläche, und `run` wählt nicht noch eine (das ließ ihn einmal eine überspringen: Das Ergebnis sagte 3, das Fenster war auf 4). Eine bereits laufende Kopie wird nur nach vorn geholt, und das Ergebnis sagt `already_open`. `run` gibt dem gestarteten Programm eine Umgebung ohne `OSYR_FRONT_WINDOW` und (außer für diesen Starter) ohne `OSYR_OTHER_BROWSER_DESKTOP`. Ist der Starter nach dieser Wartezeit nicht beendet und wurde ein Desktop verlangt, wird kein Ort gelesen, weil er das Fenster noch verschieben kann: die Antwort ist die „nicht gesehen“ (`window_seen` falsch, der Hinweis nennt `osyr app where`), nie `APP_MOVE_FAILED`. `place` verschiebt alle Fenster des Starter-Prozesses, nicht nur das erste.
+**Ein einziger Platzierer für sein Fenster.** Neu in v0.72.0. Bei `osyr app run "Other browser" --desktop N` übergibt `app.py` die Arbeitsfläche in `OSYR_OTHER_BROWSER_DESKTOP` (`DESKTOP_ENV`), und der Starter ist der **einzige Platzierer** seines Fensters ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#asked_desktop}} liest sie; `place` verschiebt das Fenster und liest sway dann erneut, um zu vermerken, wo es ist). `run` wartet auf den Starter (`LAUNCHER_WAIT`, 25 s) und prüft nur, wo das Fenster ist: Es wird nie ein zweites Mal verschoben. Ohne `--desktop` wählt der Starter selbst eine freie Arbeitsfläche, und `run` wählt nicht noch eine (das ließ ihn einmal eine überspringen: Das Ergebnis sagte 3, das Fenster war auf 4). Eine bereits laufende Kopie wird nur nach vorn geholt, und das Ergebnis sagt `already_open`. `run` gibt dem gestarteten Programm eine Umgebung ohne `OSYR_FRONT_WINDOW` und (außer für diesen Starter) ohne `OSYR_OTHER_BROWSER_DESKTOP`. Ist der Starter nach dieser Wartezeit nicht beendet und wurde ein Desktop verlangt, wird kein Ort gelesen, weil er das Fenster noch verschieben kann: die Antwort ist die „nicht gesehen“ (`window_seen` falsch, der Hinweis nennt `osyr app where`), nie `APP_MOVE_FAILED`. `place` verschiebt alle Fenster des Starter-Prozesses, nicht nur das erste; bringt der Browser die Fenster vom letzten Mal zurück, wartet es auch auf die späteren ([[the-box#other-browser-quit]]).
 
 **Die Erinnerung des Tresors** (neu in v0.72.0). Der Passwort-Tresor füllt Firefox nur, solange die Nutzung von Firefox durch den Assistenten eingeschaltet ist, ohne zweiten Schalter; deshalb erinnert OSYR **nur ein einziges Mal, für immer**. Nachdem das Fenster platziert ist, ruft `launch` {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#remind_at_launch}} auf: Gibt es einen Tresor und ist der Schalter aus, zeigt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#show_vault_reminder}} `VAULT_REMINDER` als Desktop-Hinweis (keine Frage), mit dem Befehl, der den Schalter einschaltet. Zuvor schreibt es die Marke `vault-firefox-reminded` in den Zustandsordner der Person; lässt sie sich nicht schreiben (voller oder schreibgeschützter Datenträger), schreibt es stattdessen ein Merkzeichen in `$XDG_RUNTIME_DIR`, sodass es einmal pro Sitzung kommt, und ohne beides wird nichts gezeigt (`reminded` liest beide). {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#vault_made}} tut dasselbe, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist ([[everyday-tools#passwords]]), und `osyr passwords status` wiederholt die Zeile jedes Mal, solange der Schalter aus ist. Es prüft zuerst den Schalter und dann billig, ob eine Version bereitliegt (`looks_installed`; die vollständige Prüfung jeder Datei, `installed`, war für einen Status zu langsam). Siehe [[glossary#vault-reminder]].
 
 **Die Namen.** Nichts in OSYR sagt in den eigenen Beschriftungen „Firefox“, aber Menschen und Modelle sagen es. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_other_browser}} erkennt Firefox, Mozilla, Mozilla Firefox und Firefox ESR in jeder Schreibweise (und „other browser“ in den sieben Sprachen; ein Wort mehr, etwa „firefox beta“, wird nicht erkannt), und `find` wählt dann den anderen Browser, außer es gibt eine Anwendung mit genau dieser Id. `osyr app list` zeigt seine Zeile als „Firefox“ mit seinem Zustand: installiert, noch nicht heruntergeladen, wird gerade heruntergeladen oder nicht sicher zu öffnen (`other_browser_state`, das nichts verändert). Antwortet der Starter mit dem Code 75 (`INSTALLING`, er wird gerade geholt), sagt `osyr app run` das und es ist kein Fehler. `osyr box install firefox` funktioniert weiter, aber sein Hinweis sagt, dass OSYR Firefox schon als anderen Browser hat ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py}}). Der Cache des anderen Browsers liegt neben seinem Profil (`cache_dir`; der Starter setzt `XDG_CACHE_HOME`), nicht in `~/.cache/mozilla`, wo ihn v0.69.0 ließ. `own_processes` liest `/proc` nur einmal für die ganze Anwendungsliste, die bei geöffnetem Browser langsam war.
+
+### Ordentlich schließen, damit die Fenster zurückkommen {#other-browser-quit}
+
+*Neu in v0.75.0.* Firefox hat eine eigene Einstellung, „Vorherige Fenster und Tabs öffnen“. Sie funktionierte nicht, wenn die Person
+sich abmeldete oder den Computer ausschaltete: Jedes Programm bekam im selben Moment SIGTERM (das Signal, das ein Programm bittet,
+sich zu beenden), und Firefox ESR 153 stirbt daran sofort, ohne seine offenen Fenster aufzuschreiben. Werden seine Fenster eines nach
+dem anderen geschlossen, beendet er sich selbst und speichert sie alle. OSYR schließt seine Fenster deshalb, bevor die Sitzung endet,
+in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#quit_in_order}}:
+
+1. es findet die laufende Kopie der Person selbst (`_ours`: ihr Prozess, dieses Profil, die Programmdatei des Installers). Gibt es
+   keine, kehrt es sofort zurück;
+2. es liest, ob die Person gewählt hat, die letzten Fenster wieder zu öffnen (`reopens` liest die `prefs.js` des Profils und schreibt
+   sie nie), und behält dann im Speicher die letzte eigene Speicherung des Browsers davon (`recovery.jsonlz4`);
+3. es bittet sway, jedes Fenster dieses Prozesses zu schließen, und wartet, solange sie sich weiter schließen (ist sway schon weg,
+   beendet sich Firefox von selbst, und SIGTERM kommt erst nach 5 Sekunden, `NO_SCREEN`);
+4. schließt sich 3 Sekunden lang kein Fenster (`STUCK`), meist weil eine Seite fragt „Seite verlassen?“, sendet es SIGTERM, und
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#put_back}} legt die Speicherung aus Schritt 2 wieder an die Stelle einer
+   späteren, die nur die übrigen Fenster enthält. Was nach jener Speicherung geändert wurde, fehlt. Bei einer Person, die ihre Fenster
+   **nicht** wieder öffnet, bittet es vor SIGTERM ein zweites Mal, weil Firefox nach einem unsauberen Ende Fenster zurückbrächte,
+   die sie nicht sehen wollte;
+5. es wartet insgesamt höchstens 15 Sekunden (`QUIT_WAIT`) und sendet nie SIGKILL. Das Protokoll bekommt eine Zeile, nur mit Codes
+   und Anzahlen.
+
+Drei Momente rufen es auf:
+
+| Wann | Wer es aufruft |
+| --- | --- |
+| „Log out“ (Abmelden) | `osyr-logout`, bevor sway endet ([[login-and-session#logout]]) |
+| der Desktop endete auf andere Weise | `osyr-session`, bevor es sich beendet |
+| der Computer wird ausgeschaltet oder neu gestartet, wie auch immer verlangt | die Unit {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-other-browser-quit@.service}} |
+
+Die Unit läuft als die Person, nicht als root, und tut ihre Arbeit, wenn sie **gestoppt** wird
+(`ExecStop=osyr-other-browser --quit`, `TimeoutStopSec=20`). Der Benutzer-Manager jeder angemeldeten Person bringt eine mit
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/user@.service.d/osyr-other-browser.conf}}). Der Rest ist nur eine Reihenfolge. systemd stoppt Dinge in der
+umgekehrten Reihenfolge, in der es sie startet, deshalb startet die Unit nach
+{{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-session-end.target}}, und jede Anmeldesitzung
+({{file:board/osyr/rootfs-overlay/etc/systemd/system/session-.scope.d/osyr-session-end.conf}}) und jede Textkonsole kommt vor diesem
+Target. Beim Ausschalten wird Firefox zuerst geschlossen, solange sway noch läuft, und die Sitzungen werden danach gestoppt.
+
+**Die Fenster wieder einsammeln.** Beim nächsten Start öffnet Firefox jedes Fenster auf dem Desktop, den die Person in diesem Moment
+ansieht. `launch` fragt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#restores}}, bevor es den Browser startet: Kommen Fenster
+zurück, wegen der Einstellung oder weil das letzte Ende unsauber war? Falls ja, macht `place` nach dem ersten Fenster weiter, bis 4
+Sekunden lang keines mehr kam (`SETTLE`), insgesamt höchstens 20 Sekunden, und verschiebt jedes, einmal, auf den Desktop des Browsers.
+Ein Fenster, das die Person dann woandershin bringt, bleibt dort.
+
+OSYR schaltet die Einstellung nie ein: Das ist die Wahl der Person, und keine Richtlinie des Images rührt sie an. Die anderen Fenster
+des Desktops, die von OSYR selbst, haben ihren eigenen Weg zurückzukommen ([[desktop#restore]]).
 
 ## Was das nicht tut {#limits}
 
@@ -265,4 +312,6 @@ seiner pid auf einen freien Arbeitsbereich. Vom Assistenten gestartet, öffnet e
 - Git, außerhalb der Box in einem Ordner ausgeführt, den ein Programm der Box beschreiben konnte, führt aus, was dieses Programm in `.git/config` oder in die Hooks gelegt hat; `docs/SECURITY.md`, Abschnitt 4, hat die vollständige Liste, was die Box kann und was nicht.
 - `osyr app type` kann nur über seinen Titel wissen, ob ein Fenster nach einem Geheimnis fragt.
 - Programme in der Box werden nicht von OSYRs Update aktualisiert ([[updates]]); `osyr box update` tut es, und nur auf Anfrage.
+- Schloss sich ein Fenster des anderen Browsers nicht rechtzeitig, kommen seine Fenster so zurück, wie sie bei der letzten Speicherung des Browsers waren,
+  nicht wie in der letzten Sekunde; und beendet er sich nicht innerhalb der 15 Sekunden, wartet OSYR nicht länger.
 - Der Assistent liest oder steuert den anderen Browser nicht, außer die Person schaltet das ein; seine Vertrauenskette steht in `docs/SECURITY.md`, Schicht 17.

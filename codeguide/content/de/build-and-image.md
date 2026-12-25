@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -48,6 +48,8 @@ Eine **Defconfig** ist die Kurzform einer Buildroot-Konfiguration: nur die Optio
 - **Ein Ordner pro Paket** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot baut mehrere Pakete gleichzeitig, jedes in seiner eigenen Kopie seiner Abhängigkeiten. Das ist schnell und verursacht das eine Problem, vor dem der Build sich schützen muss: siehe [[build-and-image#stale|Veraltete Kopien]].
 - **Kernel 6.18.10** mit unserer Konfiguration (nächster Abschnitt), **GRUB** für BIOS und UEFI und die **ext4-Wurzel** von 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) mit dem Label `osyr-root`.
 - **Wo unsere eigenen Dateien hineinkommen:** `BR2_ROOTFS_OVERLAY` (das Overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (Buildroots Tabelle und {{file:board/osyr/permissions.txt}}) und die beiden Skripte `BR2_ROOTFS_POST_BUILD_SCRIPT` und `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Bracketed paste** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), damit ein eingefügter
+  Zeilenumbruch keinen Befehl ausführt ([[desktop#editkeys]]).
 - **Locales:** Sieben Sprachen werden erzeugt (`BR2_GENERATE_LOCALE`), dieselben sieben wie im Rest von OSYR.
 - **Bibliotheken für ein Programm, das OSYR nicht baut:** GTK 3 (Wayland und X11, kein Broadway), drei kleine X-Bibliotheken
   und GnuPG 2, für den anderen Browser, der später heruntergeladen wird ([[the-box#other-browser]]).
@@ -83,7 +85,20 @@ Zwei Dateien lassen Buildroot die Ordner sehen. {{file:Config.in}} listet die `C
 {{file:external.mk}} wird von Buildroot nach allen Paketrezepten gelesen. Es bindet zuerst jede `package/*/*.mk` von uns ein und fügt dann Optionen zu Paketen hinzu, die Buildroot schon hat, ohne sie zu kopieren. Seine Änderungen:
 
 - **llama.cpp** (das Programm, das das Modell ausführt) wird mit `GGML_CPU_ALL_VARIANTS` und `GGML_BACKEND_DL` gebaut: Statt eines Programms liefert es eine Familie kleiner Bibliotheken, eine für jede CPU-Generation (AVX1 auf einem alten AMD, AVX-512 auf einem neuen Intel). Beim Start wählt das Programm die schnellste, die die CPU ausführen kann. So ist ein Baseline-Build trotzdem schnell. Das Vulkan-Backend (Grafikkarte) braucht den Shader-Compiler `host-shaderc`, den `external.mk` ebenfalls bestellt. [[model-server]] erklärt, wie das Modell dann läuft.
-- **Die Etiketten von foot** (v0.74.0): `FOOT_OSYR_URL_LABELS`, ein Post-Patch-Hook derselben Art, wendet die zwei Patches in {{dir:board/osyr/patches/foot}} an (die Sprungetiketten des URL-Modus tragen die Adresse, zu der ein Link wirklich führt, und ein Etikett, das der Fensterrand abschneiden würde, rückt nach links). Ein Image, das davor gebaut wurde, braucht `make foot-dirclean`. Wofür sie da sind, steht in [[desktop#small]].
+- **Die Kontrollpunkte von llama-server** (v0.72.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, ein Post-Patch-Hook, wendet die
+  Patches in {{dir:board/osyr/patches/llama-cpp}} an (heute einer: Die Kontext-Kontrollpunkte eines Slots werden zusammen mit
+  seinem Prompt verworfen), mit `APPLY_PATCHES` von Buildroot, genauso wie die anderen Patch-Ordner unter
+  `board/osyr/patches/`. Ein llama.cpp, das gebaut wurde, bevor es den Patch gab, braucht `make llama-cpp-dirclean`. Was der
+  Patch behebt, steht in [[model-server#saved-prompts]].
+- **foot** (das Terminal): `FOOT_OSYR_URL_LABELS`, ein Post-Patch-Hook derselben Art, wendet die vier Patches in
+  {{dir:board/osyr/patches/foot}} an: zwei für die Sprungetiketten des URL-Modus ([[desktop#small]]) und zwei für das Kopieren und für
+  das Markieren mit der Maus ([[desktop#editkeys]]). Ein davor gebautes foot braucht `make foot-dirclean`.
+- **wmenu** (die Abfragen oben am Bildschirm): `WMENU_OSYR_KEYMAP` wendet die zwei Patches in
+  {{dir:board/osyr/patches/wmenu}} an: einen, damit es nicht abstürzt, wenn die Tastatur, die es gestartet hat, weg ist, einen für
+  die Bearbeitungstasten ([[desktop#editkeys]]). Ein älterer Build braucht `make wmenu-dirclean`.
+- **bash**: `BASH_OSYR_SYSTEM_BASHRC` wendet {{dir:board/osyr/patches/bash}} an, wodurch jede interaktive Shell
+  `/etc/bash.bashrc` liest. Es gehört zu `BR2_PACKAGE_READLINE_BRACKETED_PASTE` in der Defconfig; ein älterer Build braucht
+  `make bash-dirclean` und `make readline-dirclean`.
 - **SQLite** mit Volltextsuche (`-DSQLITE_ENABLE_FTS5`), die die Dokumentensuche braucht und die Buildroot nicht anbietet.
 - **CUPS und SANE** (Drucken und Scannen) werden nach der Installation beschnitten: Webseiten, Backends und der Netzwerk-Scanner-Daemon werden gelöscht, übrig bleiben nur treiberloses Drucken und Scannen.
 - **Der Falken-Browser:** Die Patches des Browsers `cog` (`package/falken-browser-ext/cog/*.patch`, der Reihe nach: der Sandbox-Pfad, der Fenstertitel, Popups als eigene Views, das Client-Zertifikat, die Datei und die Tasten der Tab-Leiste, Strg+T für einen neuen Tab, die Markierung für ein gehaltenes Ja zu einem Zertifikat, die gedrückten Tasten in Zeigerereignissen, die Zwischenablage des Desktops, die Dateiauswahl einer Seite) werden angewendet, wenn `falken-browser-ext` aktiviert ist. Dasselbe Paket packt auch die Erweiterung des anderen Browsers: `falken-browser-ext.mk` führt `firefox/pack.py` auf `firefox/src` und `reader.js` aus und installiert die eine Datei `falken-browser.xpi` nach `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).

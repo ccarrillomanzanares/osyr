@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: 27a42373
+commit: 4d608411
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico
@@ -49,6 +49,10 @@ Un suono di chi ascolta o una parola di «vai avanti» (`mhm`, `uh huh`, `got it
 Un piccolo programma telefonico SIP. Le normali chiamate telefoniche di OSYR (`osyr call` con un account di un fornitore) passano da lui. Vedi
 [[calls#sip]].
 
+### bash {#bash}
+
+La shell: il programma che legge i comandi digitati in un terminale e li esegue. Vedi [[desktop#editkeys]].
+
 ### Bind mount {#bind-mount}
 
 Far apparire la stessa cartella in un secondo percorso. OSYR lo usa per mostrare le cartelle conservate nella `/home` cifrata (chiavi wifi,
@@ -58,6 +62,11 @@ associazioni Bluetooth) nei loro posti abituali sotto `/var`. Vedi [[boot-and-sl
 
 Il container di ogni persona con dentro Debian, dove i programmi aggiuntivi si installano con gli strumenti di Debian, dato che OSYR
 stesso non ha un gestore di pacchetti. Vedi [[the-box]].
+
+### Incolla delimitato {#bracketed-paste}
+
+Il terminale segna dove un testo incollato comincia e finisce, così un programma lo distingue dalla digitazione e
+un'interruzione di riga al suo interno non invia né esegue nulla. Vedi [[desktop#editkeys]].
 
 ### btusb {#btusb}
 
@@ -298,6 +307,11 @@ ciascuna. Vedi [[build-and-image#kernel]].
 Il supporto del kernel per eseguire una macchina virtuale a velocità quasi piena. Il QEMU del server di build non ce l'ha, quindi i test
 dell'immagine lì sono lenti. Vedi [[tests-and-bench#qemu]].
 
+### Superficie layer {#layer-surface}
+
+Una superficie Wayland che non è una finestra ordinaria: un programma la mette sopra o accanto alle finestre, come una
+barra o un elenco in mezzo allo schermo. Vedi [[desktop#switcher]].
+
 ### Linger {#linger}
 
 Un'impostazione di systemd che mantiene in esecuzione i servizi di una persona dopo che ha terminato la sessione. OSYR la rimuove a ogni avvio, dato che
@@ -449,6 +463,11 @@ Un programma che finge di essere un intero computer. I test dell'immagine di OSY
 ### Chiamata silenziosa {#quiet-call}
 
 Una chiamata a uno strumento di un'applicazione che si limita a leggere e dà ogni volta la stessa risposta, e non legge né il mondo aperto né lo schermo. Non conta come una modifica, e se è ripetuta uguale al modello si dice «Same as before». Non ancora pubblicato. Vedi [[assistant#same-as-before]].
+
+### readline {#readline}
+
+La libreria con cui bash e altri programmi leggono una riga digitata: spostarsi al suo interno, cronologia, annulla. Vedi
+[[desktop#editkeys]].
 
 ### Chiave di recupero {#recovery-key}
 

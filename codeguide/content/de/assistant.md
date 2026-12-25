@@ -3,7 +3,7 @@ id: assistant
 title: "Der Assistent: die Chat-Schleife, seine Werkzeuge und seine Anbieter"
 short: Der Assistent
 summary: osyr-chat und der Agent-Kern: eine Runde von den eigenen Worten zum Modell und zurück, die festen Werkzeuge, die Werkzeuge der Anwendungen, das Gedächtnis, das lokale Modell und entfernte Anbieter.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -88,7 +88,7 @@ Das Modell kann nur über Werkzeuge handeln. Die Liste wird in `osyr-chat` gebau
 | `use_<app>`, `app_call`, `<app>_<capability>` | die Werkzeuge der Anwendungen | siehe unten |
 | `ask_server` | die Aufgabe dem zweiten Modell übergeben | nur beim lokalen Modell und nur, wenn ein zweites Modell gesetzt ist |
 
-Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen. `screen layout show` (die Anordnung der Bildschirme, die OSYR sich merkt, [[desktop#screens]]) steht in der Liste der Befehle, die nur ansehen, und läuft deshalb ohne Frage; `screen layout forget` wird wie jede Änderung gefragt.
+Die Beschreibung des Werkzeugs `osyr` ist eine lange Liste der Befehle, die das Modell benutzen darf; sie ist Code, in `TOOLS` in `osyr-chat`. Jedes Werkzeug wird von einem Handler ausgeführt (`tool_osyr`, `tool_shell`, `tool_look` ...), registriert in `AGENT.handlers`. Bei `osyr` prüft `run_osyr_args()` den Befehl zuerst gegen den Parser und schickt einen falsch getippten mit seiner Hilfe an das Modell zurück, ohne einen zu belästigen. `screen layout show` (die Anordnung der Bildschirme, die OSYR sich merkt, [[desktop#screens]]) steht in der Liste der Befehle, die nur ansehen, und läuft deshalb ohne Frage; `screen layout forget` wird wie jede Änderung gefragt. `ui screenshot --area` wird ebenfalls gefragt, obwohl `ui screenshot` nur ansieht: Die Wahl des Rechtecks hält Bildschirm und Tastatur fest. `osyr ui restore` ([[desktop]]) gehört der Person allein: Der Parser des Chats hat den Befehl nicht (`ui.PERSON_COMMANDS`).
 
 `tests/toolcmds_cases.py` hält diese Liste ehrlich: Jeder Befehl, den der Parser kennt, muss im Text stehen oder in einer versteckten Liste mit dem Grund, warum er fehlt, und ein im Text genannter Befehl, den der Parser nicht kennt, fällt ebenfalls durch. Es gibt ihn, weil `osyr ai temperature` in keiner Zeile des Textes stand und das Modell ihn nicht finden konnte. Ein längerer Text lässt llama.cpp den Prompt einmal neu lesen, wie weiter unten für die Werkzeugliste gesagt. In v0.72.0 bekam der Text einen Eintrag mehr, `audio mic list|use [headset|computer|auto]` (das Mikrofon, mit dem OSYR zuhört: [[voice#micpick]]); `audio mic list` und `audio mic use` ohne Argument sehen nur nach, laufen also ohne Frage.
 
@@ -161,6 +161,11 @@ Das Modell kann langsam sein, deshalb halten drei Teile einen informiert und bes
   [[desktop#welcome]]), den Nutzungshinweis nur beim ersten Mal (`welcome.disclaimer_due()`) und eine Fußzeile unter der
   Eingabeaufforderung, die den antwortenden Assistenten nennt (einen entfernten Anbieter so, wie die obere Leiste ihn nennt, `ai.assistant_label()`; das lokale Modell als „Assistent auf diesem Computer“). Ein „ja“ (oder „klar“, „lies es vor“...) als erste Nachricht nach „Soll ich es dir vorlesen?“ liest vor, was die Karten zeigten, vollständig, aus den für sie gesammelten Daten (`read_summary()`), ohne Modell und ohne Netz; ein „nein“ wird still angenommen; alles andere geht an das Modell (`welcome.read_answer()`).
 - **Tippen während einer Runde** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/chatline.py}}). `TypeAhead` liest die Tastatur, während das Modell arbeitet, `Queue` hält, was man getippt, gesagt oder im schwebenden Eingabefenster geschrieben hat (Arten `typed`, `voice`, `heard`, `prompt`, jede mit dem Fenster, das beim Beginn vorn war), und beantwortet es gleich danach, und `StatusLine` zeichnet eine Zeile, die sagt, was geschieht („Reading the instructions 47 %“ (Anweisungen werden gelesen), „Using Notes...“ (Notizen werden benutzt)).
+- **Einfügen und Fragen.** Ein eingefügter Text sendet sich nie selbst: Seine Zeilenumbrüche werden zu Leerzeichen, und er wartet
+  auf Enter, am Prompt und während der Assistent arbeitet (`TypeAhead` und `waiting()` in `chatline.py`). Eine Ja-oder-Nein-Frage wird
+  nur von Tasten beantwortet, die gedrückt werden, nachdem sie auf dem Bildschirm steht (`typed_answer()` in `osyr-chat`): Was vorher
+  getippt oder eingefügt wurde, wird für die Frage verworfen, und hören die Tasten nicht auf zu kommen, ist die Antwort Nein. Eine halb
+  getippte Zeile wartet und kommt danach zurück. Strg+Z und Strg+Y machen das am Prompt Getippte rückgängig und stellen es wieder her ([[desktop]]).
 
 ### Zwei gespeicherte Zustände des festen Prompts {#saved-states}
 

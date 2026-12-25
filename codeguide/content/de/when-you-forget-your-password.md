@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Was passiert, wenn man sein Passwort vergisst
 summary: Das „Forgot your password?“ des Anmeldebildschirms, der Wiederherstellungssatz auf einer Textkonsole und was ein Administrator ohne den Satz tun kann und was nicht.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Dieser Ablauf beginnt auf dem Anmeldebildschirm eines **installierten** OSYR, wenn eine Person ihr Passwort nicht mehr weiß. Es gibt
@@ -89,8 +89,8 @@ tun kann, ist, die Person neu zu beginnen.
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root}}). `root_password` lehnt ab, sich **selbst** zurückzusetzen (`SELF`: `passwd` benutzen)
    und fragt zweimal nach dem neuen Passwort.
 3. Innerhalb der Änderung, die für den anderen Slot festgehalten wird (`accounts_changing`), weigert sich der Helfer
-   **osyr-homekey reset** (`Homekey.cmd_reset`), solange die Person angemeldet ist (`BUSY`), entfernt den Schlüssel aus dem
-   Kernel und verschiebt das alte Home **und seine Schlüsseldatei zusammen** nach `/home/.osyr-removed/NAME-DATE-TIME`. Taucht der Satz
+   **osyr-homekey reset** (`Homekey.cmd_reset`), solange die Person angemeldet ist (`BUSY`), beendet dann alle Programme der Person
+   und entfernt den Schlüssel, falls er noch im Kernel ist ([[people-and-homes#sweep]]), und verschiebt das alte Home **und seine Schlüsseldatei zusammen** nach `/home/.osyr-removed/NAME-DATE-TIME`. Taucht der Satz
    später auf, kann dieser Ordner damit noch geöffnet werden.
 4. `cmd_reset` ruft dann `make_home` wie bei einer neuen Person auf: ein neues, leeres, verschlüsseltes Home, eine neue Schlüsseldatei mit einem neuen
    Wiederherstellungssatz und `must_change=True`, wie bei einer Person, die ein Administrator hinzufügt: Das Passwort wurde von einem

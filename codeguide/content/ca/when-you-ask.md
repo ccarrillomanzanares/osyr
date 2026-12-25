@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -15,7 +15,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 
 ## Tu escrius, el xat prepara el torn {#prepare}
 
-1. **osyr-chat** llegeix la teva línia i la passa a `Agent.turn`
+1. **osyr-chat** llegeix la teva línia (un text enganxat hi espera el teu Intro) i la passa a `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Un *torn* és tot des de la teva
    pregunta fins a la resposta final. El mètode afegeix les teves paraules a la conversa i esborra les notes de l'últim
    torn: la llista de coses a les quals has dit que no, el recompte de crides repetides, i la marca de «contaminat». Un torn és
@@ -70,7 +70,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 9. La nostra ordre supera aquestes comprovacions. Ara el xat decideix si ha de preguntar. `is_read_only` és cert per a les ordres que
    només miren (`net status`, `ai list`...); `ui brightness` amb un nombre *canvia* alguna cosa, de manera que no és
    de només lectura. El xat imprimeix la pregunta a la finestra: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (Executar `osyr ui brightness 30`? [s/a/N]) (`ask` a `osyr-chat`). Si has preguntat des d'una altra finestra (prémer per parlar, l'indicador
+   (Executar `osyr ui brightness 30`? [s/a/N]) (`ask` a `osyr-chat`). Només la responen les tecles premudes després que la pregunta sigui a la pantalla: el que havies escrit o enganxat abans no. Si has preguntat des d'una altra finestra (prémer per parlar, l'indicador
    flotant), la pregunta es fa a l'indicador flotant, i es respon amb una sola tecla premuda sola ([[voice-anywhere#questions]]).
 10. La teva resposta és una de tres. **y** l'executa una vegada. **a** (always, sempre) desa una regla al fitxer propi de la persona
     (`shell.add`); la regla la fa `always_key`, que per a `ui` i `audio` deixa fora el nivell, de manera que «sempre» per a

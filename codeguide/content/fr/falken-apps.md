@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -221,6 +221,8 @@ nom est résolu une fois et cette adresse est utilisée), avec une limite de tai
 mandataire est réglé ou que l'historique est en pause. L'image est décodée dans `bubblewrap` sans réseau (ICO, PNG, GIF, JPEG ou
 WebP seulement) en exactement 4096 octets de 32x32 pixels, et gardée en cache dans le dossier de données (500 au plus, récupérée de nouveau après une
 semaine). La barre ne dessine qu'un fichier de cette taille exacte, et seulement quand l'origine qu'elle dessine est celle de l'onglet.
+
+**Les dossiers privés.** Les dossiers propres au navigateur sont créés et vérifiés par `private_dir`, l'un dans `browser_app.py` et l'autre dans `browser_icon.py` : un dossier qui est un lien est refusé, et il n'est ouvert qu'à son propriétaire (mode 0700). Depuis la v0.75.0, chaque dossier manquant sur le chemin est aussi créé avec ce mode ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). Le `os.makedirs` de Python ne donne le mode qu'au dernier dossier : la première fois que le navigateur créait `~/.local/share/falken`, ce dossier restait donc ouvert aux autres comptes jusqu'au démarrage suivant.
 
 **Un correctif dans l'affichage.** {{dir:board/osyr/patches/wpebackend-fdo/}} contient un correctif de WPEBackend-fdo, la bibliothèque qui donne son affichage au processus web
 du moteur, appliqué depuis `external.mk`. Sans lui, un processus web réutilisé après une navigation vers un autre site était coupé de l'affichage et l'onglet ne montrait aucune nouvelle page.

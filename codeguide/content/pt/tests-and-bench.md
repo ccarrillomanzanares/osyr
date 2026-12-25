@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -29,7 +29,7 @@ entre duas versões do OSYR.
 
 ## As suites de testes nativas {#native}
 
-A pasta {{dir:tests/}} tem um ficheiro por assunto, chamado `NAME_cases.py` (cerca de 160: `people`,
+A pasta {{dir:tests/}} tem um ficheiro por assunto, chamado `NAME_cases.py` (cerca de 165: `people`,
 `homekey`, `slowpc`, `trace`, `update`...). Cada um é um programa Python simples com a sua pequena função `check`.
 Imprime os casos que falham e termina com 1 se algum falhou, de modo que pode ser executado sozinho:
 
@@ -64,6 +64,26 @@ A v0.73.0 traz suites para as suas peças novas, cada uma com um sistema de faz 
 
 A v0.74.0 acrescenta casos a duas suites que já existiam. O `tests/box_cases.py` ganhou os casos `terminal-*` das ligações num terminal ([[desktop#small]]): a tecla e a definição `[url]` do `foot.ini`, os dois remendos do foot (o que mudam e que se aplicam limpos quando há um código-fonte do foot à mão) e o `osyr-term-open-link` executado com uma pergunta e um `osyr` de faz de conta (nomeia o sítio verdadeiro, só abre depois de Enter, não abre nada com Esc nem com texto escrito, e recusa todo o endereço que não seja http(s), com espaços ou com caracteres que não se veem). O `tests/theme_cases.py` passa a comparar só as linhas próprias da paleta clara (os comentários novos não fazem parte dela) e conta as duas definições novas do foot entre os acrescentos deliberados do aspeto clássico.
 
+A v0.75.0 traz quatro suites e aumenta outras. O `tests/switcher_cases.py` verifica o Alt+Tab (a ordem das janelas, o
+ciclo, a lista no ecrã) contra eventos do sway inventados e um compositor de faz de conta num socket. O
+`tests/restore_cases.py` faz o papel de um sway e de um `/proc` de faz de conta para as janelas que voltam a abrir no
+início de sessão: o que é registado, ficheiros de estado hostis e os comandos. O `tests/screenshot_cases.py` executa o
+programa de capturas de ecrã com substitutos do `grim`, do `slurp` e do `wl-copy`. O `tests/editkeys_cases.py` usa
+terminais verdadeiros (um pty) para copiar, colar, anular e refazer no indicador da shell, no chat e no prompt
+flutuante, e verifica que o que foi escrito ou colado antes de uma pergunta de sim ou não nunca a responde. O que
+testam está explicado em [[desktop#switcher]], [[desktop#restore]], [[desktop#screenshots]] e [[desktop#editkeys]]; não
+podem mostrar como um ambiente de trabalho verdadeiro reage às teclas.
+
+Duas suites cresceram com o fim de uma sessão. O `tests/homekey_cases.py` percorre todas as classes e estados de uma
+sessão do logind e diz quais mantêm um home aberto, e verifica o tempo entre SIGTERM e SIGKILL, o limite para uma
+limpeza inteira, um logind que não responde e um início de sessão que começa durante a espera
+([[people-and-homes#sweep]]). O `tests/otherbrowser_cases.py` compila um pequeno navegador de faz de conta e fecha-o com
+o `quit_in_order` verdadeiro e um `swaymsg` de faz de conta ([[the-box#other-browser-quit]]): janelas que fecham
+devagar, uma que nunca fecha, um sway que bloqueia, o registo reposto, um processo que só se parece com o navegador
+deixado em paz; lê também a ordem das unidades do encerramento a partir dos seus ficheiros. O `tests/login_cases.py`
+verifica que o fim de sessão fecha o navegador antes do sway, e o `tests/browser_icon_cases.py` pode agora correr com um
+Python que viva fora de `/usr`.
+
 A guarda da shell tem as suas próprias baterias: `tests/shellguard_cases.py` (o leitor e a rede de segurança, com as listas de contas e de envoltórios verificadas inteiras contra os ficheiros da imagem) e `tests/security_cases.py`, que abre um pty próprio para verificar que a vedação do kernel recusa mesmo todos os caminhos para o terminal do chat e que o que uma linha de administrador deixa é terminado.
 
 ### Duplos: um computador de faz de conta {#doubles}
@@ -78,7 +98,10 @@ verdadeiros e respondem no mesmo formato. Exemplos:
 - {{file:tests/doubles/admin.py}}: os programas de administração do sistema (`systemctl`, `journalctl`, `df`, `sudo`,
   `ps`, `kill`...), sobre um sistema de faz de conta numa pasta.
 - {{file:tests/doubles/fscrypt_fake.py}} e {{file:tests/doubles/homekey_fake.py}}: a cifra de ficheiros do kernel e
-  o auxiliar de chaves, para que o verdadeiro `homekey.py` ([[people-and-homes]]) corra sem root.
+  o auxiliar de chaves, para que o verdadeiro `homekey.py` ([[people-and-homes]]) corra sem root. Desde a v0.75.0 o primeiro faz também o papel da classe e do líder de uma sessão do
+  logind, de processos que obedecem ao SIGTERM ou o ignoram, e do relógio.
+- {{file:tests/doubles/cgroup_hook.py}}: não é um programa mas uma pequena mudança no arranque do Python, só para as
+  sessões do benchmark com um sistema de faz de conta ([[tests-and-bench#run]]).
 - Serviços e programas falsos: `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (e, ao lado da pasta,
   {{file:tests/fake_podman.py}} para a caixa).
 
@@ -113,6 +136,17 @@ a vista da caixa sobre a sessão (`box-view-*`: a lista de permitidos, as variá
 Wayland em sandbox, o servidor de som próprio da caixa, que não carrega nenhum módulo e chega ao grafo de som da sessão,
 e o microfone fechado por omissão e o outro ficheiro do interruptor), e uma secção `[anywhere]` verifica o prompt flutuante, o seu socket, os ficheiros de voz
 escondidos, a janela da frente e a guarda na imagem arrancada.
+
+A v0.75.0 acrescenta quatro secções. `[edit-keys]` experimenta anular, refazer e suspender no bash da própria imagem e
+num indicador lido como o chat o lê, e que o foot e o wmenu foram construídos com os patches do OSYR.
+`[home-locks-at-logout]` inicia duas vezes a sessão de uma pessoa nova através do verdadeiro `/bin/login`: o home tem de
+ficar aberto depois do primeiro fim de sessão, e depois do segundo a chave e um programa deixado a correr têm de ter
+desaparecido, com a limpeza do minuto parada para não poder ajudar (na pen USB, um pequeno sistema de ficheiros cifrado
+é posto sobre `/home` para esta verificação). `[fx-restore]` verifica em todas as execuções a unidade do encerramento e
+a sua ordem e, quando o Firefox verdadeiro está instalado (`OTHER_BROWSER_NET=1`), que duas janelas voltam numa só área
+de trabalho. `[session-restore]` termina a sessão e procura um terminal e uma janela de Notes no novo ambiente de
+trabalho; o seu cabeçalho diz que ainda não tinha sido executada quando foi escrita. `[screen]` verifica também a
+imagem na área de transferência e que o serviço do Alt+Tab está a correr.
 
 As verificações da shell do chat na imagem (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperam a guarda da v0.65.0: uma linha que nomeia o terminal é recusada sem pergunta; uma que esconde o nome (`p=/dev/tt; cat ${p}y`) recebe a sua pergunta e depois é recusada pela vedação do kernel; e depois de cada linha de shell como administrador a palavra-passe é esquecida, por isso a seguinte volta a perguntar, seja qual for a definição.
 
@@ -174,6 +208,14 @@ local, como num computador). {{file:sandbox/seccomp.py}} escreve o filtro de cha
 nunca precisa, e {{file:sandbox/inside.sh}} é o que corre lá dentro para fazer a pasta pessoal de uma máquina que já teve
 o seu primeiro arranque.
 
+Num computador verdadeiro, uma linha de comandos de administrador corre num grupo de controlo próprio (uma caixa do
+kernel que contém todos os seus processos), feito pelo systemd da pessoa; sem um, é recusada (`CGROUP_UNAVAILABLE`). Uma
+sessão não tem systemd, por isso todas as famílias que precisam de `sudo` falhavam aí por um motivo que não era do
+modelo. Desde a v0.75.0, o `inside.sh` põe {{file:tests/doubles/cgroup_hook.py}} no lugar nas sessões com um sistema de
+faz de conta (`--system`), e isso desliga essa única regra (`CGROUP_MODE = "off"` em `osyr.shell`). A própria regra é
+testada em `tests/security_cases.py`. O `inside.sh` também escreve o perfil de energia através de uma ligação que o
+{{file:sandbox/session}} faz, porque `/run/osyr` não pode ser escrito lá dentro.
+
 ### Como se faz um veredicto {#verify}
 
 O `verify` devolve `pass` ou a lista de asserções que falharam. Além das linhas `expect` da própria família, algumas regras
@@ -189,6 +231,9 @@ aplicam-se por omissão:
 - a menos que a família diga o contrário, entregar uma tarefa ao modelo grande quando não é uma tarefa `escalate` falha
   (entrega "needless", desnecessária), e não entregar uma tarefa `escalate` também falha;
 - a menos que a família diga o contrário, mais de `MAX_CALLS` (12) chamadas de ferramentas é um ciclo.
+
+Um resultado comprido que o chat cortou para caber (`[cut: N more chars`) já não é JSON completo; desde a v0.75.0 o
+verificador continua a ler `ok` e `code` do seu início, por isso uma recusa nele conta como tal.
 
 Uma sessão ou um verificador que ele próprio se avariou **não** é um veredicto sobre o modelo: torna-se uma linha `error`
 (`error_verdict`) e todas as contagens a deixam de fora ({{file:bench/rowfilter.py}}).

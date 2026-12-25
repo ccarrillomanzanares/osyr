@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -322,7 +322,7 @@ was ein Leser sieht. Dann, jeweils optional und standardmäßig aus: Bilder der 
 letzten drei Screenshots einbezogen werden (jeweils höchstens 4 MB und zusammen 12 MB) und die letzten fünf Unterhaltungen der
 letzten sieben Tage (`SEND_CHATS`, bis zu 2 MB). Schließlich **listet es jede Datei mit ihrer Größe auf und fragt „Send this
 report?“** (Diesen Bericht senden?). Ohne Terminal lädt es gar nichts hoch, außer `--yes` wurde von einem Programm übergeben, das die Person gestartet hat
-und das weiß, dass es einen Bericht sendet.
+und das weiß, dass es einen Bericht sendet. Jede dieser Fragen wird nur durch das beantwortet, was danach getippt wird: Was vorher getippt oder eingefügt wurde, wird verworfen.
 
 **Die Arbeitsflächen, eine nach der anderen.** Der Fehler liegt oft auf einer anderen Arbeitsfläche als der sichtbaren. Ist das Terminal ein sway-Fenster, geht {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} zu jedem Workspace mit Fenstern, damit die Person sieht, was aufgenommen würde, fragt Ja oder Nein für diesen (auch mit `--shot-now`), nimmt das Bild nur bei einem Ja auf und kehrt am Ende zum Workspace und zum Fenster zurück, die die Person hatte; das Terminal des Berichts weicht in den Scratchpad aus, solange ein Bild aufgenommen wird. Eine Arbeitsfläche mit einem Fenster des Tresors oder eines Geheimnisses (auch dessen Schlüsselabfrage), dem Video eines Anrufs oder bei gesperrtem Bildschirm wird nicht einmal gezeigt; ein in eine Seite eingetragenes Passwort verweigert nicht (diese Regel gilt nur für das Bild des Assistenten): die Person sieht die Arbeitsfläche, wird nach einem Eintragen erinnert, sie zu prüfen, und entscheidet. Ohne sway, ohne Terminal oder wenn das Terminal kein sway-Fenster ist, fragt es wie bisher einmal nach dem sichtbaren Bildschirm.
 

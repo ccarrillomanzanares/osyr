@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -18,7 +18,7 @@ Derselbe Befehl wird von der Person in einem Terminal benutzt. Eine Person, die 
 
 ### Bereiche und `register` {#register}
 
-Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, `update` ... Jeder Bereich ist ein Modul (oder ein kleines Paket), und jedes Modul hat eine Funktion `register(sub)`. Sie fügt dem Hauptparser mit `sub.add_parser(name, help=...)` ihren eigenen Unterparser hinzu, fügt ihre Unterbefehle und Optionen hinzu und hängt mit `set_defaults(func=...)` die Funktion an, die jeden ausführt. `ui` ist ein gutes Beispiel: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} registriert `brightness`, `keyboard`, `clock` und `screenshot` selbst und bittet `idle`, `theme` und `display`, ihre hinzuzufügen ([[desktop]]).
+Ein **Bereich** (*space*) ist das erste Wort nach `osyr`: `net`, `ui`, `files`, `update` ... Jeder Bereich ist ein Modul (oder ein kleines Paket), und jedes Modul hat eine Funktion `register(sub)`. Sie fügt dem Hauptparser mit `sub.add_parser(name, help=...)` ihren eigenen Unterparser hinzu, fügt ihre Unterbefehle und Optionen hinzu und hängt mit `set_defaults(func=...)` die Funktion an, die jeden ausführt. `ui` ist ein gutes Beispiel: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}} registriert `brightness`, `keyboard`, `clock` und `screenshot` selbst und bittet `idle`, `theme` und `display`, ihre hinzuzufügen ([[desktop]]). Er fügt außerdem `ui restore` hinzu, einen Befehl, der der Person allein gehört: Er wird weggelassen, wenn der Parser im Chat gebaut wird (`PERSON_COMMANDS` in `ui.py` oder `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} ist die eine Stelle, an der die Liste der Bereiche existiert. Sie importiert jedes Modul und ruft dessen `register` auf, in einer festen Liste (fast alphabetisch); `people` ([[people-and-homes]]) wird getrennt geladen, und nur, wenn seine Datei existiert (ein Fehler darin wird nicht versteckt). Der Parser ist **argparse** aus der Standardbibliothek von Python, in eine kleine Klasse, `Parser`, verpackt, deren `error()` `UsageError` auslöst, statt auszugeben und zu beenden. So kann der Chat des Assistenten fragen „ist dieser Befehl gültig?“, ohne dass der Parser auf den Bildschirm schreibt.
 
@@ -98,7 +98,7 @@ Eine Datei enthält die Benutzerdokumentation, {{file:board/osyr/rootfs-overlay/
 
 | Datei | Was sie liefert |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden. `typed()` stellt die Frage eines Befehls anstelle von `input()`: Nur Tasten, die nach der Frage gedrückt werden, zählen, und ein eingefügter Text wartet auf Enter |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | liest ein Passwort und zeigt ein `*` pro Zeichen; Rücktaste und Strg+U funktionieren |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gibt dem Prozess in `ps`, `pgrep` und `top` einen eigenen Namen, damit `pkill python3` nie den Assistenten oder OSYRs Dienste beendet |
 

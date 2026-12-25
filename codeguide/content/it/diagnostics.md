@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -316,7 +316,7 @@ funzionano: `osyr-diag-apps` ne avvia ciascuna a parte e riporta conteggi e risp
 vede chi legge. Poi, ognuna facoltativa e spenta per impostazione predefinita: immagini dei desktop, quali delle
 ultime tre schermate includere (al massimo 4 MB ciascuna e 12 MB in tutto), e le ultime cinque conversazioni degli
 ultimi sette giorni (`SEND_CHATS`, fino a 2 MB). Infine **elenca ogni file con la sua dimensione e chiede "Send this
-report?"** (Inviare questa segnalazione?). Senza un terminale non carica affatto, a meno che `--yes` non sia stato dato da un programma che la persona ha avviato
+report?"** (Inviare questa segnalazione?). A ognuna di queste domande risponde solo ciò che si digita dopo di essa: quanto digitato o incollato prima viene scartato. Senza un terminale non carica affatto, a meno che `--yes` non sia stato dato da un programma che la persona ha avviato
 sapendo che invia una segnalazione.
 
 **I desktop, uno alla volta.** Il guasto è spesso su un altro desktop da quello in vista. Quando il terminale è una finestra di sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a ogni spazio di lavoro che ha finestre, perché la persona veda ciò che verrebbe catturato, chiede sì o no per quello (anche con `--shot-now`), scatta solo con un sì e alla fine torna allo spazio di lavoro e alla finestra che la persona aveva; il terminale del rapporto si sposta nello scratchpad mentre si scatta. Un desktop con una finestra della cassaforte o di un segreto (anche la sua richiesta di chiave), il video di una chiamata o lo schermo bloccato non viene nemmeno mostrato; una password compilata in una pagina non lo impedisce (quella regola vale solo per la cattura dell'assistente): la persona vede il desktop, riceve un promemoria per controllarlo se c'è stata una compilazione, e decide. Senza sway, senza terminale o quando il terminale non è una finestra di sway, chiede una volta per lo schermo in vista, come prima.

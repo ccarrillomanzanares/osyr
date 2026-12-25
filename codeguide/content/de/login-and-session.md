@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -86,7 +86,7 @@ Der Anmeldebildschirm läuft als `osyr-greeter` (uid 970, `board/osyr/users.txt`
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/osyr-greeter.conf}}: kein IP-Netzwerk (`IPAddressDeny=any`), höchstens 400 MB Speicher und 128 Tasks, und nur Terminals, Grafik- und Eingabegeräte.
 - {{file:board/osyr/rootfs-overlay/etc/tmpfiles.d/osyr-greeter.conf}}: legt `/run/osyr-greeter` an (Modus 0750), den Arbeitsordner des Bildschirms, und setzt jedes Home in `/home` auf den Modus 0700.
 
-{{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} setzt `KillUserProcesses=yes`: Endet eine Sitzung, bleibt nichts von diesem Benutzer am Laufen. Für den Benutzer des Bildschirms räumt das auf; für die Personen ist es das, was erlaubt, ihr Home beim Abmelden zu sperren.
+{{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} setzt `KillUserProcesses=yes`: Endet eine Sitzung, bleibt nichts von diesem Benutzer am Laufen. Für den Benutzer des Bildschirms räumt das auf; für die Personen wirkt es neben `osyr-homekey close`, das ihre Programme selbst beendet, bevor es das Home sperrt ([[people-and-homes#sweep]]).
 
 ## Der Bildschirm: osyr-greeter {#greeter}
 
@@ -215,7 +215,7 @@ Abschnitt `[Install]`, damit `enable` funktioniert, und bleiben für alle aus da
 
 ### Abmelden {#logout}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (Code in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) ist das, was Super+Umschalt+E ausführt ([[desktop]]), und man kann es auch im Launcher tippen (Super+D). Es fragt zuerst, in der Sprache der Person, mit dem Menü des Launchers (`osyr-menu`): „Cancel“ (Abbrechen) ist die erste Zeile, dann „Log out“ (Abmelden), dann die Titel der offenen Fenster (`windows()` liest den Baum von sway; höchstens `MAX_LISTED` = 8, dann „and N more“ (und N weitere)), weil ihre ungespeicherte Arbeit verloren geht. Escape oder „Cancel“ ändert nichts. Bei „Log out“ schreibt `leave()` eine Markierungsdatei, `$XDG_RUNTIME_DIR/osyr/logout` (Modus 0600, nie über einen Link), und führt `swaymsg exit` aus; nimmt sway es nicht an, wird die Markierung wieder entfernt, und ein Hinweis sagt, dass die Sitzung noch offen ist. Ein fehlgeschlagenes `exit` gilt trotzdem als angenommen, wenn sway gleich danach nicht mehr antwortet (`sway_answers()` fragt bis zu dreimal `swaymsg -t get_version`): sway endet oft, bevor es seine Antwort auf `exit` sendet, und ohne das würde die Markierung entfernt, obwohl die Sitzung endete. `osyr-logout --now` überspringt die Frage. Außerhalb des Desktops lehnt es ab (Exit 2, `NOT_IN_DESKTOP`).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (Code in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) ist das, was Super+Umschalt+E ausführt ([[desktop]]), und man kann es auch im Launcher tippen (Super+D). Es fragt zuerst, in der Sprache der Person, mit dem Menü des Launchers (`osyr-menu`): „Cancel“ (Abbrechen) ist die erste Zeile, dann „Log out“ (Abmelden), dann die Titel der offenen Fenster (`windows()` liest den Baum von sway; höchstens `MAX_LISTED` = 8, dann „and N more“ (und N weitere)), weil ihre ungespeicherte Arbeit verloren geht. Escape oder „Cancel“ ändert nichts. Bei „Log out“ lässt `close_browser()` zuerst den anderen Browser (Firefox) seine Fenster der Reihe nach schließen, solange sie noch einen Bildschirm haben, damit sie beim nächsten Mal zurückkommen können ([[the-box#other-browser-quit]]): Es wartet höchstens 15 Sekunden, gar nicht, wenn dieser Browser nicht läuft, und ein Fehler wird ins Protokoll geschrieben (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`), hält aber das Abmelden nie auf. Dann schreibt `leave()` eine Markierungsdatei, `$XDG_RUNTIME_DIR/osyr/logout` (Modus 0600, nie über einen Link), und führt `swaymsg exit` aus; nimmt sway es nicht an, wird die Markierung wieder entfernt, und ein Hinweis sagt, dass die Sitzung noch offen ist. Ein fehlgeschlagenes `exit` gilt trotzdem als angenommen, wenn sway gleich danach nicht mehr antwortet (`sway_answers()` fragt bis zu dreimal `swaymsg -t get_version`): sway endet oft, bevor es seine Antwort auf `exit` sendet, und ohne das würde die Markierung entfernt, obwohl die Sitzung endete. `osyr-logout --now` überspringt die Frage. Außerhalb des Desktops lehnt es ab (Exit 2, `NOT_IN_DESKTOP`).
 
 Wenn sway endet, entscheidet `osyr-session`, was geschehen ist. Es entfernt jede alte Markierung, bevor sway startet, und misst, wie lange sway lief:
 
@@ -226,7 +226,13 @@ Wenn sway endet, entscheidet `osyr-session`, was geschehen ist. Es entfernt jede
 | auf einem installierten Computer (`/etc/osyr/install.conf` ist da): sway lief mindestens 10 Sekunden und scheiterte dann (ein Absturz) | es meldet „the desktop stopped“ mit dem Pfad des Protokolls, schreibt eine Spur (`session crash-end`), wartet 5 Sekunden und beendet sich: Die Sitzung endet, das Home wird gesperrt und der Anmeldebildschirm kommt zurück |
 | sway ließ sich nicht starten oder endete innerhalb von 10 Sekunden, oder jeder Fehler auf dem USB-Stick | eine Shell auf tty1 mit dem Pfad des Protokolls und „Type 'exec osyr-session' to retry“ (Tippen Sie 'exec osyr-session' zum erneuten Versuch), der einzige Weg zur Reparatur, nie eine Anmeldeschleife |
 
-Da `~/.bash_profile` `osyr-session` mit `exec` gestartet hat, beendet sein Ende die Anmeldung: PAM schließt die Sitzung (`osyr-homekey close` beendet die Programme der Person und entfernt den Schlüssel des Homes, [[people-and-homes#sweep]]), und greetd zeigt wieder den Anmeldebildschirm, was `osyr-getty` daran sieht, dass die Ready-Datei zurückkommt (siehe „Den Bildschirm überwachen“). Auf dem USB-Stick startet die automatische Anmeldung den Desktop wieder.
+Ein Desktop, der ohne `osyr-logout` endete (die zweite und dritte Zeile), hat den anderen Browser nicht zuerst geschlossen. Dieser
+Browser beendet sich dann selbst und schreibt seine offenen Fenster auf, deshalb wartet `osyr-session` auf ihn (`browser_quit`,
+höchstens dieselben 15 Sekunden), bevor es sich beendet, weil das Ende der Sitzung jedes Programm sofort stoppt. Nach
+`osyr-logout` wartet es kein zweites Mal. Wird der Computer ausgeschaltet oder neu gestartet, erledigt das eine Systemunit,
+bevor die Sitzungen gestoppt werden ([[the-box#other-browser-quit]]).
+
+Da `~/.bash_profile` `osyr-session` mit `exec` gestartet hat, beendet sein Ende die Anmeldung: PAM schließt die Sitzung (`osyr-homekey close` beendet die Programme der Person und entfernt den Schlüssel des Homes, außer sie hat eine andere Sitzung offen, [[people-and-homes#sweep]]), und greetd zeigt wieder den Anmeldebildschirm, was `osyr-getty` daran sieht, dass die Ready-Datei zurückkommt (siehe „Den Bildschirm überwachen“). Auf dem USB-Stick startet die automatische Anmeldung den Desktop wieder.
 
 Ein Absturz auf einem installierten Computer beendet die Sitzung, denn eine Shell auf tty1 mit offenem Home wäre ein Weg um den Sperrbildschirm herum (ein sway, das unter swaylock abstürzt). Ein Desktop, der nie hochkam, bekommt weiterhin die Shell, weil sie der einzige Weg zur Reparatur vom Bildschirm aus ist; es ist keine Schleife, denn der Anmeldebildschirm fragt wieder ein Passwort. Auf dem USB-Stick bekommt jeder Fehler die Shell: Seine automatische Anmeldung würde einen abstürzenden Desktop immer wieder starten. Vor v0.60.0 führte Super+Umschalt+E `swaymsg exit` aus und ließ immer eine Shell auf tty1 zurück, angemeldet, für wer als Nächstes kam.
 

@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -86,7 +86,7 @@ dossier). Commandes : `now`, `list`, `files`, `status`, `verify`, `restore`, `fo
 - Les fichiers sont coupés en morceaux (`PIECE`, 4 Mo) et les morceaux sont écrits dans des paquets (`PACK`, environ 32 Mo). Un instantané est
   nommé par la date et l'heure et par une courte étiquette hexadécimale (`SNAP_RE`). La première sauvegarde fabrique la clé.
 - `NEVER` liste ce qui est laissé de côté : `.cache`, la corbeille, le stockage de la boîte (`.local/share/containers`), les clés et l'état
-  propres à la sauvegarde, les données de synchronisation et l'index de recherche. Les fichiers de modèles (`MODEL_EXT`) sont aussi ignorés.
+  propres à la sauvegarde, les données de synchronisation, l'index de recherche et le relevé des fenêtres de la dernière session (`osyr ui restore`, [[desktop]]). Les fichiers de modèles (`MODEL_EXT`) sont aussi ignorés.
 - `now`, `verify` et `restore` s'exécutent **en arrière-plan** et finissent par une notification, sauf avec `--wait`.
 - `restore` demande d'abord et **ne supprime rien** : il ramène des fichiers dans le dossier personnel (ou dans un autre dossier avec `--to`). Un
   fichier qui diffère de celui de la sauvegarde est d'abord mis de côté dans `~/.local/share/osyr/backup-aside` (`ASIDE`), pas perdu.

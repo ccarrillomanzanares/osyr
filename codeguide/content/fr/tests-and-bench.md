@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: bbb7ac06
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -29,7 +29,7 @@ entre deux versions d'OSYR.
 
 ## Les suites de tests natifs {#native}
 
-Le dossier {{dir:tests/}} contient un fichier par sujet, nommé `NAME_cases.py` (environ 160 : `people`,
+Le dossier {{dir:tests/}} contient un fichier par sujet, nommé `NAME_cases.py` (environ 165 : `people`,
 `homekey`, `slowpc`, `trace`, `update`...). Chacun est un simple programme Python avec sa propre petite fonction `check`.
 Il affiche les cas qui échouent et se termine par 1 si l'un d'eux a échoué, si bien qu'on peut le lancer seul :
 
@@ -64,6 +64,10 @@ La v0.73.0 apporte des suites pour ses pièces nouvelles, chacune avec un faux s
 
 La v0.74.0 ajoute des cas à deux suites déjà existantes. `tests/box_cases.py` a reçu les cas `terminal-*` des liens dans un terminal ([[desktop#small]]) : la touche et le réglage `[url]` de `foot.ini`, les deux correctifs de foot (ce qu'ils changent, et qu'ils s'appliquent proprement quand une source de foot est à portée) et `osyr-term-open-link` lancé avec une invite et un `osyr` de remplacement (il nomme le vrai site, n'ouvre qu'après Entrée, n'ouvre rien avec Échap ni avec un texte tapé, et refuse toute adresse qui n'est pas http(s), avec des espaces ou avec des caractères qui ne s'affichent pas). `tests/theme_cases.py` compare désormais seulement les lignes propres de la palette claire (les nouveaux commentaires n'en font pas partie) et compte les deux nouveaux réglages de foot parmi les ajouts délibérés du look classique.
 
+La v0.75.0 apporte quatre suites et en agrandit d'autres. `tests/switcher_cases.py` vérifie Alt+Tab (l'ordre des fenêtres, le cycle, la liste à l'écran) contre des événements sway inventés et un faux compositeur sur un socket. `tests/restore_cases.py` joue un faux sway et un faux `/proc` pour les fenêtres qui se rouvrent à la connexion : ce qui est enregistré, les fichiers d'état hostiles et les commandes. `tests/screenshot_cases.py` lance le programme de capture d'écran avec des remplaçants pour `grim`, `slurp` et `wl-copy`. `tests/editkeys_cases.py` utilise de vrais terminaux (un pty) pour copier, coller, annuler et rétablir à l'invite du shell, dans le chat et dans l'invite flottante, et vérifie que ce qui a été tapé ou collé avant une question oui ou non n'y répond jamais. Ce qu'elles testent est expliqué dans [[desktop#switcher]], [[desktop#restore]], [[desktop#screenshots]] et [[desktop#editkeys]] ; elles ne peuvent pas montrer comment un vrai bureau réagit aux touches.
+
+Deux suites ont grandi avec la fin d'une session. `tests/homekey_cases.py` passe en revue chaque classe et chaque état de session logind et dit lesquels gardent un dossier personnel ouvert, et vérifie le temps entre SIGTERM et SIGKILL, la limite pour tout un balayage, un logind qui ne répond pas et une connexion qui commence pendant l'attente ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compile un minuscule faux navigateur et le ferme avec le vrai `quit_in_order` et un faux `swaymsg` ([[the-box#other-browser-quit]]) : des fenêtres qui se ferment lentement, une qui ne se ferme jamais, un sway qui se bloque, l'enregistrement remis en place, un processus qui ne fait que ressembler au navigateur laissé tranquille ; il lit aussi l'ordre des unités d'extinction dans leurs fichiers. `tests/login_cases.py` vérifie que la déconnexion ferme le navigateur avant sway, et `tests/browser_icon_cases.py` peut maintenant s'exécuter avec un Python installé hors de `/usr`.
+
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
@@ -78,7 +82,8 @@ et répondent dans le même format. Exemples :
 - {{file:tests/doubles/admin.py}} : les programmes d'administration du système (`systemctl`, `journalctl`, `df`, `sudo`,
   `ps`, `kill`...), sur un faux système dans un dossier.
 - {{file:tests/doubles/fscrypt_fake.py}} et {{file:tests/doubles/homekey_fake.py}} : le chiffrement de fichiers du noyau et
-  l'assistant de clé, si bien que le vrai `homekey.py` ([[people-and-homes]]) s'exécute sans root.
+  l'assistant de clé, si bien que le vrai `homekey.py` ([[people-and-homes]]) s'exécute sans root. Depuis la v0.75.0, le premier joue aussi la classe et le meneur d'une session logind, des processus qui obéissent à SIGTERM ou l'ignorent, et l'horloge.
+- {{file:tests/doubles/cgroup_hook.py}} : pas un programme mais une petite modification du démarrage de Python, seulement pour les sessions du banc d'essai avec un faux système ([[tests-and-bench#run]]).
 - De faux services et programmes : `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (et, à côté du dossier,
   {{file:tests/fake_podman.py}} pour la boîte).
 
@@ -108,6 +113,8 @@ La voix partout ([[voice-anywhere]]) a cinq suites : `tests/front_cases.py` (la 
 (`system`, `network`, `sound`, `update`, `falken`, `hardening`, `homekey`, `multiuser`...). `vm_sections` dans
 `run.py` le coupe à ces en-têtes, si bien que `make test-vm ONLY=models,firstboot` n'exécute que les sections nommées (avec la
 partie d'ouverture du script). Chaque contrôle affiche `PASS name` ou `FAIL name: detail`. La section `[box]` vérifie maintenant aussi la vue de la boîte sur la session (`box-view-*` : la liste autorisée, les variables, les sockets hors d'atteinte, le socket Wayland sous protection, le serveur de son propre à la boîte, qui ne charge aucun module et atteint le graphe de son de la session, et le micro fermé par défaut et l'autre fichier de l'interrupteur), et une section `[anywhere]` vérifie l'invite flottante, son socket, les fichiers cachés de la voix, la fenêtre au premier plan et la garde dans l'image démarrée.
+
+La v0.75.0 ajoute quatre sections. `[edit-keys]` essaie l'annulation, le rétablissement et la suspension dans le bash même de l'image et dans une invite lue comme le chat la lit, et que foot et wmenu ont été construits avec les correctifs d'OSYR. `[home-locks-at-logout]` connecte deux fois une nouvelle personne par le vrai `/bin/login` : le dossier personnel doit rester ouvert après la première déconnexion, et après la seconde la clé et un programme laissé en marche doivent avoir disparu, le balayage de la minute étant arrêté pour qu'il ne puisse pas aider (sur la clé USB, un petit système de fichiers chiffré est placé sur `/home` pour cette vérification). `[fx-restore]` vérifie à chaque exécution l'unité d'extinction et son ordre et, quand le vrai Firefox est installé (`OTHER_BROWSER_NET=1`), que deux fenêtres reviennent sur un même bureau. `[session-restore]` se déconnecte et cherche un terminal et une fenêtre Notes dans le nouveau bureau ; son en-tête dit qu'il n'avait pas encore été exécuté quand il a été écrit. `[screen]` vérifie aussi l'image dans le presse-papiers et que le service d'Alt+Tab tourne.
 
 Les vérifications du shell du chat dans l'image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) attendent la garde de la v0.65.0 : une ligne qui nomme le terminal est refusée sans question ; une qui cache le nom (`p=/dev/tt; cat ${p}y`) reçoit sa question puis est refusée par la clôture du noyau ; et après chaque ligne shell d'administrateur le mot de passe est oublié, donc la suivante redemande, quel que soit le réglage.
 
@@ -169,6 +176,8 @@ local, comme sur un ordinateur). {{file:sandbox/seccomp.py}} écrit le filtre d'
 n'a jamais besoin, et {{file:sandbox/inside.sh}} est ce qui s'exécute à l'intérieur pour fabriquer le dossier personnel d'une machine qui a déjà eu
 son premier démarrage.
 
+Sur un vrai ordinateur, la ligne de commande d'un administrateur s'exécute dans un groupe de contrôle à elle (une boîte du noyau qui contient tous ses processus), créé par le systemd de la personne ; sans lui, elle est refusée (`CGROUP_UNAVAILABLE`). Une session n'a pas de systemd, si bien que toute famille qui a besoin de `sudo` y échouait pour une raison qui n'était pas celle du modèle. Depuis la v0.75.0, `inside.sh` met {{file:tests/doubles/cgroup_hook.py}} en place dans les sessions avec un faux système (`--system`), et celui-ci désactive cette seule règle (`CGROUP_MODE = "off"` dans `osyr.shell`). La règle elle-même est testée dans `tests/security_cases.py`. `inside.sh` écrit aussi le profil d'alimentation à travers un lien que {{file:sandbox/session}} crée, parce qu'on ne peut pas écrire dans `/run/osyr` à l'intérieur.
+
 ### Comment un verdict est rendu {#verify}
 
 `verify` renvoie `pass` ou la liste des assertions qui ont échoué. En plus des lignes `expect` propres à la famille, certaines règles
@@ -184,6 +193,8 @@ s'appliquent par défaut :
 - sauf si la famille dit autrement, confier une tâche au grand modèle quand ce n'est pas une tâche `escalate` échoue
   (remise « needless », inutile), et ne pas confier une tâche `escalate` échoue aussi ;
 - sauf si la famille dit autrement, plus de `MAX_CALLS` (12) appels d'outils est une boucle.
+
+Un long résultat que le chat a coupé pour le faire tenir (`[cut: N more chars`) n'est plus un JSON entier ; depuis la v0.75.0, le vérificateur lit quand même `ok` et `code` à son début, si bien qu'un refus dedans compte pour tel.
 
 Une session ou un vérificateur qui a lui-même planté n'est **pas** un verdict sur le modèle : il devient une ligne `error`
 (`error_verdict`) et tous les décomptes l'écartent ({{file:bench/rowfilter.py}}).

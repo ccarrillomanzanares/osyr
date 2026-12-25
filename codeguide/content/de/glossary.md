@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: 27a42373
+commit: 4d608411
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -39,6 +39,10 @@ Ein Laut des Zuhörers oder ein „weiter“-Wort (`mhm`, `uh huh`, `got it`). I
 
 Ein kleines SIP-Telefonprogramm. OSYRs gewöhnliche Telefonanrufe (`osyr call` mit einem Konto eines Anbieters) laufen darüber. Siehe [[calls#sip]].
 
+### bash {#bash}
+
+Die Shell: das Programm, das die in einem Terminal getippten Befehle liest und ausführt. Siehe [[desktop#editkeys]].
+
 ### Bind-Mount {#bind-mount}
 
 Denselben Ordner unter einem zweiten Pfad erscheinen lassen. OSYR benutzt es, um auf dem verschlüsselten `/home` gehaltene Ordner (WLAN-Schlüssel, Bluetooth-Kopplungen) an ihren gewohnten Orten unter `/var` zu zeigen. Siehe [[boot-and-slots#privstate]].
@@ -46,6 +50,11 @@ Denselben Ordner unter einem zweiten Pfad erscheinen lassen. OSYR benutzt es, um
 ### Die Box {#box}
 
 Der Container jeder Person mit Debian darin, in dem zusätzliche Programme mit Debians eigenen Werkzeugen installiert werden, da OSYR selbst keinen Paketmanager hat. Siehe [[the-box]].
+
+### Bracketed paste {#bracketed-paste}
+
+Das Terminal markiert, wo ein eingefügter Text beginnt und endet, sodass ein Programm ihn vom Tippen unterscheiden kann und ein
+Zeilenumbruch darin nichts sendet oder ausführt. Siehe [[desktop#editkeys]].
 
 ### btusb {#btusb}
 
@@ -243,6 +252,11 @@ Die kurze Datei `board/osyr/kernel/osyr.fragment`, die nur die Kernel-Optionen a
 
 Die Unterstützung des Kernels, eine virtuelle Maschine fast mit voller Geschwindigkeit auszuführen. Das QEMU des Build-Servers hat keine, deshalb sind die Image-Tests dort langsam. Siehe [[tests-and-bench#qemu]].
 
+### Layer-Oberfläche {#layer-surface}
+
+Eine Wayland-Oberfläche, die kein gewöhnliches Fenster ist: Ein Programm legt sie über oder neben die Fenster, wie eine Leiste oder eine
+Liste in der Mitte des Bildschirms. Siehe [[desktop#switcher]].
+
 ### Linger {#linger}
 
 Eine systemd-Einstellung, die die eigenen Dienste einer Person nach dem Abmelden weiterlaufen lässt. OSYR entfernt sie bei jedem Start, da sie ein Home offen halten würde. Siehe [[people-and-homes]].
@@ -370,6 +384,11 @@ Ein Programm, das einen ganzen Computer vortäuscht. OSYRs Image-Tests starten d
 ### Stiller Aufruf {#quiet-call}
 
 Ein Aufruf eines Werkzeugs einer Anwendung, der nur liest und jedes Mal dieselbe Antwort gibt und weder die offene Welt noch den Bildschirm liest. Er zählt nicht als Änderung, und wird er unverändert wiederholt, bekommt das Modell „Same as before“ gesagt. Noch nicht veröffentlicht. Siehe [[assistant#same-as-before]].
+
+### readline {#readline}
+
+Die Bibliothek, mit der bash und andere Programme eine getippte Zeile lesen: sich darin bewegen, Verlauf, Rückgängig. Siehe
+[[desktop#editkeys]].
 
 ### Wiederherstellungsschlüssel {#recovery-key}
 

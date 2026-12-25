@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -86,7 +86,7 @@ La pantalla de entrada se ejecuta como `osyr-greeter` (uid 970, `board/osyr/user
 - {{file:board/osyr/rootfs-overlay/etc/systemd/system/user-970.slice.d/osyr-greeter.conf}}: sin red IP (`IPAddressDeny=any`), como máximo 400 MB de memoria y 128 tareas, y solo terminales, gráficos y dispositivos de entrada.
 - {{file:board/osyr/rootfs-overlay/etc/tmpfiles.d/osyr-greeter.conf}}: crea `/run/osyr-greeter` (modo 0750), la carpeta de trabajo de la pantalla, y pone cada carpeta personal de `/home` en modo 0700.
 
-{{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} fija `KillUserProcesses=yes`: cuando una sesión termina, no queda nada en marcha de ese usuario. Para el usuario de la pantalla esto limpia; para las personas es lo que permite cerrar su carpeta personal al terminar la sesión.
+{{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} fija `KillUserProcesses=yes`: cuando una sesión termina, no queda nada en marcha de ese usuario. Para el usuario de la pantalla esto limpia; para las personas trabaja junto a `osyr-homekey close`, que termina él mismo sus programas antes de bloquear la carpeta personal ([[people-and-homes#sweep]]).
 
 ## La pantalla: osyr-greeter {#greeter}
 
@@ -213,7 +213,7 @@ igualmente `user-units fail IMPORT` mediante `osyr-trace`. `osyr-call-ring` y `o
 
 ### Cerrar la sesión {#logout}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (código en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) es lo que ejecuta Super+Shift+E ([[desktop]]), y también se puede escribir en el lanzador (Super+D). Primero pregunta, en el idioma de la persona, con el menú del lanzador (`osyr-menu`): «Cancel» es la primera línea, luego «Log out», luego los títulos de las ventanas abiertas (`windows()` lee el árbol de sway; como máximo `MAX_LISTED` = 8, luego «and N more»), porque su trabajo sin guardar se pierde. Escape o «Cancel» no cambian nada. Con «Log out», `leave()` escribe un archivo de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo 0600, nunca a través de un enlace), y ejecuta `swaymsg exit`; si sway no lo acepta, la marca se quita de nuevo y un aviso dice que la sesión sigue abierta. Un `exit` fallido cuenta igualmente como aceptado si sway ya no responde justo después (`sway_answers()` pregunta `swaymsg -t get_version` hasta tres veces): sway suele terminar antes de enviar su respuesta a `exit`, y sin esto la marca se quitaría aunque la sesión se estuviera cerrando. `osyr-logout --now` se salta la pregunta. Fuera del escritorio se niega (salida 2, `NOT_IN_DESKTOP`).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (código en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) es lo que ejecuta Super+Shift+E ([[desktop]]), y también se puede escribir en el lanzador (Super+D). Primero pregunta, en el idioma de la persona, con el menú del lanzador (`osyr-menu`): «Cancel» es la primera línea, luego «Log out», luego los títulos de las ventanas abiertas (`windows()` lee el árbol de sway; como máximo `MAX_LISTED` = 8, luego «and N more»), porque su trabajo sin guardar se pierde. Escape o «Cancel» no cambian nada. Con «Log out», `close_browser()` hace primero que el otro navegador (Firefox) cierre sus ventanas en orden mientras aún tienen pantalla, para que puedan volver la próxima vez ([[the-box#other-browser-quit]]): espera como máximo 15 segundos, nada en absoluto si ese navegador no está en marcha, y un fallo se anota en el registro (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) pero nunca detiene el cierre de sesión. Después `leave()` escribe un archivo de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo 0600, nunca a través de un enlace), y ejecuta `swaymsg exit`; si sway no lo acepta, la marca se quita de nuevo y un aviso dice que la sesión sigue abierta. Un `exit` fallido cuenta igualmente como aceptado si sway ya no responde justo después (`sway_answers()` pregunta `swaymsg -t get_version` hasta tres veces): sway suele terminar antes de enviar su respuesta a `exit`, y sin esto la marca se quitaría aunque la sesión se estuviera cerrando. `osyr-logout --now` se salta la pregunta. Fuera del escritorio se niega (salida 2, `NOT_IN_DESKTOP`).
 
 Cuando sway termina, `osyr-session` decide qué pasó. Quita cualquier marca vieja antes de que arranque sway y mide cuánto tiempo estuvo sway en marcha:
 
@@ -224,7 +224,13 @@ Cuando sway termina, `osyr-session` decide qué pasó. Quita cualquier marca vie
 | en un ordenador instalado (`/etc/osyr/install.conf` está ahí): sway estuvo en marcha al menos 10 segundos y luego falló (una caída) | dice «the desktop stopped» («el escritorio se detuvo») con la ruta del registro, escribe una traza (`session crash-end`), espera 5 segundos y sale: la sesión termina, la carpeta personal se bloquea y vuelve la pantalla de entrada |
 | sway no pudo arrancar o terminó antes de 10 segundos, o cualquier fallo en la memoria USB | un shell en tty1 con la ruta del registro y «Type 'exec osyr-session' to retry» («escribe 'exec osyr-session' para reintentar»), la única forma de reparar, nunca un bucle de inicio de sesión |
 
-Como `~/.bash_profile` arrancó `osyr-session` con `exec`, su salida termina el inicio de sesión: PAM cierra la sesión (`osyr-homekey close` termina los programas de la persona y quita la clave de la carpeta personal, [[people-and-homes#sweep]]) y greetd vuelve a mostrar la pantalla de entrada, lo que `osyr-getty` ve como la vuelta del archivo de listo (mira «Vigilar la pantalla»). En la memoria USB el inicio de sesión automático arranca de nuevo el escritorio.
+Un escritorio que terminó sin `osyr-logout` (la segunda y la tercera fila) no cerró antes el otro navegador. Ese
+navegador está entonces terminando solo y anotando sus ventanas abiertas, así que `osyr-session` lo espera (`browser_quit`,
+los mismos 15 segundos como máximo) antes de salir, porque el final de la sesión detiene todos los programas de golpe.
+Después de `osyr-logout` no espera por segunda vez. Cuando el ordenador se apaga o se reinicia, una unidad del sistema
+hace este trabajo antes de que se detengan las sesiones ([[the-box#other-browser-quit]]).
+
+Como `~/.bash_profile` arrancó `osyr-session` con `exec`, su salida termina el inicio de sesión: PAM cierra la sesión (`osyr-homekey close` termina los programas de la persona y quita la clave de la carpeta personal, salvo que tenga otra sesión abierta, [[people-and-homes#sweep]]) y greetd vuelve a mostrar la pantalla de entrada, lo que `osyr-getty` ve como la vuelta del archivo de listo (mira «Vigilar la pantalla»). En la memoria USB el inicio de sesión automático arranca de nuevo el escritorio.
 
 Una caída en un ordenador instalado termina la sesión porque un shell dejado en tty1 con la carpeta personal abierta sería una forma de saltarse la pantalla de bloqueo (un sway que se cae bajo swaylock). Un escritorio que nunca llegó a arrancar sí recibe el shell, porque es la única forma de reparar desde la pantalla; no es un bucle, porque la pantalla de entrada vuelve a pedir una contraseña. En la memoria USB todo fallo recibe el shell: su inicio de sesión automático arrancaría una y otra vez un escritorio que se cae. Antes de la v0.60.0, Super+Shift+E ejecutaba `swaymsg exit` y siempre dejaba un shell en tty1, con la sesión iniciada, para quien viniera después.
 

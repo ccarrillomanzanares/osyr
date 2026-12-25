@@ -2,7 +2,7 @@
 id: commands
 title: Todas las órdenes de osyr
 summary: La lista completa de órdenes de osyr, leída del propio analizador de la línea de órdenes cuando se construyó esta guía, con el archivo que implementa cada una y el capítulo que la explica.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Esta lista no está escrita a mano: el constructor de la guía pregunta al analizador de la orden `osyr` por cada orden y
@@ -11,7 +11,7 @@ el código con el que se construyó. Cada espacio se registra desde su propio m�
 «Código» es el módulo cuya función ejecuta la orden. Los textos de ayuda son los del propio analizador, en inglés.
 
 Los pasos marcados como internos los ejecuta el propio sistema (al arrancar, el escritorio) y están ocultos de la
-ayuda del asistente. Cómo funciona la línea de órdenes se explica en [[osyr-cli]].
+ayuda del asistente; `ui restore` es solo tuya, y el asistente no la tiene. Cómo funciona la línea de órdenes se explica en [[osyr-cli]].
 
 ## Cómo leer la lista {#read}
 

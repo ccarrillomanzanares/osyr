@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -317,7 +317,7 @@ nouveau journal n'est pas envoyé tant que quelqu'un n'a pas décidé qu'il deva
 voit un lecteur. Puis, chacune facultative et éteinte par défaut : des images des bureaux, lesquelles des
 trois dernières captures d'écran inclure (4 Mo chacune au maximum et 12 Mo ensemble), et les cinq dernières conversations des
 sept derniers jours (`SEND_CHATS`, jusqu'à 2 Mo). Enfin il **liste chaque fichier avec sa taille et demande « Send this
-report? »** (Envoyer ce rapport ?). Sans terminal, il n'envoie rien du tout, sauf si `--yes` a été donné par un programme que la personne a lancé
+report? »** (Envoyer ce rapport ?). À chacune de ces questions, seul ce qui est tapé après elle répond : ce qui a été tapé ou collé avant est retiré. Sans terminal, il n'envoie rien du tout, sauf si `--yes` a été donné par un programme que la personne a lancé
 en sachant qu'il envoie un rapport.
 
 **Les bureaux, un par un.** La panne est souvent sur un autre bureau que celui qu'on voit. Quand le terminal est une fenêtre de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va à chaque espace de travail qui a des fenêtres, pour que la personne voie ce qui serait capturé, demande oui ou non pour celui-là (aussi avec `--shot-now`), ne prend la capture qu'avec un oui et, à la fin, revient à l'espace de travail et à la fenêtre que la personne avait ; le terminal du rapport s'écarte dans le scratchpad pendant la capture. Un bureau avec une fenêtre du coffre ou d'un secret (sa demande de clé aussi), la vidéo d'un appel ou un écran verrouillé n'est même pas montré ; un mot de passe rempli dans une page ne refuse pas (cette règle ne vaut que pour la capture de l'assistant) : la personne voit le bureau, reçoit un rappel de le vérifier s'il y a eu un remplissage, et décide. Sans sway, sans terminal ou quand le terminal n'est pas une fenêtre de sway, il demande une seule fois pour l'écran en vue, comme avant.

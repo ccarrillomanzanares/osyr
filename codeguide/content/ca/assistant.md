@@ -3,7 +3,7 @@ id: assistant
 title: L'assistent: el bucle del xat, les seves eines i els seus proveïdors
 short: L'assistent
 summary: osyr-chat i el nucli de l'agent: un torn des de les teves paraules fins al model i de tornada, les eines fixes, les eines de les aplicacions, la memòria, el model local i els proveïdors remots.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -154,7 +154,7 @@ El model només pot actuar mitjançant eines. La llista es construeix a `osyr-ch
 La descripció de l'eina `osyr` és una llista llarga de les ordres que el model pot fer servir; és codi, a `TOOLS` a `osyr-chat`.
 Cada eina l'executa un gestor (`tool_osyr`, `tool_shell`, `tool_look`...) registrat a `AGENT.handlers`. Per a `osyr`,
 `run_osyr_args()` comprova primer l'ordre amb l'analitzador i envia una d'escrita malament de tornada al model amb la seva ajuda,
-sense molestar-te. `screen layout show` (la disposició de les pantalles que OSYR recorda, [[desktop#screens]]) és a la llista d'ordres que només miren, de manera que s'executa sense cap pregunta; `screen layout forget` es pregunta com qualsevol canvi.
+sense molestar-te. `screen layout show` (la disposició de les pantalles que OSYR recorda, [[desktop#screens]]) és a la llista d'ordres que només miren, de manera que s'executa sense cap pregunta; `screen layout forget` es pregunta com qualsevol canvi. `ui screenshot --area` també es pregunta, tot i que `ui screenshot` només mira: triar el rectangle reté la pantalla i el teclat. `osyr ui restore` ([[desktop]]) és només de la persona: l'analitzador del xat no el té (`ui.PERSON_COMMANDS`).
 
 `tests/toolcmds_cases.py` manté aquesta llista honesta: tota ordre que l'analitzador registra ha d'estar al text o en una llista oculta amb el motiu de deixar-la fora, i una ordre anomenada al text que l'analitzador no coneix també falla. Existeix perquè `osyr ai temperature` no era en cap línia del text i el model no la podia trobar. Un text més llarg fa que llama.cpp torni a llegir el prompt una vegada, com es diu més avall per a la llista d'eines. A la v0.72.0 el text ha guanyat una entrada, `audio mic list|use [headset|computer|auto]` (el micròfon amb què OSYR escolta: [[voice#micpick]]); `audio mic list` i `audio mic use` sense argument només miren, de manera que s'executen sense cap pregunta.
 
@@ -305,6 +305,11 @@ El model pot ser lent, de manera que tres peces et mantenen informat i ocupat.
   guarda el que has escrit, dit o posat a l'indicador flotant (tipus `typed`, `voice`, `heard`, `prompt`, cadascun amb la
   finestra de davant quan va començar) i ho respon tot seguit, i `StatusLine` dibuixa una línia que diu què està passant
   («Reading the instructions 47 %», «Using Notes...»).
+- **Enganxar i preguntes.** Un text enganxat mai no s'envia sol: els seus salts de línia passen a ser espais i espera el teu Intro,
+  a l'indicador i mentre l'assistent treballa (`TypeAhead` i `waiting()` a `chatline.py`). Una pregunta de sí o no només
+  es respon amb tecles premudes després que sigui a la pantalla (`typed_answer()` a `osyr-chat`): el que s'havia escrit o enganxat abans
+  es descarta de la pregunta, i si les tecles no paren d'arribar la resposta és no. Una línia que tenies a mig escriure espera
+  i torna després. Ctrl+Z i Ctrl+Y desfan i refan el que escrius a l'indicador ([[desktop]]).
 
 ### Dos estats desats del prompt fix {#saved-states}
 

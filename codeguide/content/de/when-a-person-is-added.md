@@ -2,7 +2,7 @@
 id: when-a-person-is-added
 title: Was passiert, wenn ein Administrator eine Person hinzufügt
 summary: osyr people add im Terminal bis zur ersten Anmeldung der neuen Person: sudo, das Konto, das verschlüsselte Home, der Wiederherstellungssatz und der andere Slot.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Dieser Ablauf folgt einem Befehl, `osyr people add ana`, den ein Administrator auf einem **installierten** OSYR tippt, bis

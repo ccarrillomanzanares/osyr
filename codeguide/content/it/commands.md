@@ -2,7 +2,7 @@
 id: commands
 title: Tutti i comandi osyr
 summary: L'elenco completo dei comandi osyr, letto dal parser della riga di comando quando è stata costruita questa guida, con il file che implementa ciascuno e il capitolo che lo spiega.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Questo elenco non è scritto a mano: il costruttore della guida chiede al parser del comando `osyr` ogni comando e
@@ -10,7 +10,7 @@ sottocomando ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_pa
 il codice da cui è stato costruito. Ogni spazio si registra dal proprio modulo (una funzione `register`); la colonna "Code"
 è il modulo la cui funzione esegue il comando. I testi di aiuto sono quelli del parser stesso, in inglese.
 
-I passi segnati come interni vengono eseguiti dal sistema stesso (all'avvio, dal desktop) e sono nascosti all'aiuto dell'assistente.
+I passi segnati come interni vengono eseguiti dal sistema stesso (all'avvio, dal desktop) e sono nascosti all'aiuto dell'assistente; `ui restore` è solo tuo, e l'assistente non ce l'ha.
 Come funziona la riga di comando è spiegato in [[osyr-cli]].
 
 ## Come leggere l'elenco {#read}

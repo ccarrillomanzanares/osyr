@@ -3,7 +3,7 @@ id: people-and-homes
 title: Pessoas, pastas pessoais cifradas e recuperação
 short: Pessoas e pastas pessoais
 summary: Como um computador serve várias pessoas: contas e administradores, uma pasta pessoal cifrada com a chave de cada pessoa, como o início de sessão a abre, a frase de recuperação e como as duas ranhuras do sistema guardam as mesmas pessoas.
-commit: d276999a
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -175,7 +175,7 @@ executa o `osyr-homekey`.
 | `auth` | `pam_osyr_home.so stash` | depois de a palavra-passe ser aceite, uma cópia é mantida em memória (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check`: o ficheiro de chave está lá e é válido? Um ficheiro de chave em falta, danificado ou fraco de mais deixa passar o início de sessão: a sessão abre então trancada e di-lo |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` recebe a palavra-passe na sua entrada padrão; a cópia é apagada |
-| fim da sessão | (a mesma linha) | `osyr-homekey close` termina os programas da pessoa e retira a chave |
+| fim da sessão | (a mesma linha) | `osyr-homekey close`: se era a última sessão da pessoa, termina os programas dela e retira a chave ([[people-and-homes#sweep]]) |
 
 `cmd_open` em `homekey.py` verifica a conta outra vez (não bloqueada nem caducada em `/etc/shadow`), desfaz o selo da
 chave com a palavra-passe, verifica que o identificador da chave é o do ficheiro de chave **e** o que a própria
@@ -196,11 +196,40 @@ com testes nativos.
 
 ### Voltar a trancar as pastas pessoais {#sweep}
 
-`close` corre quando uma sessão termina. Como segunda linha de defesa, `osyr-homekey sweep` retira a chave de cada
-pessoa que **não** tem sessão no logind. Corre todos os minutos
-({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), e o `osyr-getty` executa-o de cada vez
-que o ecrã de início de sessão aparece. Antes de retirar uma chave termina os programas que sobraram dessa pessoa
-(`kill_uid`), porque o kernel não pode esquecer uma chave enquanto há ficheiros abertos com ela.
+`close` corre quando uma sessão termina, chamado pelo módulo PAM dentro do programa de início de sessão que está a
+terminar, e tranca o home logo ali, a não ser que a pessoa tenha outra sessão aberta.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} decide isso a partir dos ficheiros
+do logind em `/run/systemd/sessions`. Três tipos de sessão não contam:
+
+- uma que o logind já marque como estando a fechar;
+- a sessão do gestor de serviços da própria pessoa (`systemd --user`; as classes em `NOT_THE_PERSON`), que fica
+  «active» cerca de 10 segundos depois do último fim de sessão;
+- para o `close`, a própria sessão que está a ser fechada. O ficheiro do logind continua a dizer «active» até o
+  programa de início de sessão terminar, por isso o `close` reconhece-a pelo seu líder: o processo que chamou o
+  auxiliar.
+
+Qualquer outra classe de sessão, incluindo uma desconhecida, mantém o home aberto. Até à v0.74.0 as duas últimas
+contavam, por isso o `close` deixava o home aberto e só a limpeza do minuto seguinte o trancava.
+
+Como segunda linha de defesa, `osyr-homekey sweep` retira a chave de cada pessoa que **não** tem sessão no logind. Corre
+todos os minutos ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), e o `osyr-getty`
+executa-o de cada vez que o ecrã de início de sessão aparece.
+
+Antes de uma chave ser retirada, os programas que restam da pessoa são terminados, porque o kernel não pode esquecer
+por completo uma chave enquanto há ficheiros abertos com ela.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} fá-lo em dois passos (novo na v0.75.0):
+primeiro SIGTERM, o sinal que pede a um programa que termine, depois, ao fim de no máximo 5 segundos (`KILL_GRACE`, um
+só limite para toda a execução, por muitas pessoas que uma limpeza tranque), SIGKILL para o que sobrar. Avança assim
+que todos tiverem terminado. Se a pessoa voltar a iniciar sessão durante essa espera, o `close` e o `sweep` não matam
+mais nada e deixam o home aberto. Quando a chave ainda está em uso depois disso, o `lock_key` espera 2 segundos e tenta
+mais uma vez, desta vez logo com SIGKILL; se também isso falhar, a resposta é `BUSY` e a limpeza seguinte volta a tentar.
+
+:::why
+O `close` não pede ao logind que termine as sessões da pessoa (`loginctl terminate-user`): o auxiliar e o programa de
+início de sessão correm dentro da sessão que está a ser fechada, e o systemd terminava-os com ela antes de a chave ser
+retirada. Só os comandos `lock` e `reset`, que são executados de fora, pedem primeiro ao logind, e dão-lhe no máximo 10
+segundos (`LOGINCTL_WAIT`).
+:::
 
 Em cada arranque, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} retira qualquer
 definição "linger" de uma pessoa (o linger manteria os programas dela a correr depois de terminar a sessão, e por isso

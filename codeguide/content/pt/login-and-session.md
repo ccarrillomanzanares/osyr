@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Porque existe esta peça {#why}
@@ -136,8 +136,9 @@ shell `/bin/false`. Mais três ficheiros o limitam:
   trabalho do ecrã, e põe cada home em `/home` com modo 0700.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} define `KillUserProcesses=yes`: quando
-uma sessão termina, nada desse utilizador fica a correr. Para o utilizador do ecrã isto limpa; para as pessoas é o que
-permite que o seu home seja trancado ao terminar a sessão.
+uma sessão termina, nada desse utilizador fica a correr. Para o utilizador do ecrã isto limpa; para as pessoas trabalha a par do
+`osyr-homekey close`, que termina ele próprio os programas delas antes de trancar o home
+([[people-and-homes#sweep]]).
 
 ## O ecrã: osyr-greeter {#greeter}
 
@@ -338,7 +339,7 @@ que `enable` funcione, e continuam desligados para todos graças a {{file:board/
 também pode ser escrito no lançador (Super+D). Pergunta primeiro, na língua da pessoa, com o menu do lançador
 (`osyr-menu`): "Cancel" é a primeira linha, depois "Log out", depois os títulos das janelas abertas (`windows()` lê a
 árvore do sway; no máximo `MAX_LISTED` = 8, depois "and N more"), porque o seu trabalho não guardado se perde. Escape
-ou "Cancel" não muda nada. Em "Log out", `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
+ou "Cancel" não muda nada. Em "Log out", `close_browser()` faz primeiro com que o outro navegador (o Firefox) feche as suas janelas por ordem enquanto ainda têm um ecrã, para que possam voltar da próxima vez ([[the-box#other-browser-quit]]): espera no máximo 15 segundos, nada quando esse navegador não está a correr, e uma falha é escrita no registo (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mas nunca impede o fim da sessão. Depois, `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
 0600, nunca através de uma ligação) e executa `swaymsg exit`; se o sway não o aceita, a marca é removida outra vez e um
 aviso diz que a sessão continua aberta. Um `exit` falhado conta na mesma como aceite se o sway já não responde logo a seguir (`sway_answers()` pergunta `swaymsg -t get_version` até três vezes): o sway muitas vezes termina antes de enviar a resposta a `exit`, e sem isto a marca seria removida mesmo com a sessão a fechar. `osyr-logout --now` salta a pergunta. Fora do ambiente de trabalho recusa
 (saída 2, `NOT_IN_DESKTOP`).
@@ -353,8 +354,14 @@ mede quanto tempo o sway correu:
 | num computador instalado (`/etc/osyr/install.conf` existe): o sway correu pelo menos 10 segundos e depois falhou (um erro) | diz "the desktop stopped" (o ambiente de trabalho parou) com o caminho do registo, escreve um rasto (`session crash-end`), espera 5 segundos e sai: a sessão termina, o home fecha-se e o ecrã de início de sessão volta |
 | o sway falhou ao arrancar ou terminou em menos de 10 segundos, ou qualquer falha na pen USB | uma shell no tty1 com o caminho do registo e "Type 'exec osyr-session' to retry" (escreva 'exec osyr-session' para tentar de novo), a única forma de reparar, nunca um ciclo de início de sessão |
 
+Um ambiente de trabalho que terminou sem o `osyr-logout` (a segunda e a terceira linhas) não fechou primeiro o outro
+navegador. Esse navegador está então a terminar sozinho e a anotar as suas janelas abertas, por isso o `osyr-session`
+espera por ele (`browser_quit`, os mesmos 15 segundos no máximo) antes de sair, já que o fim da sessão para todos os
+programas de uma vez. Depois do `osyr-logout` não espera segunda vez. Quando o computador é desligado ou reiniciado, uma
+unidade do sistema faz este trabalho antes de as sessões serem paradas ([[the-box#other-browser-quit]]).
+
 Como o `~/.bash_profile` arrancou o `osyr-session` com `exec`, a sua saída termina o início de sessão: o PAM fecha a
-sessão (`osyr-homekey close` termina os programas da pessoa e retira a chave do home, [[people-and-homes#sweep]]) e o
+sessão (`osyr-homekey close` termina os programas da pessoa e retira a chave do home, a não ser que ela tenha outra sessão aberta, [[people-and-homes#sweep]]) e o
 greetd mostra de novo o ecrã de início de sessão, que o `osyr-getty` vê como o ficheiro de pronto a voltar (veja
 "Vigiar o ecrã"). Na pen USB, o início de sessão automático arranca o ambiente de trabalho outra vez.
 

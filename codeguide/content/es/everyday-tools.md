@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -87,7 +87,7 @@ carpeta). Órdenes: `now`, `list`, `files`, `status`, `verify`, `restore`, `forg
 - Los archivos se cortan en trozos (`PIECE`, 4 MB) y los trozos se escriben en paquetes (`PACK`, unos 32 MB). Una instantánea se
   nombra con la fecha y la hora y una etiqueta hexadecimal corta (`SNAP_RE`). La primera copia crea la clave.
 - `NEVER` enumera lo que se deja fuera: `.cache`, la papelera, el almacenamiento de la caja (`.local/share/containers`), las
-  claves y el estado propios de la copia, los datos de sincronización y el índice de búsqueda. Los archivos de modelos (`MODEL_EXT`) también se saltan.
+  claves y el estado propios de la copia, los datos de sincronización, el índice de búsqueda y el registro de las ventanas de la última sesión (`osyr ui restore`, [[desktop]]). Los archivos de modelos (`MODEL_EXT`) también se saltan.
 - `now`, `verify` y `restore` se ejecutan **en segundo plano** y terminan con un aviso, salvo con `--wait`.
 - `restore` pregunta primero y **no borra nada**: devuelve archivos a la carpeta personal (o a otra carpeta con `--to`). Un
   archivo que difiere del de la copia se aparta antes en `~/.local/share/osyr/backup-aside` (`ASIDE`), no se pierde.

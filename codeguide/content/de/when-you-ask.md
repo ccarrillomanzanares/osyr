@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: 9db4fdde
+commit: 4d608411
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -15,7 +15,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 
 ## Man tippt, der Chat bereitet die Runde vor {#prepare}
 
-1. **osyr-chat** liest die Zeile und gibt sie an `Agent.turn`
+1. **osyr-chat** liest die Zeile (ein eingefügter Text wartet dort auf Enter) und gibt sie an `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). Eine *Runde* (turn) ist alles von der
    Frage bis zur endgültigen Antwort. Die Methode fügt die Worte der Unterhaltung hinzu und löscht die Notizen der letzten
    Runde: die Liste der Dinge, zu denen man Nein gesagt hat, die Zählung wiederholter Aufrufe und die Markierung „tainted“ (verunreinigt). Eine Runde ist
@@ -66,7 +66,7 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 9. Unser Befehl besteht diese Prüfungen. Jetzt entscheidet der Chat, ob er fragt. `is_read_only` ist wahr für Befehle, die
    nur nachsehen (`net status`, `ai list` ...); `ui brightness` mit einer Zahl *ändert* etwas und ist deshalb nicht
    nur lesend. Der Chat gibt die Frage im Fenster aus: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (`ask` in `osyr-chat`). Hat man aus einem anderen Fenster gefragt (Push-to-talk, das schwebende Eingabefenster), wird die Frage stattdessen im schwebenden Eingabefenster gestellt und mit einer allein gedrückten Taste beantwortet ([[voice-anywhere#questions]]).
+   (`ask` in `osyr-chat`). Nur Tasten, die gedrückt werden, nachdem die Frage auf dem Bildschirm steht, beantworten sie: vorher Getipptes oder Eingefügtes nicht. Hat man aus einem anderen Fenster gefragt (Push-to-talk, das schwebende Eingabefenster), wird die Frage stattdessen im schwebenden Eingabefenster gestellt und mit einer allein gedrückten Taste beantwortet ([[voice-anywhere#questions]]).
 10. Die Antwort ist eine von dreien. **y** führt es einmal aus. **a** (always, immer) speichert eine Regel in der eigenen Datei der Person
     (`shell.add`); die Regel wird von `always_key` gebildet, das bei `ui` und `audio` die Stufe weglässt, sodass „immer“ für
     Helligkeit 30 auch Helligkeit 60 abdeckt. Alles andere ist **nein**; die getippten Worte werden dem Modell als

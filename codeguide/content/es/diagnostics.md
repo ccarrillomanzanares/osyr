@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -316,7 +316,7 @@ escribir un registro que no está en ninguna de las dos listas. Las aplicaciones
 quien lee. Luego, cada una opcional y desactivada por defecto: imágenes de los escritorios, cuáles de las
 tres últimas capturas de pantalla incluir (máximo 4 MB cada una y 12 MB en total), y las últimas cinco conversaciones de los
 últimos siete días (`SEND_CHATS`, hasta 2 MB). Por último **enumera cada archivo con su tamaño y pregunta «Send this
-report?»** (¿Enviar este informe?). Sin terminal no sube nada, salvo que un programa que la persona lanzó sabiendo que envía un informe haya dado `--yes`.
+report?»** (¿Enviar este informe?). Cada una de estas preguntas solo se contesta con lo que se escribe después de ella: lo que se escribió o se pegó antes se descarta. Sin terminal no sube nada, salvo que un programa que la persona lanzó sabiendo que envía un informe haya dado `--yes`.
 
 **Los escritorios, uno a uno.** El fallo suele estar en otro escritorio que el que se ve. Cuando la terminal es una ventana de sway, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagdesks.py}} va a cada espacio de trabajo que tiene ventanas, para que la persona vea lo que se capturaría, pregunta sí o no por ese (también con `--shot-now`), hace la captura solo con un sí y al final vuelve al espacio de trabajo y a la ventana que la persona tenía; la terminal del informe se aparta al scratchpad mientras se hace la captura. Un escritorio con una ventana de la bóveda o de un secreto (también su petición de clave), el vídeo de una llamada o la pantalla bloqueada ni siquiera se muestra; una contraseña rellenada en una página no lo impide (esa regla es solo para la captura del asistente): la persona ve el escritorio, recibe un recordatorio de revisarlo si hubo un relleno, y decide. Sin sway, sin terminal o cuando la terminal no es una ventana de sway, pregunta una vez por la pantalla a la vista, como antes.
 

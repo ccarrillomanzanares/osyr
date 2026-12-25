@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -87,7 +87,7 @@ carpeta). Ordres: `now`, `list`, `files`, `status`, `verify`, `restore`, `forget
 - Els fitxers es tallen en trossos (`PIECE`, 4 MB) i els trossos s'escriuen en paquets (`PACK`, uns 32 MB). Una instantània
   es nomena per data i hora i una etiqueta hexadecimal curta (`SNAP_RE`). La primera còpia fa la clau.
 - `NEVER` enumera el que es deixa fora: `.cache`, la paperera, l'emmagatzematge de la caixa (`.local/share/containers`), les
-  claus i l'estat propis de la còpia, les dades de sincronització i l'índex de cerca. Els fitxers de models (`MODEL_EXT`) també s'ometen.
+  claus i l'estat propis de la còpia, les dades de sincronització, l'índex de cerca i el registre de les finestres de l'última sessió (`osyr ui restore`, [[desktop]]). Els fitxers de models (`MODEL_EXT`) també s'ometen.
 - `now`, `verify` i `restore` s'executen **en segon pla** i acaben amb un avís, tret que hi hagi `--wait`.
 - `restore` pregunta primer i **no esborra res**: torna fitxers a la carpeta personal (o a una altra carpeta amb `--to`). Un
   fitxer que difereix del de la còpia primer es posa a part a `~/.local/share/osyr/backup-aside` (`ASIDE`), no es perd.

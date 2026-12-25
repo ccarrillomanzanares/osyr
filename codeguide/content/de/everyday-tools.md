@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 27a42373
+commit: 4d608411
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -87,7 +87,7 @@ Ordner). Befehle: `now`, `list`, `files`, `status`, `verify`, `restore`, `forget
 - Dateien werden in Stücke geschnitten (`PIECE`, 4 MB), und die Stücke werden in Paketen geschrieben (`PACK`, etwa 32 MB). Ein Snapshot wird
   nach Datum und Uhrzeit und einem kurzen Hex-Kennzeichen benannt (`SNAP_RE`). Die erste Sicherung erzeugt den Schlüssel.
 - `NEVER` listet auf, was ausgelassen wird: `.cache`, der Papierkorb, der Speicher der Box (`.local/share/containers`), die eigenen
-  Schlüssel und der Zustand der Sicherung, Sync-Daten und der Suchindex. Modelldateien (`MODEL_EXT`) werden ebenfalls übersprungen.
+  Schlüssel und der Zustand der Sicherung, Sync-Daten, der Suchindex und die Aufzeichnung der Fenster der letzten Sitzung (`osyr ui restore`, [[desktop]]). Modelldateien (`MODEL_EXT`) werden ebenfalls übersprungen.
 - `now`, `verify` und `restore` laufen **im Hintergrund** und enden mit einer Meldung, außer mit `--wait`.
 - `restore` fragt zuerst und **löscht nichts**: Es bringt Dateien in den Home-Ordner zurück (oder mit `--to` in einen anderen Ordner). Eine
   Datei, die von der der Sicherung abweicht, wird zuerst in `~/.local/share/osyr/backup-aside` beiseitegelegt (`ASIDE`), nicht verloren.

@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Què passa quan oblides la contrasenya
 summary: El «Forgot your password?» de la pantalla d'inici de sessió, la frase de recuperació en una consola de text, i què pot i què no pot fer un administrador sense la frase.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Aquest recorregut comença a la pantalla d'inici de sessió d'un OSYR **instal·lat**, quan una persona no recorda la seva contrasenya. Hi
@@ -89,8 +89,8 @@ pot fer és començar la persona de nou.
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root}}). `root_password` es nega a restablir **un mateix** (`SELF`: fes servir `passwd`)
    i demana la contrasenya nova dues vegades.
 3. Dins del canvi que s'anota per a l'altra ranura (`accounts_changing`), l'ajudant
-   **osyr-homekey reset** (`Homekey.cmd_reset`) es nega mentre la persona és connectada (`BUSY`), treu la clau del
-   kernel, i mou l'antiga carpeta personal **i el seu fitxer de clau junts** a `/home/.osyr-removed/NAME-DATE-TIME`. Si la frase
+   **osyr-homekey reset** (`Homekey.cmd_reset`) es nega mentre la persona és connectada (`BUSY`), després acaba qualsevol programa seu
+   i treu la clau si encara és al kernel ([[people-and-homes#sweep]]), i mou l'antiga carpeta personal **i el seu fitxer de clau junts** a `/home/.osyr-removed/NAME-DATE-TIME`. Si la frase
    apareix més tard, aquella carpeta encara es pot obrir amb ella.
 4. `cmd_reset` després crida `make_home` com per a una persona nova: una carpeta personal nova, buida i xifrada, un fitxer de clau nou amb una frase
    de recuperació nova, i `must_change=True`, com per a una persona que afegeix un administrador: la contrasenya l'ha triada un

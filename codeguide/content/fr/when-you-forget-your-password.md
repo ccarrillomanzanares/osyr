@@ -2,7 +2,7 @@
 id: when-you-forget-your-password
 title: Ce qui se passe quand vous oubliez votre mot de passe
 summary: Le « Forgot your password? » de l'écran de connexion, la phrase de récupération sur une console texte, et ce qu'un administrateur peut et ne peut pas faire sans la phrase.
-commit: 2e7aa764
+commit: 4d608411
 ---
 
 Ce parcours commence sur l'écran de connexion d'un OSYR **installé**, quand une personne ne se souvient plus de son mot de passe. Il y
@@ -87,8 +87,8 @@ peut faire, c'est repartir de zéro pour la personne.
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root}}). `root_password` refuse de réinitialiser **soi-même** (`SELF` : utilisez `passwd`)
    et demande le nouveau mot de passe deux fois.
 3. À l'intérieur du changement noté pour l'autre emplacement (`accounts_changing`), l'assistant
-   **osyr-homekey reset** (`Homekey.cmd_reset`) refuse tant que la personne est connectée (`BUSY`), retire la clé du
-   noyau, et déplace l'ancien dossier personnel **avec son fichier de clé** dans `/home/.osyr-removed/NAME-DATE-TIME`. Si la phrase
+   **osyr-homekey reset** (`Homekey.cmd_reset`) refuse tant que la personne est connectée (`BUSY`), puis termine tout programme à elle
+   et retire la clé si elle est encore dans le noyau ([[people-and-homes#sweep]]), et déplace l'ancien dossier personnel **avec son fichier de clé** dans `/home/.osyr-removed/NAME-DATE-TIME`. Si la phrase
    réapparaît plus tard, ce dossier peut encore être ouvert avec elle.
 4. `cmd_reset` appelle ensuite `make_home` comme pour une nouvelle personne : un nouveau dossier personnel vide et chiffré, un nouveau fichier de clé avec une nouvelle
    phrase de récupération, et `must_change=True`, comme pour une personne qu'un administrateur ajoute : le mot de passe a été choisi par un
