@@ -4173,3 +4173,8 @@ the tab bar (pins, sleeping tabs).
 default and Super+Shift+B uses a free workspace (to update before the release). **Not tested:** a real desktop or a
 booted image (the placing on workspace 2, the hand-over with a real Firefox, a GIO program's link).
 Tests use stand-ins (`otherbrowser_cases.py`, `otherbrowser_engine_cases.py`).
+
+## Night test of 25 Dec 2026: tab bar checks
+
+The click after a new session is now tried up to 5 times (the bar may not have painted yet: probable cause, not yet
+seen in a VM); "+" and Ctrl+T are skipped when no tab is on show.

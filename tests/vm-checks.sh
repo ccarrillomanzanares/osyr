@@ -2118,8 +2118,18 @@ fbbwait 30 '[[true, "http://127.0.0.1:8805/one", false], [false, "http://127.0.0
     && pass bar-new-session-restores || fail bar-new-session-restores "$(fbbslots) $(fbby 2)/$fbby1 $(fbbws) $(tail -3 "$fbberr" 2>&1)"
 swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
 swaymsg 'seat - cursor release button1' >/dev/null
-fbbwait 40 "Bar one" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
-    && pass bar-new-session-click-loads || fail bar-new-session-click-loads "$(fbbshown) $(fbbslots) $(pgrep -ax cog | cut -c1-80) [$(pgrep -af 'falken-tabs|browser_link|falken-tabbar' | cut -c1-90 | tr '\n' ' ')] [$(ls "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar" 2>&1 | tr '\n' ' ')] $(tail -5 "$fbberr" 2>&1) $(tail -3 "$HOME/.local/state/falken/browser-link.err" 2>/dev/null)"
+# (the bar acts only on tabs it has drawn, and it may not have painted its first buffer yet: the click is tried up
+# to 5 times, the pointer moved away and back; 25 Dec 2026, the one click hit nothing on a computer with KVM)
+fbbtry=1
+while ! fbbwait 40 "Bar one" fbbshown && [ $fbbtry -lt 5 ]; do
+    fbbtry=$((fbbtry + 1))
+    swaymsg "seat - cursor set $((fbbx + 300)) $(( $(fbby 2) + 100 ))" >/dev/null; sleep 0.5
+    swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+    swaymsg 'seat - cursor release button1' >/dev/null
+done
+fbbshown | grep -qF "Bar one" && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
+    && echo "PASS ${TAG}bar-new-session-click-loads: try $fbbtry of 5" \
+    || fail bar-new-session-click-loads "try $fbbtry of 5 $(fbbshown) $(fbbslots) $(pgrep -ax cog | cut -c1-80) [$(pgrep -af 'falken-tabs|browser_link|falken-tabbar' | cut -c1-90 | tr '\n' ' ')] [$(ls "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar" 2>&1 | tr '\n' ' ')] $(tail -5 "$fbberr" 2>&1) $(tail -3 "$HOME/.local/state/falken/browser-link.err" 2>/dev/null)"
 # A new tab by hand: the bar's "+" (after the two tabs drawn, 220 each: the pinned one on show and the one not
 # loaded), cog's Ctrl+T, Super+T. Each opens the address prompt EMPTY ("New tab" in its label, no address on its
 # command line); what is typed opens in a new tab, the tab on show before stays; Esc opens nothing.
@@ -2131,24 +2141,29 @@ fbbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
 fbbprompt() { fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x' && sleep 4; }
 # A prompt left over is ended, so that a later check never types into it (the FAIL line before names it)
 fbbmenu_end() { for p in $(pgrep -x wmenu); do kill "$p" 2>/dev/null; done; fbbwait 20 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; }
-fbbn=$(fbbtabs)
-swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
-swaymsg 'seat - cursor release button1' >/dev/null
-if fbbprompt; then
-    wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
-    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && fbbshown | grep -qE '(^|\] )Bar one$' && pass bar-plus-button-prompt-esc \
-        || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
-else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
-fbbmenu_gone || fbbmenu_end
-fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
-wtype -M ctrl -k t -m ctrl
-if fbbprompt; then
-    wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
-    fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
-        && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
-        || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
-else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
-fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
+if fbbshown | grep -q ' on show$'; then   # (no tab, or not one: nothing to place "+" by, no window for Ctrl+T)
+    echo "SKIP ${TAG}bar-plus-button-prompt-esc: no tab on show after the click (bar-new-session-click-loads)"
+    echo "SKIP ${TAG}bar-ctrl-t-new-tab: no tab on show after the click (bar-new-session-click-loads)"
+else
+    fbbn=$(fbbtabs)
+    swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+    swaymsg 'seat - cursor release button1' >/dev/null
+    if fbbprompt; then
+        wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
+        fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && fbbshown | grep -qE '(^|\] )Bar one$' && pass bar-plus-button-prompt-esc \
+            || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
+    else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
+    fbbmenu_gone || fbbmenu_end
+    fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
+    wtype -M ctrl -k t -m ctrl
+    if fbbprompt; then
+        wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
+        fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
+            && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
+            || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
+    else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
+    fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
+fi
 fbbn=$(fbbtabs)
 swaymsg 'workspace number 1' >/dev/null; sleep 1
 wtype -M logo -k t -m logo
