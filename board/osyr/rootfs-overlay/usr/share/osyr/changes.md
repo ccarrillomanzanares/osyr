@@ -1,6 +1,22 @@
 # OSYR: what each version brought
 
 
+## v0.75.0 — DATE-AT-RELEASE
+### changes
+- Breaking (in 0.x): in terminals Ctrl+Shift+C and Ctrl+Shift+V no longer do anything. Copy is Ctrl+C and paste is Ctrl+V, as everywhere else. Programs in a terminal no longer receive Ctrl+V (in vim, Ctrl+Q starts a block selection).
+- The same editing keys everywhere. In a terminal Ctrl+C copies only when text is selected (and clears the selection); with nothing selected it goes to the program, which stops or cancels. Ctrl+Z undoes and Ctrl+Y redoes what you type at the shell's prompt and in the chat; while a program runs, Ctrl+Z still suspends it. The prompts at the top of the screen (Super+D, Super+O, Ctrl+L) take Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z and Ctrl+Y; Esc closes them.
+- A plain drag with the mouse selects text in a terminal also in programs that take the mouse, such as Claude Code or vim. Clicks and the wheel still go to the program; Alt+drag is the program's, Ctrl+drag selects a rectangle.
+- Alt+Tab goes through all your windows on every desktop, the most recently used first, with a list on the screen: keep Alt held, press Tab until the one you want is marked, let go. Alt+Shift+Tab goes backwards, Escape stays where you are. The browser counts as one window.
+- Screenshots: Print Screen saves the picture as before and now also copies it, so Ctrl+V pastes it. Shift+Print Screen or Super+Shift+S takes a rectangle you choose with the mouse (saved and copied; Escape cancels), and so does `osyr ui screenshot --area`.
+- Your windows open again: after you turn the computer on, or log out and in, the terminals (each in its folder) and the assistant's windows (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts, Music, Videos) come back on their desktops, floating or full screen as they were. It is on unless you turn it off: `osyr ui restore off` (also `on`, `status`, `pause`, `resume`, `forget`, `now`); you type it yourself, the assistant does not have it. What does not come back: what was written or running in a terminal, unsaved text, calls, recordings, programs of the box and other programs, and a photo or a mail you had chosen by its number in a list. What is kept (which windows, folders, and what the assistant's windows showed, including search words and names of notes, events, contacts and documents) is readable only by your account and is not in the backups.
+- The second browser, Firefox, is now asked to close its windows in order when you log out, restart or turn the computer off, so its own setting "Open previous windows and tabs" works. When it starts again, the windows it brings back are gathered on one desktop.
+### fixes
+- Security: a pasted text with line breaks ran by itself in the shell and in the chat. It now waits for your Enter, in the chat (also while it is answering), the floating prompt and every interactive bash of OSYR.
+- Security: what was typed or pasted before a yes-or-no question could answer it. Only keys pressed after the question is on the screen count now, in the chat, in the `osyr` commands, in the installer and in `osyr-diag`.
+- Security: the first time the browser made `~/.local/share/falken`, the folder was open to other accounts until the next start. It is now created private.
+- Where each person's files are encrypted, logging out now gives your programs that are still running up to 5 seconds to finish what they are writing before they are ended.
+- With a remote AI provider, asking for "les nouvelles" now finds the News application too.
+
 ## v0.74.0 — 2026-12-24
 ### changes
 - Links in a terminal, without the mouse. Ctrl+Shift+Y puts a short label of letters on every link on the screen, followed by the address the link really goes to; type the letters and that link is on the clipboard. It works on a link wrapped over several lines, such as the sign-in link a command prints, and when the program has taken the mouse for itself. Ctrl+Shift+O shows the same labels and opens the link you pick in OSYR's browser, in a new tab, after a prompt that names the site and shows the whole address (Enter opens, Esc leaves). Only web links (http:// and https://) open this way; for anything else a notice says it was not opened. The text a program shows for a link can differ from where the link goes: the labels and the prompt show the real address. A label near the window's edge moves left to fit. A program in the terminal still cannot read or fill the clipboard by itself.
@@ -79,19 +95,3 @@
 - The password vault always says why it did not fill: every refusal of your key (Super+P) shows a notice in plain words, and a Firefox window in front is refused at once, whether or not the assistant may use Firefox.
 - `osyr app list` is no longer slow when the other browser is open.
 - The first browser command no longer fails with "the browser's link did not start" on a slow computer: it waits for the link up to 30 seconds, and goes on as soon as the link answers.
-
-## v0.69.0 — 2026-12-21
-### changes
-- Breaking (in 0.x): the Debian box is remade by itself the first time it is used after the update. The programs you installed are kept.
-- Memory: when it runs out, programs are ended in a fixed order (browser tabs you are not looking at first, your session last). One tab is ended before the whole computer is in trouble; the tab stays in the bar with the notice "A page was closed to free memory".
-- Browser: a new tab with Super+T, Ctrl+T or the + after the tabs. Tabs go to sleep when memory is short or by a long right press on a tab (`falken-tabs sleep on|off|status`). Text can be selected with the mouse. The browser shares the desktop's clipboard, pictures included (a page sees it only when you paste). A site's "choose a file" works, each path confirmed by you.
-- The other browser: Mozilla's Firefox ESR as a second browser on Super+Shift+B, downloaded the first time you open it with its signature checked, and looked for updates every day. It comes with uBlock Origin; developer tools and DRM are off; passwords stay in the vault; the assistant does not drive it. You get a notice when its updates fail or its version is old.
-- The model of this computer is loaded only when it is needed: not at all while an outside provider is chosen (AI LOADING in the top bar while it loads).
-- With an outside provider that is slow, the chat says "Still waiting for" and the provider's name after 10, 45 and 120 seconds, asks once more only when nothing at all came back, and then says so and suggests `/ai local` (before: up to five silent minutes).
-- When you decline sending something to an outside provider, the assistant is told the truth (the page is open, its text was not sent) and does not try again. The question appears in a small window of its own where you are looking.
-- The problem report asks desktop by desktop (moving to each one), and adds a memory-by-program list, the tab bar's log and the record of programs ended for memory.
-- OSYR remembers how you arranged your screens for each set of monitors and puts it back at login and when a screen is plugged in or removed (`osyr screen layout`, `osyr screen layout forget`).
-- `osyr box install` knows well-known names (`firefox` installs Debian's `firefox-esr`, and says so) and lists close names when Debian has none.
-### fixes
-- Windows a site opens late no longer move you to another desktop; a closed tab no longer stays in the bar as a ghost.
-- Call history no longer loses a line when two sides of a call end at the same moment.
