@@ -261,7 +261,7 @@ perfil bajo `~/.local/share/falken/` que las herramientas de archivos nunca ven 
 
 *Novedad de la v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} es la única decisión de
 qué navegador es «el navegador»: Firefox cuando hay una versión suya en su sitio, y si no el navegador Falken (cog). Solo
-mira de forma barata; el lanzador sigue comprobando cada archivo antes de arrancar nada. Con Firefox instalado, «abre el
+hace una comprobación ligera; el lanzador sigue comprobando cada archivo antes de arrancar nada. Con Firefox instalado, «abre el
 navegador», Super+O, Super+T, un enlace elegido en un terminal, `osyr browser open` y los enlaces web de otros programas van a
 él, arrancándolo si está cerrado ([[falken-apps#routing]]). Lo que se escribe en una ventana del navegador Falken o en su barra
 de pestañas se queda allí.

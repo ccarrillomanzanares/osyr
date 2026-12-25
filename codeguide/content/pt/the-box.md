@@ -435,9 +435,9 @@ terminal, `osyr browser open` e as ligações web de outros programas vão para 
 
 - **Ligações de outros programas.** {{file:board/osyr/rootfs-overlay/etc/xdg/mimeapps.list}} nomeia
   {{file:board/osyr/rootfs-overlay/usr/share/applications/osyr-link.desktop}} como o programa para as ligações `http`
-  e `https`; executa `osyr-other-browser --link ADDRESS`. Quando o Firefox não está instalado não faz nada: uma ligação
+  e `https`; executa `osyr-other-browser --link ENDEREÇO`. Quando o Firefox não está instalado não faz nada: uma ligação
   nunca começa uma transferência.
-- **`--open ADDRESS`** é como chegam os pedidos da própria pessoa vindos do lado das ferramentas do navegador. Quando esta
+- **`--open ENDEREÇO`** é como chegam os pedidos da própria pessoa vindos do lado das ferramentas do navegador. Quando esta
   cópia não pode ser usada (a instalar, meio instalada, a fechar-se logo depois de arrancar, ou recusada por insegura), o
   lançador diz porquê e termina com `UNUSABLE` (5), e quem chamou abre o navegador Falken em vez disso; para `--link` o
   próprio lançador abre lá o separador (`open_in_falken`).

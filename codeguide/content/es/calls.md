@@ -163,7 +163,7 @@ Las llamadas privadas pueden llevar una cámara y una pantalla compartida, como 
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Desde la v0.76.0 una respuesta solo cuenta
 para la pregunta que estaba en pantalla cuando se pulsó la tecla: `y` para verificar y, en un grupo, `a` (admitir), `d` (rechazar),
 `r N` o `q N` (quitar). Cuando cambia sobre quién o sobre qué se pregunta, lo que se escribió antes se descarta como respuesta (se
-lee, no se vacía, así que nunca se pierde un colgar o un silenciar), y mientras sigan llegando teclas nada contesta todavía la
+lee, no se borra del búfer, así que nunca se pierde un colgar o un silenciar), y mientras sigan llegando teclas nada contesta todavía la
 pregunta nueva.
 
 ## Llamadas de grupo {#group}

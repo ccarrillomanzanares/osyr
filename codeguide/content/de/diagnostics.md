@@ -279,7 +279,7 @@ fragt die Person nur, was Augen oder Ohren braucht. Die Liste ist `TESTS`: `boot
 
 Jeder Test ruft `record` mit `ok`, `warn`, `fail` oder `skip` auf. Eine Frage stellt `ask`, das unter `--auto` oder ohne Terminal „niemand
 da“ zurückgibt, und dann wird der Test übersprungen, nie als durchgefallen gewertet. Seit v0.76.0 beantworten eine Frage nur Tasten, die nach ihr gedrückt werden, und wo
-Enter Ja bedeuten würde, gelten nicht endende Tasten als Nein. Am Ende geht das
+Enter Ja bedeuten würde, gelten Tasten, die nicht aufhören, als Nein. Am Ende geht das
 Ergebnis nach `~/.local/state/osyr/hwtest/` als `last.json`, `last.txt` und eine datierte Kopie, und das Programm bietet an,
 es über `osyr-diag --no-screenshots --quick` zu senden.
 

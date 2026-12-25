@@ -145,7 +145,7 @@ Le partizioni radice non sono cifrate: OSYR si avvia senza initramfs, quindi il 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} è avviato da `osyr-console`, la finestra sul primo spazio di lavoro, prima dell'assistente ([[desktop]]). Non fa nulla se esiste il file flag della persona `~/.local/state/osyr/firstboot-done`, a meno che sia eseguito con `--force`. Scrive quel file quando finisce bene; anche l'installatore lo scrive, per la prima persona, quando ha portato tutte le risposte del primo avvio della chiavetta ([[install-and-first-start#carry|sopra]]), così a quella persona non viene richiesto nulla.
 
 A ogni domanda rispondono solo i tasti premuti dopo (`ask` nel programma, tramite `yesno.typed`; v0.76.0). Il
-"premi Invio" del primo avviso viene chiesto di nuovo finché continuano ad arrivare tasti, e una domanda "[Y/n]" conta allora come no.
+"Press Enter" del primo avviso viene chiesto di nuovo finché continuano ad arrivare tasti, e una domanda "[Y/n]" conta allora come no.
 
 Lavora in una di due **modalità**, da `mode()`:
 

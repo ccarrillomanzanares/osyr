@@ -171,7 +171,7 @@ uma reversão ([[updates]]).
 | Ficheiro | O que dá |
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: uma resposta escrita a uma pergunta nas sete línguas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Uma resposta vazia é a predefinição da pergunta. Escrito depois de "oui" e "ja" terem sido tomados como um não. `typed()` faz a pergunta de um comando em vez do `input()`: só contam as teclas premidas depois da pergunta, e um texto colado espera pelo Enter. Quando as teclas continuam a chegar, a resposta é `stuck` (vazia, ou "n" onde a predefinição é sim) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lê uma palavra-passe mostrando um `*` por caracter; Backspace e Ctrl+U funcionam. O que foi escrito ou colado antes do pedido é deitado fora, e esperam-se as teclas que não param (v0.76.0), para que uma única colagem não possa responder a uma palavra-passe e à sua repetição |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lê uma palavra-passe mostrando um `*` por caracter; Backspace e Ctrl+U funcionam. O que foi escrito ou colado antes do pedido é deitado fora, e, se as teclas não param, espera-se que parem (v0.76.0), para que uma única colagem não possa responder a uma palavra-passe e à sua repetição |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dá ao processo o seu próprio nome em `ps`, `pgrep` e `top`, para que `pkill python3` nunca termine o assistente nem os serviços do OSYR |
 
 `procname.own` escreve o nome curto do kernel (`/proc/self/comm`, 15 bytes) e depois a linha de comandos na própria

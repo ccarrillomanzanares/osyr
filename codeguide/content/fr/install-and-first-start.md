@@ -147,7 +147,7 @@ Les partitions racine ne sont pas chiffrées : OSYR démarre sans initramfs, don
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} est lancé par `osyr-console`, la fenêtre du premier espace de travail, avant l'assistant ([[desktop]]). Il ne fait rien si le fichier drapeau de la personne `~/.local/state/osyr/firstboot-done` existe, sauf lancé avec `--force`. Il écrit ce fichier quand il se termine bien ; l'installateur l'écrit aussi, pour la première personne, quand il a emporté toutes les réponses du premier démarrage de la clé ([[install-and-first-start#carry|plus haut]]), si bien qu'on ne redemande rien à cette personne.
 
 Seules les touches pressées après une question y répondent (`ask` dans le programme, via `yesno.typed` ; v0.76.0). Le
-« Appuyez sur Entrée » du premier avis est redemandé tant que des touches continuent d'arriver, et une question « [Y/n] »
+« Press Enter » du premier avis est redemandé tant que des touches continuent d'arriver, et une question « [Y/n] »
 compte alors pour non.
 
 Il fonctionne dans l'un de deux **modes**, d'après `mode()` :

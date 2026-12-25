@@ -256,7 +256,7 @@ Les ordres són `osyr call camera on|off` i `osyr call share` ({{file:board/osyr
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Des de la v0.76.0 una resposta només compta
 per a la pregunta que hi havia a la pantalla quan es va prémer la tecla: `y` per verificar i, en un grup, `a` (admetre), `d` (denegar),
 `r N` o `q N` (treure). Quan canvia sobre qui o sobre què es pregunta, el que s'havia escrit abans es descarta com a resposta (es
-llegeix, no es buida, de manera que mai no es perd un penjar o un silenciar), i mentre continuen arribant tecles res no respon encara la
+llegeix, no s'esborra de la memòria intermèdia, de manera que mai no es perd un penjar o un silenciar), i mentre continuen arribant tecles res no respon encara la
 pregunta nova.
 
 ## Trucades de grup {#group}

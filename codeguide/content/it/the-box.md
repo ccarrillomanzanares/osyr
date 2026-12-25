@@ -412,17 +412,17 @@ quello del browser, in base al suo pid (`place`;
 
 ### Una volta installato, Firefox è «il browser» {#other-browser-main}
 
-*Novità della v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} è l'unica decisione su quale browser sia «il browser»: Firefox quando ne è
-in posto una versione, altrimenti il browser Falken (cog). Fa solo un controllo leggero; il lanciatore verifica comunque
+*Novità della v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} è l'unica decisione su quale browser sia «il browser»: Firefox quando ce n'è
+una versione al suo posto, altrimenti il browser Falken (cog). Fa solo un controllo leggero; il lanciatore verifica comunque
 ogni file prima di avviare qualcosa. Con Firefox installato, «apri il browser», Super+O, Super+T, un link scelto in un
 terminale, `osyr browser open` e i link web degli altri programmi vanno lì, avviandolo se è chiuso
 ([[falken-apps#routing]]). Ciò che si digita in una finestra del browser Falken o nella sua barra delle schede resta lì.
 
 - **Link degli altri programmi.** {{file:board/osyr/rootfs-overlay/etc/xdg/mimeapps.list}} nomina
   {{file:board/osyr/rootfs-overlay/usr/share/applications/osyr-link.desktop}} come programma per i link `http` e
-  `https`; esso esegue `osyr-other-browser --link ADDRESS`. Quando Firefox non è installato non fa nulla: un link non
+  `https`; esso esegue `osyr-other-browser --link INDIRIZZO`. Quando Firefox non è installato non fa nulla: un link non
   avvia mai uno scaricamento.
-- **`--open ADDRESS`** è il modo in cui arrivano le richieste della persona dal lato degli strumenti del browser. Quando
+- **`--open INDIRIZZO`** è il modo in cui arrivano le richieste della persona dal lato degli strumenti del browser. Quando
   questa copia non si può usare (in installazione, installata a metà, che si chiude subito dopo l'avvio, o rifiutata
   perché non sicura), il lanciatore dice perché e finisce con `UNUSABLE` (5), e il chiamante apre invece il browser
   Falken; per `--link` il lanciatore apre lì la scheda da sé (`open_in_falken`).

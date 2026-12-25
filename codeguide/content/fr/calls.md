@@ -160,7 +160,7 @@ Les appels privés peuvent porter une caméra et un écran partagé, en vidéo V
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Depuis la v0.76.0, une réponse ne compte que pour la question qui
 était à l'écran quand la touche a été pressée : `y` pour vérifier, et dans un groupe `a` (admettre), `d` (refuser),
 `r N` ou `q N` (retirer). Quand la personne ou l'objet de la question change, ce qui avait été tapé avant est écarté en
-tant que réponse (c'est lu, pas vidé, si bien qu'un raccrochage ou une coupure du micro n'est jamais perdu), et tant que
+tant que réponse (c'est lu, et non purgé du tampon, si bien qu'un raccrochage ou une coupure du micro n'est jamais perdu), et tant que
 des touches continuent d'arriver, rien ne répond encore à la nouvelle question.
 
 ## Les appels de groupe {#group}

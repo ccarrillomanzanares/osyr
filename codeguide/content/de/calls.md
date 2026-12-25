@@ -160,7 +160,7 @@ Private Anrufe können eine Kamera und einen geteilten Bildschirm tragen, als VP
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Seit v0.76.0 zählt eine Antwort nur für die Frage, die auf dem
 Bildschirm stand, als die Taste gedrückt wurde: `y` zum Verifizieren und in einer Gruppe `a` (zulassen), `d` (ablehnen),
 `r N` oder `q N` (entfernen). Wechselt, nach wem oder wonach gefragt wird, gilt das vorher Getippte nicht mehr als Antwort
-(es wird gelesen, nicht weggespült, damit ein Auflegen oder Stummschalten nie verloren geht), und solange weiter Tasten
+(es wird gelesen, nicht einfach aus dem Puffer gelöscht, damit ein Auflegen oder Stummschalten nie verloren geht), und solange weiter Tasten
 ankommen, beantwortet noch nichts die neue Frage.
 
 ## Gruppenanrufe {#group}

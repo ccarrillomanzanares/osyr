@@ -274,7 +274,7 @@ pregunta a la persona solo lo que necesita ojos u oídos. La lista es `TESTS`: `
 
 Cada prueba llama a `record` con `ok`, `warn`, `fail` o `skip`. Una pregunta la hace `ask`, que devuelve «nadie
 presente» con `--auto` o cuando no hay terminal, y entonces la prueba se salta, nunca falla. Desde la v0.76.0 solo contestan a una pregunta las teclas pulsadas después de ella, y donde
-Enter significaría sí, unas teclas que no paran cuentan como no. Al final el
+Intro significaría sí, unas teclas que no paran cuentan como no. Al final el
 resultado va a `~/.local/state/osyr/hwtest/` como `last.json`, `last.txt` y una copia con fecha, y el programa ofrece
 enviarlo con `osyr-diag --no-screenshots --quick`.
 

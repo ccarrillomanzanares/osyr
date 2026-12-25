@@ -208,7 +208,7 @@ bem; o instalador também o escreve, para a primeira pessoa, quando levou todas 
 da pen ([[install-and-first-start#carry|acima]]), por isso não se volta a perguntar nada a essa pessoa.
 
 Cada pergunta só é respondida por teclas premidas depois dela (`ask` no programa, através de `yesno.typed`; v0.76.0). O
-"carregue em Enter" do primeiro aviso é pedido outra vez enquanto continuarem a chegar teclas, e uma pergunta "[Y/n]" conta então como não.
+"Press Enter" do primeiro aviso é pedido outra vez enquanto continuarem a chegar teclas, e uma pergunta "[Y/n]" conta então como não.
 
 Trabalha num de dois **modos**, vindos de `mode()`:
 

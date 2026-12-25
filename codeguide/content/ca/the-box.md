@@ -416,7 +416,7 @@ perfil sota `~/.local/share/falken/` que les eines de fitxers no veuen mai ([[gu
 
 *Nou a la v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} és l'única decisió de
 quin navegador és «el navegador»: el Firefox quan n'hi ha una versió al seu lloc, i si no el navegador Falken (cog). Només
-mira de manera barata; el llançador continua comprovant cada fitxer abans d'engegar res. Amb el Firefox instal·lat, «obre el
+fa una comprovació lleugera; el llançador continua comprovant cada fitxer abans d'engegar res. Amb el Firefox instal·lat, «obre el
 navegador», Súper+O, Súper+T, un enllaç triat en un terminal, `osyr browser open` i els enllaços web d'altres programes hi van,
 engegant-lo si és tancat ([[falken-apps#routing]]). El que s'escriu en una finestra del navegador Falken o a la seva barra
 de pestanyes es queda allà.

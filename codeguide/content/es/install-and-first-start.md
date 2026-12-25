@@ -141,7 +141,7 @@ Las particiones raíz no están cifradas: OSYR arranca sin initramfs, así que e
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} lo arranca `osyr-console`, la ventana del primer espacio de trabajo, antes del asistente ([[desktop]]). No hace nada si existe el archivo de marca de la persona `~/.local/state/osyr/firstboot-done`, salvo que se ejecute con `--force`. Escribe ese archivo cuando termina bien; el instalador también lo escribe, para la primera persona, cuando llevó todas las respuestas del primer arranque del pendrive ([[install-and-first-start#carry|arriba]]), así que a esa persona no se le vuelve a preguntar nada.
 
 Cada pregunta solo la contestan las teclas pulsadas después de ella (`ask` en el programa, mediante `yesno.typed`; v0.76.0). El
-«Pulse Enter» del primer aviso se vuelve a pedir mientras sigan llegando teclas, y una pregunta «[Y/n]» cuenta entonces como no.
+«Press Enter» del primer aviso se vuelve a pedir mientras sigan llegando teclas, y una pregunta «[Y/n]» cuenta entonces como no.
 
 Funciona en uno de dos **modos**, según `mode()`:
 

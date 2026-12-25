@@ -289,7 +289,7 @@ ato da própria pessoa.
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Desde a v0.76.0 uma resposta só conta
 para a pergunta que estava no ecrã quando a tecla foi premida: `y` para verificar e, num grupo, `a` (admitir), `d` (recusar),
 `r N` ou `q N` (remover). Quando muda quem ou o que é perguntado, o que se tinha escrito antes é posto de lado como resposta
-(é lido, não descartado, para que um desligar ou um silenciar nunca se percam), e enquanto continuarem a chegar teclas nada
+(é lido, não apagado da memória intermédia, para que um desligar ou um silenciar nunca se percam), e enquanto continuarem a chegar teclas nada
 responde ainda à nova pergunta.
 
 ## Chamadas de grupo {#group}

@@ -70,11 +70,11 @@ Zwei Suiten sind mit dem Ende einer Sitzung gewachsen. `tests/homekey_cases.py` 
 
 Der Shell-Wächter hat eigene Suiten: `tests/shellguard_cases.py` (der Leser und das Auffangnetz, mit den Listen für Konten und Hüllen, die ganz gegen die Dateien des Images geprüft werden) und `tests/security_cases.py`, das ein eigenes Pty öffnet, um zu prüfen, dass der Zaun des Kernels wirklich jeden Weg zum Terminal des Chats verweigert und dass die Reste einer Administratorzeile beendet werden.
 
-Version v0.76.0 vergrößert Testreihen, statt neue hinzuzufügen. `tests/editkeys_cases.py` prüft jetzt auch die Fragen des
+Version v0.76.0 vergrößert Suiten, statt neue hinzuzufügen. `tests/editkeys_cases.py` prüft jetzt auch die Fragen des
 ersten Starts, die Konsole, Passwortabfragen, gehaltene Tasten und das Anruffenster. `tests/otherbrowser_cases.py`,
 `tests/otherbrowser_b_cases.py` und `tests/otherbrowser_engine_cases.py` decken Firefox als Browser ab: die Modi des
 Starters, den Nur-Öffnen-Host und wer „person-open“ anfragen darf, und wohin jedes Öffnen geht. {{file:tests/nolock.py}}
-gibt einer Testreihe eine eigene Antwort auf „ist der Bildschirm gesperrt?“, und einige Testreihen wurden geändert, damit
+gibt einer Suite eine eigene Antwort auf „ist der Bildschirm gesperrt?“, und einige Suiten wurden geändert, damit
 ihr Ergebnis nicht mehr davon abhängt, was sonst auf der Maschine läuft. In `tests/vm-checks.sh` wird der Klick auf die
 Tab-Leiste in einer neuen Sitzung bis zu 5-mal versucht, und die Prüfungen von „+“ und Strg+T werden übersprungen, wenn
 kein Tab zu sehen ist.

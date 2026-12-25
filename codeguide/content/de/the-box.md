@@ -263,7 +263,7 @@ seiner pid auf Arbeitsbereich 2, den des Browsers (`place`;
 ### Firefox ist „der Browser“, sobald er installiert ist {#other-browser-main}
 
 *Neu in v0.76.0.* {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#the_browser}} ist die eine Entscheidung darüber, welcher Browser „der Browser“ ist: Firefox, wenn
-eine Version davon da ist, sonst der Falken-Browser (cog). Sie schaut nur billig nach; der Starter prüft weiterhin jede
+eine Version davon da ist, sonst der Falken-Browser (cog). Sie prüft nur oberflächlich; der Starter prüft weiterhin jede
 Datei, bevor er etwas startet. Ist Firefox installiert, gehen „öffne den Browser“, Super+O, Super+T, ein im Terminal
 gewählter Link, `osyr browser open` und die Weblinks anderer Programme an ihn und starten ihn, falls er geschlossen ist
 ([[falken-apps#routing]]). Was in einem Fenster des Falken-Browsers oder in seiner Tab-Leiste getippt wird, bleibt dort.

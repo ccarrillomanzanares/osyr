@@ -196,7 +196,7 @@ la primera àrea de treball, abans de l'assistent ([[desktop]]). No fa res si el
 `~/.local/state/osyr/firstboot-done` existeix, tret que s'executi amb `--force`. Escriu aquest fitxer quan acaba bé; l'instal·lador també l'escriu, per a la primera persona, quan ha portat totes les respostes de la primera arrencada del llapis ([[install-and-first-start#carry|més amunt]]), de manera que a aquesta persona no se li torna a preguntar res.
 
 Cada pregunta només la responen les tecles premudes després d'ella (`ask` al programa, mitjançant `yesno.typed`; v0.76.0). El
-«Premeu Intro» del primer avís es torna a demanar mentre continuen arribant tecles, i una pregunta «[Y/n]» compta llavors com a no.
+«Press Enter» del primer avís es torna a demanar mentre continuen arribant tecles, i una pregunta «[Y/n]» compta llavors com a no.
 
 Treballa d'un de dos **modes**, segons `mode()`:
 
