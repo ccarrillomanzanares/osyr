@@ -4145,7 +4145,8 @@ launcher checks every file and refuses a copy it cannot trust), "cog" otherwise.
 - Firefox opens on workspace 2; on a free one from 3 while a Falken browser window is on 2.
 - What is typed in a window of the Falken browser or its tab bar stays there (`OSYR_BROWSER_KEEP=cog`).
 
-**Known gap.** With `browser.engine.firefox` off (the default) no host is accepted, and Firefox is started with
+**Known gap (closed later: "An address opens in the running Firefox", below).** With `browser.engine.firefox` off
+(the default) no host is accepted, and Firefox is started with
 `--no-remote`: a running copy cannot be given an address. It is brought to the front, the address is put on the
 notice asks the person to type the address there (the clipboard is never touched: any program's link would replace
 what they copied). A tabs-only channel comes later.
@@ -4178,3 +4179,11 @@ Tests use stand-ins (`otherbrowser_cases.py`, `otherbrowser_engine_cases.py`).
 
 The click after a new session is now tried up to 5 times (the bar may not have painted yet: probable cause, not yet
 seen in a VM); "+" and Ctrl+T are skipped when no tab is on show.
+
+## An address opens in the running Firefox with the setting off ("person-open", 25 Dec 2026)
+
+A link clicked in another program, Super+O or `osyr browser open` while Firefox runs now opens a new tab with
+`browser.engine.firefox` off too. The link takes Firefox's host open-only then (nothing of Firefox is kept or passed
+on) and serves the new control request "person-open" only to the launcher started with `--open`, `--link` or an address
+alone (docs/OTHER-BROWSER-PHASE-B.md 1.3, docs/SECURITY.md). The launcher uses it in both states of the setting. Tests: `tests/otherbrowser_b_cases.py`, `tests/otherbrowser_cases.py`, with stand-ins.
+**Not tested on a real desktop.**

@@ -1546,8 +1546,17 @@ def browser_cases(tmp):
     state = tempfile.mkdtemp(dir=tmp)
     world = {"browser": "cog", "on": False, "running": 0}
     said, handed, started, sent, asked, copied = [], [], [], [], [], []
+    from osyr import falkencli
     saved = (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
              ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway, dict(os.environ))
+    kept_module = falkencli.browser_module
+
+    class NoLink:   # (a link that does not serve it: nothing is started by these cases)
+        def ensure_link(self):
+            pass
+
+        def control(self, req, timeout=None):
+            return {"ok": False, "error": "NOT_THE_LAUNCHER"}
 
     def run(cmd, **kw):
         copied.append((cmd, kw.get("input")))
@@ -1561,6 +1570,7 @@ def browser_cases(tmp):
         ob.say = lambda title, text, urgent=False: said.append(text)
         ob.running = lambda program, profile, proc="/proc": world["running"]
         ob.firefox_setting_on = lambda: world["on"]
+        falkencli.browser_module = lambda name: NoLink()
         ob.subprocess.run = run
         ob.subprocess.Popen = lambda *a, **k: started.append(a)
         ob.start_install = lambda url: asked.append(url) or 75
@@ -1572,7 +1582,7 @@ def browser_cases(tmp):
         check("link-not-installed-nothing", rc == 1 and not said and not started and not asked, (rc, said))
         world.update(browser="firefox", running=4242)
         rc = ob.launch(["--open", "https://example.org/"])
-        check("open-running-setting-off", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]
+        check("open-running-not-served", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]
               and not copied and said[-1].endswith("type the address in its window."), (rc, sent, copied, said))
         rc = ob.launch(["--link", "https://example.org/b"])
         check("link-running", rc == 0 and not started and not copied, (rc, copied))
@@ -1598,6 +1608,7 @@ def browser_cases(tmp):
     finally:
         (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
          ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway) = saved[:12]
+        falkencli.browser_module = kept_module
         os.environ.clear()
         os.environ.update(saved[12])
 
@@ -1660,26 +1671,24 @@ def launcher_path_cases(tmp):
             raise ob.Refused(world["refuse"], "refused for a reason")
         return "153.9.0esr", "/bin/false"
 
-    class BrowserError(Exception):
-        def __init__(self, error):
-            self.data, self.code = {"error": error}, "PAGE_NOT_ANSWERING"
-
     class Link:
-        """browser_app as hand_over uses it: the host comes on the look `comes` (0: never)."""
-        BrowserError = None
+        """browser_app as hand_over uses it: the link's answers, one for each "person-open" (the last one again)."""
 
-        def __init__(self, comes, error="HOST_GONE"):
-            self.comes, self.error, self.looks, self.tabs = comes, error, 0, []
+        def __init__(self, *answers):
+            self.answers, self.asked, self.tabs, self.started = list(answers), [], [], 0
 
-        def fx_view(self):
-            self.looks += 1
-            if self.comes and self.looks >= self.comes:
-                return {"tabs": []}
-            raise BrowserError(self.error)
+        def ensure_link(self):
+            self.started += 1
 
-        def fx_create(self, url):
-            self.tabs.append(url)
-    Link.BrowserError = BrowserError
+        def control(self, req, timeout=None):
+            self.asked.append(req)
+            a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if a == "OSError":
+                raise OSError("no link")
+            if a == "ok":
+                self.tabs.append(req["url"])
+                return {"ok": True}
+            return {"ok": False, "error": a}
     try:
         ob.the_browser = lambda: "firefox"
         ob.installed = installed
@@ -1701,21 +1710,36 @@ def launcher_path_cases(tmp):
         for v in ("OSYR_CHAT_SESSION", ob.STAY_ENV, ob.DESKTOP_ENV):
             os.environ.pop(v, None)
 
-        # the running copy, the setting on
+        # the running copy: the same one way with the setting on and off
         world["pid"] = 4242
-        for label, link, wait, want in (("third-look", Link(3), 5.0, 0), ("never", Link(0), 0.7, ob.NOT_HANDED),
-                                        ("other-error", Link(3, "LINK_SLOW"), 5.0, ob.NOT_HANDED)):
-            falkencli.browser_module = lambda name, link=link: link
-            ob.HAND_WAIT = wait
-            rc = ob.launch(["--open", "https://example.org/"])
-            check(f"hand-over-{label}", rc == want and link.tabs == (["https://example.org/"] if want == 0 else []),
-                  (rc, link.looks, link.tabs))
-            check(f"hand-over-{label}-looks", link.looks == {"third-look": 3, "other-error": 1}.get(label, link.looks)
-                  and (label != "never" or link.looks >= 2), link.looks)
-        link = Link(1)
+        for on in (True, False):
+            ob.firefox_setting_on = lambda on=on: on
+            for label, link, wait, want, looks in (
+                    ("third-try", Link("HOST_GONE", "HOST_GONE", "ok"), 5.0, 0, 3),
+                    ("never", Link("HOST_GONE"), 0.7, ob.NOT_HANDED, None),
+                    ("not-the-launcher", Link("NOT_THE_LAUNCHER"), 5.0, ob.NOT_HANDED, 1),
+                    ("too-many", Link("TOO_MANY"), 5.0, ob.NOT_HANDED, 1),
+                    ("no-link", Link("OSError"), 5.0, ob.NOT_HANDED, 1)):
+                falkencli.browser_module = lambda name, link=link: link
+                ob.HAND_WAIT = wait
+                said.clear()
+                rc = ob.launch(["--open", "https://example.org/"])
+                name = f"hand-over-{label}-{'on' if on else 'off'}"
+                check(name, rc == want and link.tabs == (["https://example.org/"] if want == 0 else [])
+                      and link.started == 1 and link.asked[0] == {"op": "firefox", "tabs": "person-open",
+                                                                 "url": "https://example.org/"}
+                      and [t.endswith("type the address in its window.") for t in said].count(True) == (want != 0),
+                      (rc, link.asked, link.tabs, said))
+                check(f"{name}-tries", len(link.asked) == looks if looks else len(link.asked) >= 2, len(link.asked))
+        link = Link("ok")
         falkencli.browser_module = lambda name: link
         ob.launch(["--link", "https://es.wikipedia.org/wiki/Espa\u00f1a"])
         check("link-ascii", link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"], link.tabs)
+        link = Link("ok")
+        falkencli.browser_module = lambda name: link
+        rc = ob.launch(["https://es.wikipedia.org/wiki/Espa\u00f1a"])
+        check("bare-address-handed-over-ascii", rc == 0 and link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"],
+              (rc, link.tabs))
         # what the launcher refuses today (not loosened)
         for url in ("https://a.example?m=x@y.z", "http://my_nas/"):
             for mode in ("--open", "--link"):
@@ -1745,7 +1769,7 @@ def launcher_path_cases(tmp):
         # two links at once: one copy
         world["pid"] = None
         started.clear()
-        falkencli.browser_module = lambda name: Link(1)
+        falkencli.browser_module = lambda name: Link("ok")
         ts = [threading.Thread(target=ob.launch, args=(["--link", f"https://example.org/{i}"],)) for i in (1, 2)]
         for t in ts:
             t.start()
