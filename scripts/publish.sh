@@ -248,13 +248,18 @@ PY
     fi
     if [ -z "$TAG" ] || [ ! -f "$m.sig" ]; then
         sum=$(sha256sum "$m" | cut -d' ' -f1)
+        # (what `sh sign-release.sh` alone asks for: the version that waits, in three lines)
+        printf 'VERSION=%s\nCOMMIT=%s\nMANIFEST_SHA256=%s\n' "$VERSION" "$FULL" "$sum" > "$(dirname "$m")/pending-release"
         cat <<EOT
 
 WAITING FOR THE SIGNATURE: nothing is published yet.
 On the owner's computer (where the key osyr-release-2026 is):
 
     curl -fsSLo sign-release.sh $SIGN_URL
-    sh sign-release.sh $VERSION $FULL $sum
+    sh sign-release.sh
+
+(it asks this server which version waits; the same with the values written out:
+    sh sign-release.sh $VERSION $FULL $sum)
 
 It signs the tag $VERSION and the manifest and sends both to $SIGN_HOST.
 Then here, the same command again: $0 $ACTION $VERSION
@@ -262,6 +267,7 @@ EOT
         exit 0
     fi
     verify_signature "$m" || { echo "The manifest's signature is not good: nothing is published" >&2; exit 1; }
+    rm -f "$(dirname "$m")/pending-release"   # (signed: nothing waits)
     # the tag carries the image's sha256 too, GitHub's copy of it (sign-release.sh): it must be this image's
     tag_sum=$(git -C "$ROOT" cat-file tag "$TAG" 2>/dev/null | sed -n 's/^osyr.img.xz sha256 \([0-9a-f]\{64\}\) .*/\1/p')
     [ -z "$tag_sum" ] || [ "$tag_sum" = "$(sed -n 's/^IMAGE_SHA256=//p' "$m")" ] || \

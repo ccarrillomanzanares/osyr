@@ -3,6 +3,9 @@
 # The build server has no key since v0.41.0: it builds the image, writes its manifest
 # unsigned and prints the command to run here (scripts/publish.sh img vX.Y.Z).
 #
+#   sh sign-release.sh                         the version the server waits a signature for: it asks the
+#                                              server which one (osyr/build/pending-release, written by
+#                                              scripts/publish.sh img), then the same as the next line
 #   sh sign-release.sh vX.Y.Z COMMIT SHA256    a new version: the tag and the image manifest
 #   sh sign-release.sh renew SHA256            the published manifest, good for 90 more days
 #                                              (scripts/renew-manifest.sh prints this one)
@@ -16,11 +19,19 @@
 #
 # Needs: git 2.34 or newer, OpenSSH (ssh, scp, ssh-keygen), and sha256sum or shasum (Linux,
 # macOS, or Git Bash on Windows). The key asks for its passphrase twice (tag and manifest).
-#   OSYR_KEY   the private key (default ~/.ssh/osyr-release-2026)
+# Asking the server which version waits takes nothing away: those three values were always the server's
+# (it printed them). What does not come from it stays: the commit must be on main on GitHub, you see it and
+# its last changes before your yes, and both signatures are checked against that commit's update-signers.
+#   OSYR_KEY   the private key (default: ~/.ssh/osyr-release-2026, then ~/osyr-keys/osyr-release-2026)
 #   OSYR_HOST  the build server (default ccmai@31.220.80.78, the account you log in with)
 set -eu
 export GIT_PAGER=cat PAGER=cat
-KEY="${OSYR_KEY:-$HOME/.ssh/osyr-release-2026}"
+KEY="${OSYR_KEY:-}"
+if [ -z "$KEY" ]; then
+    for k in "$HOME/.ssh/osyr-release-2026" "$HOME/osyr-keys/osyr-release-2026"; do
+        if [ -f "$k" ]; then KEY="$k"; break; fi
+    done
+fi
 HOST="${OSYR_HOST:-ccmai@31.220.80.78}"
 REPO="${OSYR_REPO:-https://github.com/ccarrillomanzanares/osyr}"
 SIGNERS_PATH="board/osyr/rootfs-overlay/etc/osyr/update-signers"
@@ -35,6 +46,7 @@ yes_or_stop() {
     case "$answer" in y|Y|yes|s|S|si|sí) ;; *) die "you said no" ;; esac
 }
 
+[ -n "$KEY" ] || die "no key at $HOME/.ssh/osyr-release-2026 nor at $HOME/osyr-keys/osyr-release-2026 (OSYR_KEY=path to choose another)"
 [ -f "$KEY" ] || die "no key at $KEY (OSYR_KEY=path to choose another)"
 for c in git ssh scp ssh-keygen; do command -v "$c" >/dev/null 2>&1 || die "$c is missing"; done
 
@@ -82,8 +94,23 @@ if [ "${1:-}" = renew ]; then
     exit 0
 fi
 
-[ $# -eq 3 ] || die "usage: sh $0 vX.Y.Z COMMIT SHA256 (as the server printed it)"
+if [ $# -eq 0 ]; then
+    # Which version waits: three lines the server wrote. Read as data, each by its exact shape; anything else stops.
+    scp -q "$HOST:osyr/build/pending-release" "$work/p" 2>/dev/null \
+        || die "no version waits for a signature on $HOST (or it could not be reached)"
+    [ "$(wc -c < "$work/p")" -le 400 ] || die "the server's note of the waiting version is not what it should be"
+    p_version=$(sed -n 's/^VERSION=\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' "$work/p")
+    p_commit=$(sed -n 's/^COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$work/p")
+    p_sum=$(sed -n 's/^MANIFEST_SHA256=\([0-9a-f]\{64\}\)$/\1/p' "$work/p")
+    [ "$(wc -l < "$work/p")" -eq 3 ] && [ -n "$p_version" ] && [ -n "$p_commit" ] && [ -n "$p_sum" ] \
+        || die "the server's note of the waiting version is not what it should be"
+    say "The server waits for a signature of $p_version."
+    set -- "$p_version" "$p_commit" "$p_sum"
+fi
+[ $# -eq 3 ] || die "usage: sh $0 [vX.Y.Z COMMIT SHA256] (as the server printed it; alone: the version that waits)"
 VERSION="$1"; COMMIT="$2"; SUM="$3"
+case "$SUM" in *[!0-9a-f]*|"") die "the manifest's sha256 must be hexadecimal" ;; esac
+[ ${#SUM} -eq 64 ] || die "the manifest's sha256 must be whole (64 characters)"
 case "$VERSION" in v[0-9]*.[0-9]*.[0-9]*) ;; *) die "the version must be like v0.41.0" ;; esac
 case "$COMMIT" in *[!0-9a-f]*|"") die "the commit must be the whole hexadecimal id" ;; esac
 [ ${#COMMIT} -eq 40 ] || die "the commit must be the whole id (40 characters)"
