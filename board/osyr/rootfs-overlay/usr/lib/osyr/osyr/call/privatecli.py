@@ -14,7 +14,7 @@ import os
 import subprocess
 import sys
 
-from .. import yesno
+from .. import editkeys, yesno
 from ..result import Result, fail
 from . import contacts as ct
 from . import private as pv
@@ -708,7 +708,7 @@ def render(state, language=None):
             lines += [pv.words("win_verified"), ""]
         elif t == "changed":
             lines += [pv.words("win_changed"), ""]
-        if t in ("new", "changed") and c.get("peer") not in (None, "", "guest") and code:
+        if verify_asked(state):
             lines += [pv.words("win_ask"), ""]
         st = c.get("state")
         lines.append(pv.words("win_on") if st == "active" else pv.words("win_reconnecting") if st == "reconnecting" else pv.words("win_wait"))
@@ -729,11 +729,28 @@ def render(state, language=None):
             os.environ["LANG"] = save
 
 
+def verify_asked(state):
+    """Is the window asking "same emoji? y = verify" for this state."""
+    c = (state or {}).get("call") or {}
+    return bool(c.get("trust") in ("new", "changed") and c.get("peer") not in (None, "", "guest")
+                and (state or {}).get("code"))
+
+
+def window_question(state):
+    """What the window asks the person to decide, as a set: the verification of this code, each knock of a group's
+    waiting room. Empty when it asks nothing."""
+    call = (state or {}).get("call") or {}
+    if call.get("kind") == "group":
+        return {("knock", k.get("knock")) for k in (state.get("group") or {}).get("lobby") or []}
+    return {("verify", call.get("peer"), str(state.get("code")))} if verify_asked(state) else set()
+
+
 def window_main(run=None):
     """osyr call window: shows the state until the call ends; h hangs up, m mutes."""
     import select
     import time
     last = None
+    asked = set()   # the questions on the screen that a key may answer
     while True:
         s = store.read_private(run)
         call = s.get("call") or {}
@@ -745,6 +762,11 @@ def window_main(run=None):
             text = grp.render(s)
         else:
             text = render(s)
+        # Only a key pressed after a question is on the screen answers it: what waits is dropped before a new one is
+        # shown (editkeys.fresh); while keys keep coming it is shown and nothing answers it yet.
+        question = window_question(s)
+        if question <= asked or editkeys.fresh():
+            asked = question
         if text != last:
             print("\033[2J\033[H" + text, flush=True)
             last = text
@@ -752,10 +774,12 @@ def window_main(run=None):
         if r:
             line = sys.stdin.readline().strip().lower()
             if group:
-                grp.window_key(line, s, run)     # (the person's own keys: a, d, r N, l, m, h)
+                if line.split()[:1] not in (["a"], ["d"]) or question <= asked:
+                    grp.window_key(line, s, run)     # (the person's own keys: a, d, r N, l, m, h)
             elif line in ("h", "n"):
                 pv.request("hangup", run)
-            elif line in ("y", "s", "o", "j"):   # (yes in the 7 languages: y, sí/sim/sì, oui, ja)
+            elif line in ("y", "s", "o", "j") and question and question <= asked:   # (yes in the 7 languages, only to
+                # the question on the screen)
                 # (the person's own key press in the call window: its token, which only OSYR's processes can make)
                 pv.request("verify", run, token=pv.verify_token(call.get("peer"), s.get("pid")))
             elif line == "m":

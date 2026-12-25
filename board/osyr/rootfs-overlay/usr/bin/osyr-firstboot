@@ -73,9 +73,10 @@ def heading(text):
     print("\033[2m" + "─" * width + "\033[0m")
 
 
-def ask(prompt, default=""):
+def ask(prompt, default="", stuck=""):
+    """Only what is typed after the question answers it (yesno.typed); stuck: the answer when keys do not stop."""
     try:
-        ans = input(prompt).strip()
+        ans = yesno.typed(prompt, stuck).strip()
     except EOFError:
         return default
     return ans or default
@@ -347,7 +348,7 @@ def network():
         nets = (scan.get("data") or {}).get("networks") or []
         if not nets:
             print(scan.get("hint") or "No wifi networks found.")
-            if not yesno.yes(ask("Try again? [Y/n] ", "y"), default=True):
+            if not yesno.yes(ask("Try again? [Y/n] ", "y", stuck="n"), default=True):
                 return False
             continue
         for i, n in enumerate(nets[:15], 1):

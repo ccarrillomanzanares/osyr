@@ -12,6 +12,13 @@ while :; do
     osyr-chat
     rc=$?
     /usr/lib/osyr/osyr-trace console chat_closed "EXIT_$rc" 2>/dev/null
+    # Only what is typed after the question answers it (osyr/editkeys.py fresh): a pasted "shell" and what followed it
+    # would otherwise open a terminal and run there. Exit 3: keys are still coming, so wait for them to stop.
+    while [ -t 0 ]; do
+        python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from osyr import editkeys
+sys.exit(0 if editkeys.fresh() else 3)' "$(dirname "$0")" 2>/dev/null
+        [ $? -eq 3 ] || break
+    done
     echo ""
     echo "You left the OSYR assistant."
     echo "  Enter: open it again here      Super+C: open it in a new window"

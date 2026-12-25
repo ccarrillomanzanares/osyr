@@ -8,9 +8,12 @@ the questions that approve something (what was typed or pasted before never answ
 floating prompt's editor. The osyr commands' and osyr-diag's questions follow the same rule. Read from the files: foot.ini's keys and the patches of foot and wmenu, which must apply to
 the pinned sources when their downloads are here. Not here: the keys on a real desktop, foot and wmenu compiled.
 """
+import contextlib
 import glob
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
 import pty
 import re
@@ -491,6 +494,124 @@ def command_cases():
     check("command-no-bare-input", not bare, bare)
 
 
+PROMPTER = r"""
+import importlib.machinery, importlib.util, sys, time
+sys.path.insert(0, {lib!r})
+def load(name):
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), {bin!r} + "/" + name)
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    sys.dont_write_bytecode = True
+    loader.exec_module(mod)
+    return mod
+fb, hw = load("osyr-firstboot"), load("osyr-hwtest")
+for ask in (lambda: fb.ask("Go? [y/N] "), lambda: hw.ask("Go?"), lambda: hw.wait_enter("Go?")):
+    print("[now]", flush=True)
+    time.sleep(0.6)
+    print("[got:" + repr(ask()) + "]", flush=True)
+"""
+
+WINDOW = r"""
+import json, sys
+sys.path.insert(0, {lib!r})
+from osyr.call import group, privatecli as pc
+pc.store.read_private = lambda run=None: json.load(open({state!r}))
+pc.pv.private_pid = lambda run=None: 1
+pc.pv.verify_token = lambda *a: "t"
+pc.pv.request = lambda op, run=None, **k: print("[request:" + op + "]", flush=True)
+group.op_token = lambda *a: "t"
+group.render = lambda s: "lobby " + str(len(s["group"]["lobby"]))
+pc.window_main()
+"""
+
+
+def prompt_cases():
+    """osyr-firstboot, osyr-hwtest, the start-up window and the call window: what waited answers no question."""
+    path = os.path.join(TMP, "prompter.py")
+    with open(path, "w") as fh:
+        fh.write(PROMPTER.format(lib=LIB, bin=os.path.join(OVERLAY, "usr", "bin")))
+    t = Term([sys.executable, "-B", path])
+    for name, prompt, stale, want in (("firstboot", b"Go? [y/N] ", b"y\ny\n", b"''"),
+                                      ("hwtest", b"skip] ", b"y\ny\n", b"None"),
+                                      ("hwtest-enter", b"n to skip) ", b"n\n", b"True")):
+        ok = t.wait(b"[now]", 30)
+        t.keys(stale)
+        ok = ok and t.wait(prompt)
+        t.quiet()
+        waited = b"[got:" not in t.out
+        t.keys(b"\r")
+        t.wait(b"]\r\n")
+        check(f"prompt-{name}-drops-what-waited", ok and waited and b"[got:" + want + b"]" in t.seen, (waited, t.seen))
+    t.end()
+    for f in ("osyr-firstboot", "osyr-hwtest"):
+        src = text("board/osyr/rootfs-overlay/usr/bin", f).replace('        return input(prompt)\n', "")  # (no library)
+        check(f"{f}-no-bare-input", not re.search(r"(?<![\w.`])input\((?!\))", src))
+    hwtest = text("board/osyr/rootfs-overlay/usr/bin/osyr-hwtest")
+    check("hwtest-send-stuck-is-a-no", 'osyr-diag now? [Y/n] ", stuck="n")' in hwtest)
+    from osyr import yesno
+    real, editkeys.fresh = editkeys.fresh, lambda *a, **k: False
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            got = (yesno.typed("?", stuck="n"), yesno.typed("?"))
+        check("typed-stuck-answer", got == ("n", ""), got)
+    finally:
+        editkeys.fresh = real
+    # the start-up window: "shell" pasted while the assistant was running does not open a terminal
+    d = os.path.join(TMP, "console")
+    os.makedirs(os.path.join(d, "state", "osyr"))
+    open(os.path.join(d, "state", "osyr", "firstboot-done"), "w").close()
+    for f, body in (("osyr-chat", "echo '[chat]'; sleep 0.6"), ("osyr-firstboot", "true"), ("bash", "echo '[BASH]'")):
+        with open(os.path.join(d, f), "w") as fh:
+            fh.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(os.path.join(d, f), 0o755)
+    t = Term(["sh", os.path.join(LIB, "osyr-console")],
+             {"PATH": d + ":" + os.environ["PATH"], "XDG_STATE_HOME": os.path.join(d, "state")})
+    ok = t.wait(b"[chat]", 20)
+    t.keys(b"shell\nrm x\n")
+    ok = ok and t.wait(b"> ")
+    t.quiet()
+    check("console-drops-what-waited", ok and b"[BASH]" not in t.out and b"[chat]" not in t.out, (t.seen, t.out))
+    t.keys(b"shell\r")
+    check("console-typed-answer", t.wait(b"[BASH]"), t.out)
+    t.end()
+    window_cases()
+
+
+def window_cases():
+    state, path = os.path.join(TMP, "private.json"), os.path.join(TMP, "window.py")
+    with open(path, "w") as fh:
+        fh.write(WINDOW.format(lib=LIB, state=state))
+
+    def put(data):
+        with open(state + ".new", "w") as fh:
+            json.dump(data, fh)
+        os.replace(state + ".new", state)
+
+    for name, before, after, mark, key, request in (
+            ("verify", {"call": {"state": "active", "peer": "Ana", "trust": "new"}},
+             {"call": {"state": "active", "peer": "Ana", "trust": "new"}, "code": [1, 2, 3, 4]},
+             b"Same emoji", b"y", b"[request:verify]"),
+            ("admit", {"call": {"state": "active", "kind": "group"}, "group": {"lobby": []}},
+             {"call": {"state": "active", "kind": "group"}, "group": {"lobby": [{"knock": "k1"}]}},
+             b"lobby 1", b"a", b"[request:admit]")):
+        put(before)
+        t = Term([sys.executable, "-B", path], {"OSYR_LANG": "en", "LANG": "en_US.UTF-8"})
+        ok = t.wait(b"\x1b[H", 30)
+        t.keys(key, b"\r")   # before the question: read at once, answers nothing
+        t.quiet()
+        early = request in t.out
+        t.keys(key)          # half typed when the question appears
+        time.sleep(0.3)
+        put(after)
+        ok = ok and t.wait(mark)
+        t.keys(b"\r")
+        t.quiet(1.5)
+        half = request in t.out
+        t.keys(key, b"\r")
+        check(f"window-{name}-only-keys-after-the-question", ok and not early and not half and t.wait(request),
+              (ok, early, half, t.seen, t.out))
+        t.end()
+
+
 def ask_cases():
     loader = importlib.machinery.SourceFileLoader("osyr_ask", os.path.join(OVERLAY, "usr", "bin", "osyr-ask"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_ask", loader))
@@ -610,7 +731,7 @@ def help_cases():
     check("help-no-old-keys", not re.search(r"Ctrl\+Shift\+[CV]\b", h))
 
 
-for group in (shell_cases, chat_cases, turn_cases, paste_cases, question_cases, command_cases, ask_cases, terminal_cases, help_cases):
+for group in (shell_cases, chat_cases, turn_cases, paste_cases, question_cases, command_cases, prompt_cases, ask_cases, terminal_cases, help_cases):
     group()
 print(f"{len(names) - len(failed)}/{len(names)} cases passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
 sys.exit(1 if failed else 0)
