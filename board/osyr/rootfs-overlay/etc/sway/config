@@ -104,6 +104,13 @@ bindsym $mod+Shift+Down move down
 bindsym $mod+Shift+Up move up
 bindsym $mod+Shift+Right move right
 
+# Alt+Tab: all the windows of the session, the most recently used first, across workspaces; Alt+Shift+Tab backwards;
+# let go of Alt to go to the chosen one, Escape to stay (osyr/switcher.py). The keys do nothing by themselves (nop):
+# the service follows sway's "binding" event. Not --locked: nothing on the locked screen.
+exec /usr/lib/osyr/osyr-switcher
+bindsym --no-repeat Mod1+Tab nop osyr-alttab next
+bindsym --no-repeat Mod1+Shift+Tab nop osyr-alttab prev
+
 bindsym $mod+Shift+v splitv
 bindsym $mod+b splith
 bindsym $mod+f fullscreen
@@ -133,8 +140,11 @@ bindsym --locked XF86AudioLowerVolume exec osyr audio volume down
 bindsym --locked XF86AudioMute exec osyr audio mute
 bindsym --locked XF86AudioMicMute exec osyr audio mute --mic
 
-# Screenshot (Print Screen) in ~/Pictures/Screenshots
-bindsym Print exec osyr-screenshot
+# Screenshots, saved in ~/Pictures/Screenshots and copied to the clipboard: Print Screen the whole screen;
+# Shift+Print Screen or Super+Shift+S a rectangle chosen with the mouse (Escape cancels)
+bindsym Print exec osyr-screenshot --clipboard
+bindsym Shift+Print exec osyr-screenshot --area
+bindsym $mod+Shift+s exec osyr-screenshot --area
 
 # Talk to OSYR: hold Super+Space, speak and release
 bindsym --no-repeat $mod+space exec osyr-voice start

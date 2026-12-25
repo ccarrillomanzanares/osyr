@@ -528,6 +528,14 @@ shot=$(osyr ui screenshot --json | wj 'd["data"].get("path", "")')
 case "$shot" in "~/Pictures/Screenshots/osyr-"*.png) [ -s "$HOME/${shot#\~/}" ] && pass ui-screenshot || fail ui-screenshot "$shot is empty" ;;
     *) fail ui-screenshot "$(osyr ui screenshot 2>&1)" ;; esac
 f=$(osyr-screenshot) && [ -s "$f" ] && pass screenshot || fail screenshot "$f locked=$(pgrep -x swaylock >/dev/null && echo yes || echo no)"
+# Print Screen's own form: the picture on the clipboard too
+f=$(osyr-screenshot --clipboard) && [ -s "$f" ] && WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) \
+    wl-paste --list-types 2>/dev/null | grep -qx image/png && pass screenshot-clipboard || fail screenshot-clipboard "$f"
+# Alt+Tab: the keys are bound and the session's service runs (the keys themselves are tried by hand)
+grep -q '^bindsym --no-repeat Mod1+Tab nop osyr-alttab next' /etc/sway/config && pgrep -x osyr-switcher >/dev/null && \
+    pass alttab-service || fail alttab-service "osyr-switcher is not running"
+grep -q '^bindsym \$mod+Shift+s exec osyr-screenshot --area' /etc/sway/config && pass screenshot-area-key || \
+    fail screenshot-area-key "no binding"
 # Without a terminal to ask, screenshots and conversations are not included;
 # with --screenshots / --chats, they are
 chatf=$HOME/.local/share/osyr/chats/20991231-235959.json

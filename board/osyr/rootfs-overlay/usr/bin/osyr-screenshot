@@ -1,23 +1,113 @@
 #!/bin/sh
-# OSYR — screenshot (Print Screen key) in ~/Pictures/Screenshots.
+# OSYR — screenshot in ~/Pictures/Screenshots.
+#   osyr-screenshot               the whole screen, saved (what `osyr ui screenshot` runs)
+#   osyr-screenshot --clipboard   the same, and the picture goes to the clipboard too (the Print Screen key)
+#   osyr-screenshot --area        a rectangle chosen with the mouse (slurp): saved and on the clipboard
 # osyr-diag uploads the latest ones when asking for support. The 50 most recent are kept.
+#   --area --refuse-secret        (`osyr ui screenshot --area`) no picture if a password may be on the screen by the
+#                                 time the rectangle has been chosen
+# Prints the file's path. Ends 0, also when no rectangle was chosen (Escape, 120 s without choosing, or one under
+# 5 pixels: then it prints nothing); 1 if no picture could be taken; 4 if it was saved but could not be copied; 5 if
+# a rectangle is already being chosen; 6 if refused for what is on the screen.
+area= clip= refuse=
+if [ "${1:-}" = --area ] && [ "${2:-}" = --refuse-secret ]; then refuse=1; set -- --area; fi
+case "${1:-}" in
+    "") ;;
+    --clipboard) clip=1 ;;
+    --area) area=1 clip=1 ;;
+    *) echo "usage: osyr-screenshot [--clipboard | --area [--refuse-secret]]" >&2; exit 2 ;;
+esac
 DIR="$HOME/Pictures/Screenshots"
 mkdir -p "$DIR"
 # From a terminal outside sway (tty, serial console): sway's socket
 [ -n "$WAYLAND_DISPLAY" ] || export WAYLAND_DISPLAY=wayland-1
 [ -n "$XDG_RUNTIME_DIR" ] || export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-f="$DIR/osyr-$(date +%Y%m%d-%H%M%S).png"
 TRACE=/usr/lib/osyr/osyr-trace
 [ -x "$TRACE" ] || TRACE=true
-err=$(grim "$f" 2>&1); rc=$?
-if [ $rc -ne 0 ]; then
-    echo "osyr-screenshot: grim failed (is sway running?) $err" >&2
-    # Pressed from a key, nobody sees stderr: a notice, and the trace for the report
-    "$TRACE" screenshot fail "EXIT_$rc"
+
+# Pressed from a key, nobody sees stderr: a notice
+notice() {
     python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import notify
-notify.send("Screenshot", "The screenshot could not be taken. /report sends the details.")' 2>/dev/null
+notify.send("Screenshot", sys.argv[1])' "$1" 2>/dev/null
+}
+
+failed() {   # $1: code; $2: what the program said
+    echo "osyr-screenshot: failed (is sway running?) $2" >&2
+    "$TRACE" screenshot fail "$1"
+    notice "The screenshot could not be taken. /report sends the details."
     exit 1
+}
+
+geometry=
+if [ -n "$area" ]; then
+    # One rectangle at a time (slurp holds the lock too, should this program be killed)
+    mkdir -p "$XDG_RUNTIME_DIR/osyr" 2>/dev/null
+    if command -v flock >/dev/null 2>&1 && exec 9>>"$XDG_RUNTIME_DIR/osyr/screenshot-area.lock"; then
+        flock -n 9 || {
+            echo "osyr-screenshot: a rectangle is already being chosen" >&2
+            "$TRACE" screenshot fail ALREADY_CHOOSING
+            exit 5
+        }
+    fi
+    said=$(mktemp) && got=$(mktemp) || failed NO_TMP ""
+    # slurp holds the screen and the keyboard: never for ever, and never left behind when this program ends
+    timeout "${OSYR_SLURP_LIMIT:-120}" slurp </dev/null >"$got" 2>"$said" &
+    pid=$!
+    trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -f "$said" "$got"' EXIT
+    trap 'exit 130' HUP INT TERM
+    wait "$pid"; rc=$?
+    pid=
+    geometry=$(cat "$got"); err=$(cat "$said"); rm -f "$said" "$got"
+    exec 9>&-
+    case $rc in
+        124|143) "$TRACE" screenshot ok TIMED_OUT; exit 0 ;;
+    esac
+    case "$err" in
+        *cancelled*) "$TRACE" screenshot ok CANCELLED; exit 0 ;;
+    esac
+    { [ $rc -eq 0 ] && [ -n "$geometry" ]; } || failed "SLURP_$rc" "$err"
+    size=${geometry##* }
+    width=${size%x*} height=${size#*x}
+    # (a click, or a slip of the hand: not a rectangle anybody meant)
+    if [ "$width" -lt 5 ] 2>/dev/null || [ "$height" -lt 5 ] 2>/dev/null; then
+        "$TRACE" screenshot ok TOO_SMALL
+        exit 0
+    fi
+    # Choosing takes a while: what is on the screen is looked at again (refused too if it cannot be told)
+    if [ -n "$refuse" ] && ! python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr.passwords import onscreen
+sys.exit(1 if onscreen.reason() else 0)'; then
+        "$TRACE" screenshot fail REFUSED
+        exit 6
+    fi
 fi
-"$TRACE" screenshot ok OK
+
+base="$DIR/osyr-$(date +%Y%m%d-%H%M%S)"
+f="$base.png"
+n=1
+while [ -e "$f" ]; do n=$((n + 1)); f="${base}_$n.png"; done
+if [ -n "$geometry" ]; then
+    err=$(grim -g "$geometry" "$f" 2>&1); rc=$?
+else
+    err=$(grim "$f" 2>&1); rc=$?
+fi
+[ $rc -eq 0 ] || failed "EXIT_$rc" "$err"
+
+status=0
+if [ -n "$clip" ]; then
+    # wl-copy stays behind as the clipboard's owner: a session of its own, and none of this program's pipes
+    own=
+    command -v setsid >/dev/null 2>&1 && own=setsid
+    said=$(mktemp) && $own wl-copy --type image/png <"$f" >/dev/null 2>"$said"; rc=$?
+    if [ $rc -ne 0 ]; then
+        echo "osyr-screenshot: saved, but not copied: $(cat "$said" 2>/dev/null)" >&2
+        "$TRACE" screenshot fail CLIPBOARD "" "exit=$rc"
+        notice "The screenshot was saved in Pictures/Screenshots but could not be copied to the clipboard. /report sends the details."
+        status=4
+    fi
+    rm -f "$said"
+fi
+[ $status -eq 0 ] && "$TRACE" screenshot ok OK "" "${area:+area}"
 ls -1t "$DIR"/osyr-*.png 2>/dev/null | tail -n +51 | while read -r old; do rm -f "$old"; done
 echo "$f"
+exit $status

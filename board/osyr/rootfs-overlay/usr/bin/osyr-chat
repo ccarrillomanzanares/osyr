@@ -2247,6 +2247,9 @@ def is_read_only(args):
         return False
     if [a for a in args if a != "--json"][:1] == ["call"]:
         return call_action(args)[0] in CALL_NO_QUESTION
+    # (--area, or a shortening of it the parser takes, holds the screen and the keyboard: asked like any change)
+    if words[:2] == ["ui", "screenshot"] and any(a.startswith("--a") for a in args):
+        return False
     if any(tuple(words[:len(r)]) == r for r in READ_ONLY):
         return True
     # Without a value, volume, the microphone and brightness only query; plain 'sys power' too ('ai temperature' as well)
