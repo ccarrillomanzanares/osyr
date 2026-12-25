@@ -61,7 +61,7 @@ Full architecture: [ARCHITECTURE.md](ARCHITECTURE.md).
 | The local model on demand (20 Dec; v0.69.0) | `osyr-llama-wake` starts the agent's model when something needs it and stops it 10 min after the last use; with an outside provider it is never loaded. Tests: `tests/llamawake_cases.py` |
 | A send the person declined, and the consent window (20 Dec; v0.69.0) | The assistant is told a declined send is not a failed open and does not ask again in that request; the question comes in a small window of its own on the screen in use (`passwords/sendask.py`). Tests: `tests/passwords_cases.py`, `tests/agent_cases.py`; bench families `browser-declined-*`, `browser-webmail-address` |
 | Remembered screen layout (21 Dec; v0.69.0) | `osyr screen layout [show\|forget]` and the watcher `osyr screen layout watch` (`osyr/screenlayout.py`, ARCHITECTURE "The layout of the screens"). Tests: `tests/screenlayout_cases.py` |
-| The windows of the last session open again at login, phase 1 (25 Dec; not released) | `osyr ui restore [on\|off\|status\|pause\|resume\|forget\|now]` and the watcher `osyr ui restore watch` (`osyr/restore.py`, ARCHITECTURE "The windows of the last session"): terminals and Falken's views; browsers restore themselves, other programs later. Tests: `tests/restore_cases.py`; `[session-restore]` in `tests/vm-checks.sh` (not run yet) |
+| The windows of the last session open again at login, phase 1 (25 Dec; v0.75.0) | `osyr ui restore [on\|off\|status\|pause\|resume\|forget\|now]` and the watcher `osyr ui restore watch` (`osyr/restore.py`, ARCHITECTURE "The windows of the last session"): terminals and Falken's views; browsers restore themselves, other programs later. Tests: `tests/restore_cases.py`; `[session-restore]` in `tests/vm-checks.sh` (not run yet) |
 | Hardware self-test | `osyr sys selftest` (and inside `osyr-diag`): CPU, GPU, screens, brightness, battery with wear, wifi, Bluetooth, sound (1 kHz tone through the speaker, looked for in what the microphone records, Goertzel), model and voice (espeak → whisper, timed) |
 | Boot on the HP 15s | **Done** (29 Oct, USB, UEFI): self-test 10/10 without failures (iris, 2 screens, wifi, Bluetooth, battery, model, voice); two `osyr-diag` in `~/osyr-diag/` on the VPS. What came up and its fix, in "First boot on the HP" |
 | Disk installer | `sudo osyr-install` from the USB (details in "Disk installer"). Built and tested in QEMU (`make test` 103/103, 30 Oct). HP 15-ba (BIOS): installed and **boots fine from the disk** (31 Oct) |
@@ -4049,7 +4049,9 @@ program had the mouse, the link was wrapped). Done:
 
 Not done: the keys pressed on a real terminal (the tests read the files and run the opener with stand-ins).
 
-## Alt+Tab and screenshots to the clipboard (branch `desk-keys`, 25 Dec 2026)
+## Windows, keys and pasting (v0.75.0, branches `desk-keys`, `session-restore`, `edit-keys`, `fx-quit`, `night-74`, 25 Dec 2026)
+
+**Alt+Tab and screenshots** (`desk-keys`)
 
 - Alt+Tab, Alt+Shift+Tab: every window of the session, most recently used first, in a list; letting go of Alt goes
   there, Escape stays. `osyr/switcher.py`, started by sway (`/usr/lib/osyr/osyr-switcher`); the keys are `nop`
@@ -4061,11 +4063,12 @@ Not done: the keys pressed on a real terminal (the tests read the files and run 
   (`--area`; also `osyr ui screenshot --area`). The assistant's own screenshot does not touch the clipboard.
 - Cases: `tests/switcher_cases.py`, `tests/screenshot_cases.py`; checks in `tests/vm-checks.sh` (not run yet).
 
-Not done: nothing was tried on a real sway (no desktop here): the keys, the list, slurp, the clipboard.
+**The windows of the last session** (`session-restore`): `osyr ui restore` and its watcher (`osyr/restore.py`;
+ARCHITECTURE "The windows of the last session", SECURITY; the table row above), after an independent review: windows
+that could not be opened are kept apart, a crash is not a log-out, the person's desktop and views are left alone.
 
-## The same editing keys everywhere (for v0.75.0, branch `edit-keys`, 25 Dec 2026)
-
-The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all places; and copying from Claude Code with the mouse.
+**The same editing keys everywhere** (`edit-keys`). The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all
+places; and copying from Claude Code with the mouse.
 
 - foot: `clipboard-copy-selected=Control+c` (patch 0003), `clipboard-paste=Control+v`, `[mouse] drag-selects=yes`
   (patch 0004); Ctrl+Shift+C and Ctrl+Shift+V do nothing (`noop`). OSC 52 stays off.
@@ -4087,4 +4090,15 @@ The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all places; and 
   answers it (chat, `osyr` commands, `osyr-install`, `osyr-diag`); held keys copy or paste once; a held mouse press is
   dropped when the window changes size; the suspend key comes back in the shell left with Ctrl+D.
 
-Not done: foot, wmenu and bash built with the patches, and the keys and the mouse on a real desktop.
+**The end of a session and the other browser** (`fx-quit`): Firefox ESR does not write its windows down on SIGTERM,
+so `other_browser.quit_in_order` asks each window to close (at most 15 s; SIGTERM and the save of before the closing put
+back if a window stays), at a log-out (`logout.py`) and at a power-off or restart
+(`osyr-other-browser-quit@.service`, ordered by `osyr-session-end.target`); the windows it restores are gathered on one
+desktop. `osyr-homekey close` and `sweep` send SIGTERM and give up to 5 s before SIGKILL (docs/MULTIUSER-PLAN.md).
+
+**Small fixes** (`night-74`): "les nouvelles" names News under the fixed tool form too; the browser creates every folder
+on the way to its profile and icon store 0700. Bench and tests: a `--system` bench session turns off the control-group
+rule for administrator lines, security-status proofs, night-test cases that depended on the machine.
+
+Not done: foot, wmenu and bash built with the patches; the keys, the mouse, the list, slurp, the clipboard, the restore
+and the browser's closing on a real desktop; the new checks of `tests/vm-checks.sh` have not been run.

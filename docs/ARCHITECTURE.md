@@ -174,8 +174,8 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **Login.** greetd and the console `login` share one PAM stack with the module and a rule that only `osyr-people`
   members get a desktop; "forgot password" is a text console with its own PAM service (`osyr-recover`) that asks the
   phrase. `osyr-session` runs from `/usr`, not from the person's home, so a home that did not open still ends in a
-  message and a way to log out. Logging out (`osyr-logout`, Super+Shift+E) asks, marks it in `$XDG_RUNTIME_DIR` and
-  ends sway; `osyr-session` then ends the session (the home locks, the screen comes back). On an installed computer a
+  message and a way to log out. Logging out (`osyr-logout`, Super+Shift+E) asks, closes the other browser in order,
+  marks it in `$XDG_RUNTIME_DIR` and ends sway; `osyr-session` then ends the session (the home locks, the screen comes back). On an installed computer a
   desktop that ran and then crashed ends the session too (the log's path is said, the log stays in the home); only a
   desktop that never came up (ended within 10 s) leaves a shell on tty1 with the log's path, the way to repair. On the
   USB stick, whose automatic login would start a crashing desktop again and again, every failure leaves that shell.
