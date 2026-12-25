@@ -2856,10 +2856,29 @@ signatures again is to have Mozilla sign our extension (AMO, unlisted channel; �
 preference then goes back to its default and nothing else changes. Measured in the VM (21 Dec 2026, new empty
 profiles): without the preference the policy does not install our extension at all; with it in the profile's
 `user.js` only, it does (a per-person way, not built). While the person's setting `browser.engine.firefox`
-is off (the default) the extension is installed and starts its native host, but the browser link refuses that host on
-`engine.sock` (`setting_off`) and no tool uses Firefox; the host accepted when it is on must be Firefox's main process
+is off (the default) the extension is installed and starts its native host, and the browser link takes that host
+**open-only** (below): no tool uses Firefox. In both states the host accepted must be the child of Firefox's main process
 started as the launcher starts it (Mozilla's `firefox` stub exec's `firefox-bin` in the same process: both names of
 that one installed folder are accepted, nothing else), with the exact launcher arguments.
+
+**An address the person opens while Firefox runs ("person-open").** Firefox is started with `--no-remote`, so the only
+way to give the running copy an address is link → host → extension. The launcher asks the link for it on
+`control.sock` (`{"op": "firefox", "tabs": "person-open", "url": ...}`), whatever the setting says.
+
+- **What the open-only host may do.** It is kept apart from the full one: `pages`, `ask`, `exposed`, every tabs op and
+  the focus watcher answer as with no host and the setting off. It is sent nothing but the `create` of a person-open
+  (`{url, active: true}`), not even the link's "linked". Of what it sends, a line is read only when it begins as the
+  answer to a `create` still waited for, and of that answer only ok or an error code is kept: the extension's `docs`
+  events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. Switching the setting either way
+  drops the connected host, which connects again in the other mode.
+- **Who is served.** This person's process whose program is the system Python, whose command line is exactly
+  `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]`, whose address made ASCII as the launcher makes it is
+  the one asked for, and whose environment has no `OSYR_CHAT_SESSION`; the same process before and after those reads;
+  an http(s) address by the link's own rule; at most 8 in any 10 seconds. Anything else is `NOT_THE_LAUNCHER` or
+  `TOO_MANY`, logged without the address.
+- **What stays.** A program of this user can run the launcher itself, or make a Python process that looks like it (a
+  process can rewrite its own command line and environment), and so open an address in the running Firefox, as it can
+  already when Firefox is closed. It gets nothing of Firefox: no tab, no address, no page, only ok or a code.
 
 **Its cache, and Firefox's cache folder (21 Dec 2026).** Firefox keeps a folder in `$XDG_CACHE_HOME/mozilla`
 (`~/.cache/mozilla`); the VM showed the launcher's Firefox making it there, outside the hidden place, where the

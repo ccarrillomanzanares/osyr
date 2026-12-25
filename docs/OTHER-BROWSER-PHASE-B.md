@@ -136,9 +136,23 @@ link itself):
   check (the installer's account alone, regular files, no link on the way); anything else is `parent_arguments`, a
   stub file that is not the installer's alone `parent_program` (`browser_link.firefox_launched_as`, tests
   `stub_pair_cases`).
-- **The setting off** (§10.1): the link accepts no host at all on `engine.sock` (`setting_off`, logged once until the
-  setting changes) and lets a connected one go as soon as the setting is read off; the host then tries again more
-  and more slowly (0.5 s doubling to 2 s). Tests `setting_off_cases`.
+- **The setting off** (§10.1): the link lets a connected host go as soon as the setting is read off and takes it back
+  **open-only** (`browser_link.OpenOnlyHost`, kept in `Link.opener`, never `Link.host`; the same peer check and
+  one-host rule). Every op answers as with no host. It is sent only the `create` of a person-open (not even
+  `{"linked": true}`, so the host's log says "linked" at the first such request); a line from it is parsed only when it
+  begins as the answer to a create still waited for, and only ok or a code of that is kept, so the `docs` events are
+  dropped unread. The setting switched on drops it, and it connects again in full. Tests `setting_off_cases`,
+  `open_only_cases`, `person_open_cases`.
+- **person-open** (both states of the setting): `{"op": "firefox", "tabs": "person-open", "url": U}` on
+  `control.sock`, served only to the launcher (`browser_link.launcher_peer`): this uid; the system Python; the command
+  line as `/proc` shows it after `procname.own` (its trailing zeros dropped) exactly
+  `[/usr/lib/osyr/osyr-other-browser, --open|--link, U']`; `ascii_url(U') == U`; no `OSYR_CHAT_SESSION` in
+  `/proc/<pid>/environ`; the same start time before and after; `U` by `fx_web`. Else `NOT_THE_LAUNCHER`; `HOST_GONE`
+  with no host; `TOO_MANY` above 8 in 10 seconds. The answer is `{"ok": true}` or `{"ok": false, "error": CODE}`. The
+  launcher (`other_browser.hand_over`) starts the link if need be and tries again on `HOST_GONE` for `HAND_WAIT`; on
+  anything else it shows its notice. An address given without `--open` or `--link` (`osyr-other-browser ADDRESS`) to a
+  running copy is therefore not handed over, whatever the setting. A program of this user that runs the launcher, or
+  imitates it, can open an address, as it can when Firefox is closed; it gets nothing of Firefox.
 - A Firefox updated while it runs has a `/proc/<ppid>/exe` ending in ` (deleted)`: its host is refused
   (`parent_program_replaced`) until Firefox is started again (fails closed).
 - One host at a time. A new host whose Firefox is the **same** process (pid and start time) as the connected host's
@@ -260,8 +274,8 @@ Also seen in runs 6 and 7:
 
 Also seen: the image's policy installs the extension and keeps uBlock Origin (`signedState` 2, from AMO) with
 `install_sources` limited to AMO (so that limit does not stop a policy's `file:` install); with the setting off the
-link refuses the host once in its log and the host keeps trying (now 0.5 s doubling to 2 s); the tools then act on cog
-with Firefox in front, as before. A press on a form's button asks the person first in Firefox as in cog
+link (as built then) refused the host once in its log and the host kept trying (0.5 s doubling to 2 s); the tools then
+acted on cog with Firefox in front, as before (today the link takes the host open-only, above). A press on a form's button asks the person first in Firefox as in cog
 (`CONFIRM_REQUIRED`, risk `send`).
 
 ### 1.4 Cases
@@ -422,9 +436,9 @@ and `Preferences` `"xpinstall.signatures.required": {"Value": false, "Status": "
   (owner's decision 9.3: "any extension from Mozilla's store"), so an unsigned XPI offered by any other site cannot
   be installed from it. Whether it also stops "Install Add-on From File" is not known (the source read does not show
   it): the VM test does not cover it.
-- **With the setting off** the extension is installed and its background starts the host, but the link refuses the
-  host (`setting_off`) and lets a connected one go; no tool uses Firefox (§10.1). The extension does nothing on its
-  own: it answers only the host.
+- **With the setting off** the extension is installed and its background starts the host, and the link takes that host
+  open-only (§1.3): it asks only for the new tab of an address the person opens, and keeps nothing else it says; no
+  tool uses Firefox (§10.1). The extension does nothing on its own: it answers only the host.
 - **In one sentence (coordinator, 21 Dec 2026, accepted as built):** the person, or a program already running as the
   person, can add an unsigned extension to this Firefox, and pages cannot start an install outside AMO; signing our
   extension (AMO, unlisted) is the way to lock signatures again.
@@ -784,7 +798,8 @@ with a stand-in for Firefox's API and a small DOM; after every scenario the whol
 password); not yet run against a real Firefox (list below). The person's key (Super+P, `osyr passwords fill
 --window`, the vault's own window after its master password `unlock --fill`) fills the sign-in form of the Firefox page
 they look at, with the cog path's guarantees. Only with the setting `browser.engine.firefox` on: the vault reaches Firefox
-only through the link's host, and with the setting off the link accepts no host (section 10.1). No second setting.
+only through the link's full host, and with the setting off the link has only an open-only one (section 1.3), which the
+vault cannot reach. No second setting.
 
 ### 11.1 Which browser the vault fills (`passwords/daemon.py` `browser_in_front`)
 

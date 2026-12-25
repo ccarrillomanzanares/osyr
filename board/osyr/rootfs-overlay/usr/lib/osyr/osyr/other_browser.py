@@ -52,6 +52,7 @@ NOT_HANDED = 4                         # `--open`: the running copy could not be
 UNUSABLE = 5                           # `--open`: this copy cannot be used (said): the Falken browser instead
 STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and focus are not moved
 HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
+PERSON_ASK = 10.0                      # seconds the link is waited for one "person-open"
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
 SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
 
@@ -452,25 +453,20 @@ def ascii_url(url):
 
 def hand_over(url):
     """The address to the copy that runs, as a new tab, through the extension and its host (the only way in: it is
-    started with --no-remote). Only with the person's setting browser.engine.firefox on: without it no host is
-    accepted. True when the browser made the tab."""
-    if not firefox_setting_on():
-        return False
+    started with --no-remote), whatever the person's setting browser.engine.firefox says: the link's "person-open",
+    which serves only this launcher started with --open or --link and that address. True when the browser made the
+    tab."""
     try:
         from . import falkencli
         b = falkencli.browser_module("browser_app")
+        b.ensure_link()
         end = time.monotonic() + HAND_WAIT
         while True:
-            try:
-                view = b.fx_view()
-            except b.BrowserError as e:
-                if (e.data or {}).get("error") != "HOST_GONE":
-                    raise
-                view = None   # (looked at, and its host not there yet: a copy that is just starting)
-            if view is not None:   # (None too: no host yet)
-                b.fx_create(url)
+            out = b.control({"op": "firefox", "tabs": "person-open", "url": url}, timeout=PERSON_ASK)
+            if out.get("ok") is True:
                 return True
-            if time.monotonic() >= end:
+            if out.get("error") != "HOST_GONE" or time.monotonic() >= end:   # (no host yet: a copy just starting)
+                trace("hand-over-failed", code=str(out.get("error"))[:40])
                 return False
             time.sleep(0.3)
     except Exception as e:  # noqa: BLE001 (whatever it is, the person is told the address did not get there)
