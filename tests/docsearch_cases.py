@@ -661,14 +661,19 @@ def busy_cases():
     old = docsearch.AGENT_SLOTS
     docsearch.AGENT_SLOTS = f"http://127.0.0.1:{srv.server_address[1]}/slots"
     from osyr import power, idle
-    real_ac, real_busy = power.on_ac, idle.busy
+    real_ac, real_busy, real_load = power.on_ac, idle.busy, os.getloadavg
     power.on_ac, idle.busy = (lambda: True), (lambda: None)
+    load = [0.0]   # (the load the product reads: given here, never this computer's)
+    os.getloadavg = lambda: (load[0], load[0], load[0])
     chat_log = os.path.join(trace.state_dir(), "chat.log")
     try:
         if os.path.exists(chat_log):
             os.utime(chat_log, (0, 0))
         check("idle-not-busy", docsearch.busy_reason(True, time.monotonic()) is None,
               docsearch.busy_reason(True, time.monotonic()))
+        load[0] = 10000.0
+        check("load-busy", docsearch.busy_reason(True, time.monotonic()) == "load")
+        load[0] = 0.0
         Slots.busy = True
         check("model-busy", docsearch.busy_reason(True, time.monotonic()) == "model")
         check("model-busy-hand-run", docsearch.busy_reason(False, time.monotonic()) is None)
@@ -680,7 +685,7 @@ def busy_cases():
         os.utime(chat_log, (0, 0))
     finally:
         docsearch.AGENT_SLOTS = old
-        power.on_ac, idle.busy = real_ac, real_busy
+        power.on_ac, idle.busy, os.getloadavg = real_ac, real_busy, real_load
         srv.shutdown()
 
 
