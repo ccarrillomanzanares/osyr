@@ -43,14 +43,16 @@ until the extension is installed: with no host connected the link behaves as bef
 With the person's setting browser.engine.firefox off the same host is accepted OPEN-ONLY (OpenOnlyHost), for one thing:
 an address the person opens goes to the running Firefox as a new tab. That host is kept apart (Link.opener, never
 Link.host): every op below answers as with no host, nothing it sends is read except the answer to our own create
-(and of that only ok or a code), and it is never sent anything but that create. The create is asked for with, in both
+(and of that only ok or a code), and it is sent only HOST_LINKED, as every host taken, and those creates. The create is asked for with, in both
 states of the setting, on control.sock:
       {"op": "firefox", "tabs": "person-open", "url": "https://..."}  -> {"ok": true} or {"ok": false, "error": CODE}
 served only to the other browser's launcher (launcher_peer: the system Python whose command line is
-[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS], ADDRESS being url once made ASCII as the launcher makes it,
-with no OSYR_CHAT_SESSION in its environment): NOT_THE_LAUNCHER otherwise; HOST_GONE with no host; TOO_MANY above
-OPENS_MAX in OPENS_WINDOW seconds. A program of this user's can make a process that looks like the launcher, or run
-it: what it gets is an address opened, as when Firefox is closed, and nothing of Firefox.
+[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS] or [/usr/lib/osyr/osyr-other-browser, ADDRESS], ADDRESS
+being url once made ASCII as the launcher makes it, with no OSYR_CHAT_SESSION in its environment): NOT_THE_LAUNCHER
+otherwise. Then TOO_MANY above OPENS_MAX in OPENS_WINDOW seconds (every one that passed that check counts, but not the
+same process asking the same again after HOST_GONE), BAD_ADDRESS for a url the link's own rule refuses, HOST_GONE with
+no host. A program of this user's can make a process that looks like the launcher, or run it: what it gets is an
+address opened, as when Firefox is closed, and nothing of Firefox.
 The setting switched either way drops the connected host, which connects again in the other mode.
 
 The other browser's tabs, for the application's engine layer (step B4; used only with the application's setting
@@ -119,7 +121,7 @@ LAUNCHER_FILE = "/usr/lib/osyr/osyr-other-browser"   # (the only one served a "p
 LAUNCHER_MODES = (b"--open", b"--link")
 SESSION_ENV = "OSYR_CHAT_SESSION"   # (the assistant's tools carry it: osyr/other_browser.py SESSION_ENV)
 ENVIRON_MAX = 4 << 20      # bytes of a launcher's environment read (a longer one is refused)
-OPENS_MAX, OPENS_WINDOW = 8, 10.0   # person-opens served in any OPENS_WINDOW seconds
+OPENS_MAX, OPENS_WINDOW = 8, 10.0   # person-opens of the launcher taken in any OPENS_WINDOW seconds
 OPEN_WAIT = 5              # seconds the host is waited for a person-open
 # How the host begins an answer to a request (it writes the id first): an open-only host's other lines are never read
 ANSWER_START = re.compile(rb'\{"id": ?(0|[1-9][0-9]{0,15}),')
@@ -673,9 +675,10 @@ def launcher_peer(pid, uid, url):
     args = cmdline(pid)
     while args and not args[-1]:
         args.pop()
-    if not args or len(args) != 3 or args[0] != os.fsencode(LAUNCHER_FILE) or args[1] not in LAUNCHER_MODES:
+    if not args or args[0] != os.fsencode(LAUNCHER_FILE) \
+            or not (len(args) == 3 and args[1] in LAUNCHER_MODES or len(args) == 2 and not args[1].startswith(b"-")):
         return "arguments"
-    if ascii_url(os.fsdecode(args[2])) != url:
+    if not isinstance(url, str) or ascii_url(os.fsdecode(args[-1])) != url:
         return "other_address"
     env = environment(pid)
     if env is None:
@@ -753,7 +756,7 @@ def fx_tab_answer(op, a):
 
 # What the link says to a host on engine.sock besides requests: that it took it, or why it does not (only the refusals
 # a host of the person's own Firefox meets in normal use: another Firefox already linked; any other peer is closed
-# with nothing said; an open-only host is told nothing). The host logs them (falken-browser-host: linked, refused).
+# with nothing said). The host logs them (falken-browser-host: linked, refused).
 HOST_LINKED = b'{"linked": true}\n'
 
 
@@ -972,7 +975,8 @@ class Link:
         self.host = None   # the other browser's host (FirefoxHost), while one is connected with the setting on
         self.opener = None   # the same host while the setting is off (OpenOnlyHost): only for a person-open
         self.opening = 0     # person-opens being served (the idle end waits for them)
-        self.opens = []      # when the last ones were sent to the host (the rate)
+        self.opens = []      # when the last ones were taken (the rate)
+        self.retrying = {}   # (pid, start, url) answered HOST_GONE -> when counted: the launcher asks again
         self.fx_locks = {}  # a Firefox page's key -> its lock (one request at a time per page, as Page.ask)
         self.looked = None  # the browser window sway said was focused last: ("cog", pid, tab) or ("firefox", pid)
         self.watcher = None  # sway's event stream (swaymsg -t subscribe), while the setting is on
@@ -1038,12 +1042,11 @@ class Link:
         if old:
             old.close()
         note("engine_linked", None if full else "open_only")
-        if full:   # (an open-only host is sent nothing but the creates a person-open makes)
-            try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
-                with host.wlock:
-                    conn.sendall(HOST_LINKED)
-            except OSError:
-                pass
+        try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
+            with host.wlock:
+                conn.sendall(HOST_LINKED)
+        except OSError:
+            pass
         self.tend_watch()
         host.reader(self)
 
@@ -1089,19 +1092,30 @@ class Link:
             self.opening += 1
         try:
             url = req["url"]
-            why = "bad_address" if not fx_web(url) else launcher_peer(*peer, url)
+            why = launcher_peer(*peer, url)
             if why:
                 note("open_refused", why)
                 return {"ok": False, "error": "NOT_THE_LAUNCHER"}
-            host = self.firefox() or self.open_only()
-            if host is None:
-                return {"ok": False, "error": "HOST_GONE"}
+            ps = proc_stat(peer[0])
+            key = (peer[0], ps[1] if ps else None, url)
             with self.lock:
                 now = time.monotonic()
                 self.opens = [t for t in self.opens if now - t < OPENS_WINDOW]
-                if len(self.opens) >= OPENS_MAX:
-                    return {"ok": False, "error": "TOO_MANY"}
-                self.opens.append(now)
+                self.retrying = {k: t for k, t in self.retrying.items() if now - t < OPENS_WINDOW}
+                counted = self.retrying.pop(key, None)
+                if counted is None:
+                    if len(self.opens) >= OPENS_MAX:
+                        return {"ok": False, "error": "TOO_MANY"}
+                    self.opens.append(now)
+                    counted = now
+            if not fx_web(url):
+                note("open_refused", "bad_address")
+                return {"ok": False, "error": "BAD_ADDRESS"}
+            host = self.firefox() or self.open_only()
+            if host is None:
+                with self.lock:
+                    self.retrying[key] = counted
+                return {"ok": False, "error": "HOST_GONE"}
             return open_result(host.request({"tabs": "create", "url": url, "active": True}, OPEN_WAIT))
         finally:
             with self.lock:

@@ -1136,10 +1136,19 @@ def setting_off_cases(world, real):
         check("setting off: no Firefox page is listed",
               tab is None or link.answer({"op": "pages", "tab": f"f{tab}"})["pages"] == [])
         check("setting off: the real host connects again, open-only",
-              wait_for(lambda: link.opener is not None and link.opener.pid == real.host_pid, 8)
-              and link.host is None and [e.get("why") for e in world.events("engine_linked")[k:]] == ["open_only"],
+              wait_for(lambda: link.opener is not None and link.opener.pid == real.host_pid
+                       and [e.get("why") for e in world.events("engine_linked")[k:]] == ["open_only"], 8)
+              and link.host is None,
               world.events("engine_linked")[k:])
         check("setting off: no refusal of the host is logged", not world.events("engine_refused")[r:])
+        kept, h, m = link.opener, len(world.host_events()), len(world.events("engine_linked"))
+        check("setting off: the open-only host is told it is linked",
+              wait_for(lambda: world.host_events()[-1].get("event") == "linked", 5), world.host_events()[hk:])
+        h = len(world.host_events())
+        time.sleep(5)
+        check("setting off: it stays connected: no reconnect, no dropped link in 5 s",
+              link.opener is kept and len(world.events("engine_linked")) == m and not world.host_events()[h:],
+              (world.events("engine_linked")[m:], world.host_events()[h:]))
         open_only_cases(world, real)
         person_open_cases(world, real)
         hev = world.host_events()[hk:]
@@ -1296,8 +1305,12 @@ def person_open_cases(world, real):
          lambda: [world.control({"op": "firefox", "tabs": "person-open", "url": other})]),
         ("another program's path, the launcher's arguments", "arguments",
          lambda: ask_as(world, ["--open", other], [other], path=launcher_script(world, "osyr-other-browsex"))),
-        ("the launcher with no mode", "arguments", lambda: ask_as(world, [other], [other])),
+        ("the launcher's --quit", "arguments", lambda: ask_as(world, ["--quit"], [other])),
         ("the launcher's --after-install", "arguments", lambda: ask_as(world, ["--after-install", other], [other])),
+        ("the launcher with two addresses", "arguments", lambda: ask_as(world, [other, other], [other])),
+        ("the launcher with an option first", "arguments", lambda: ask_as(world, ["--new-window", other], [other])),
+        ("the launcher with an option alone", "arguments", lambda: ask_as(world, ["-url=" + other], [other])),
+        ("the bare form, another address", "other_address", lambda: ask_as(world, [url], [other])),
         ("the launcher with one more argument", "arguments", lambda: ask_as(world, ["--open", other, "x"], [other])),
         ("from the assistant", "assistant",
          lambda: ask_as(world, ["--open", other], [other], env={"OSYR_CHAT_SESSION": "/x/chat"})),
@@ -1306,16 +1319,44 @@ def person_open_cases(world, real):
         ("another address than its command line", "other_address",
          lambda: ask_as(world, ["--open", url], [other])),
     ]
-    for bad in ("file:///etc/passwd", "javascript:alert(1)", "about:config", "https://user:pw@refused-address.example/",
-                "https://refused-address.example/\x01", "https://refused-address.example/a b"):
-        refused.append((f"the address {bad!r}", "bad_address", lambda bad=bad: ask_as(world, ["--open", bad], [bad])))
     for label, why, run in refused:
+        link.opens = []
         n, k = len(creates()), len(world.events("open_refused"))
         out = run()
         time.sleep(0.05)
         check(f"person-open refused: {label}", out == [no] and len(creates()) == n
               and [e.get("why") for e in world.events("open_refused")[k:]] == [why],
               (out, world.events("open_refused")[k:]))
+    # an address the link's rule refuses, from the launcher itself: BAD_ADDRESS, never sent on
+    # (an address the launcher would percent-encode is not the one in its command line)
+    for raw in ("https://refused-address.example/\x01", "https://refused-address.example/a b"):
+        link.opens = []
+        n = len(creates())
+        out = ask_as(world, ["--open", raw], [raw])
+        check(f"person-open refused: the address {raw!r} as it stands", out == [no] and len(creates()) == n, out)
+    for bad in ("file:///etc/passwd", "javascript:alert(1)", "about:config", "https://user:pw@refused-address.example/"):
+        link.opens = []
+        n, k = len(creates()), len(world.events("open_refused"))
+        out = ask_as(world, ["--open", bad], [bad])
+        check(f"person-open: BAD_ADDRESS for {bad!r}", out == [{"ok": False, "error": "BAD_ADDRESS"}]
+              and len(creates()) == n and len(link.opens) == 1
+              and [e.get("why") for e in world.events("open_refused")[k:]] == ["bad_address"], out)
+    link.opens = []
+    bad = "file:///etc/passwd"
+    out = ask_as(world, ["--open", bad], [bad] * 10)
+    check("person-open: failing ones are bounded too", out == [{"ok": False, "error": "BAD_ADDRESS"}] * 8
+          + [{"ok": False, "error": "TOO_MANY"}] * 2, out)
+    link.opens = []
+    for args, asked in ([[url], url], [["HTTPS://es.wikipedia.org/wiki/Espa\u00f1a"],
+                                        "https://es.wikipedia.org/wiki/Espa%C3%B1a"]):
+        n = len(creates())
+        out = ask_as(world, args, [asked])
+        check(f"person-open: the bare form is served ({args[0][:30]!r})", out == [{"ok": True}]
+              and [m.get("url") for m in creates()[n:]] == [asked], out)
+    n = len(creates())
+    out = ask_as(world, [url], env={"FAKE_REAL": "1"})
+    check("person-open: the bare launcher's own hand_over gets the tab made", out == [True]
+          and len(creates()) == n + 1, out)
     check("person-open: no address in the link's log", "refused-address" not in log_text(world)
           and "example.org" not in log_text(world) and "private-tab" not in log_text(world))
 
@@ -1341,8 +1382,14 @@ def person_open_cases(world, real):
     n = len(creates())
     out = ask_as(world, ["--open", url], [url])
     link.opener = saved
-    check("person-open: no host: HOST_GONE at once, not counted in the rate",
-          out == [{"ok": False, "error": "HOST_GONE"}] and len(creates()) == n and link.opens == [], out)
+    check("person-open: no host: HOST_GONE at once, counted", out == [{"ok": False, "error": "HOST_GONE"}]
+          and len(creates()) == n and len(link.opens) == 1, out)
+    saved, link.opener = link.opener, None
+    link.opens, link.retrying = [], {}
+    out = ask_as(world, ["--open", url], [url] * 20)
+    link.opener = saved
+    check("person-open: the same launcher asking again after HOST_GONE counts once",
+          out == [{"ok": False, "error": "HOST_GONE"}] * 20 and len(link.opens) == 1, (out[-1:], len(link.opens)))
     real.tab_answer = None
 
 

@@ -454,8 +454,8 @@ def ascii_url(url):
 def hand_over(url):
     """The address to the copy that runs, as a new tab, through the extension and its host (the only way in: it is
     started with --no-remote), whatever the person's setting browser.engine.firefox says: the link's "person-open",
-    which serves only this launcher started with --open or --link and that address. True when the browser made the
-    tab."""
+    which serves only this launcher started with that address, with --open, --link or neither. True when the browser
+    made the tab."""
     try:
         from . import falkencli
         b = falkencli.browser_module("browser_app")
@@ -952,8 +952,8 @@ def launch(argv):
         print("usage: osyr-other-browser [address]", file=sys.stderr)
         return 1
     url = argv[0] if argv else None
-    if url and mode:
-        url = ascii_url(url)
+    if url:
+        url = ascii_url(url)   # (every form: the link compares the same string, browser_link.launcher_peer)
     stay = os.environ.get(STAY_ENV) == "1"
     try:
         check_address(url, os.environ)

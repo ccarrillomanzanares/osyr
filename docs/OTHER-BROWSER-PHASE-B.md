@@ -138,20 +138,22 @@ link itself):
   `stub_pair_cases`).
 - **The setting off** (§10.1): the link lets a connected host go as soon as the setting is read off and takes it back
   **open-only** (`browser_link.OpenOnlyHost`, kept in `Link.opener`, never `Link.host`; the same peer check and
-  one-host rule). Every op answers as with no host. It is sent only the `create` of a person-open (not even
-  `{"linked": true}`, so the host's log says "linked" at the first such request); a line from it is parsed only when it
+  one-host rule). Every op answers as with no host. It is sent `{"linked": true}` like every accepted host, then only
+  the `create` of a person-open; a line from it is parsed only when it
   begins as the answer to a create still waited for, and only ok or a code of that is kept, so the `docs` events are
   dropped unread. The setting switched on drops it, and it connects again in full. Tests `setting_off_cases`,
   `open_only_cases`, `person_open_cases`.
 - **person-open** (both states of the setting): `{"op": "firefox", "tabs": "person-open", "url": U}` on
   `control.sock`, served only to the launcher (`browser_link.launcher_peer`): this uid; the system Python; the command
   line as `/proc` shows it after `procname.own` (its trailing zeros dropped) exactly
-  `[/usr/lib/osyr/osyr-other-browser, --open|--link, U']`; `ascii_url(U') == U`; no `OSYR_CHAT_SESSION` in
-  `/proc/<pid>/environ`; the same start time before and after; `U` by `fx_web`. Else `NOT_THE_LAUNCHER`; `HOST_GONE`
-  with no host; `TOO_MANY` above 8 in 10 seconds. The answer is `{"ok": true}` or `{"ok": false, "error": CODE}`. The
+  `[/usr/lib/osyr/osyr-other-browser, --open|--link, U']` or `[/usr/lib/osyr/osyr-other-browser, U']` (U' not
+  beginning with "-"); `ascii_url(U') == U` (the launcher makes every form's address ASCII); no `OSYR_CHAT_SESSION` in
+  `/proc/<pid>/environ`; the same start time before and after. Else `NOT_THE_LAUNCHER`. Then `TOO_MANY` above 8 in 10
+  seconds (every one that passed counts, except the same process and address asking again after `HOST_GONE`),
+  `BAD_ADDRESS` when `U` fails `fx_web`, `HOST_GONE` with no host. The answer is `{"ok": true}` or `{"ok": false, "error": CODE}`. The
   launcher (`other_browser.hand_over`) starts the link if need be and tries again on `HOST_GONE` for `HAND_WAIT`; on
-  anything else it shows its notice. An address given without `--open` or `--link` (`osyr-other-browser ADDRESS`) to a
-  running copy is therefore not handed over, whatever the setting. A program of this user that runs the launcher, or
+  anything else it shows its notice. `--after-install ADDRESS` is not one of the forms: that waiter, finding a copy
+  already running, shows the notice. A program of this user that runs the launcher, or
   imitates it, can open an address, as it can when Firefox is closed; it gets nothing of Firefox.
 - A Firefox updated while it runs has a `/proc/<ppid>/exe` ending in ` (deleted)`: its host is refused
   (`parent_program_replaced`) until Firefox is started again (fails closed).

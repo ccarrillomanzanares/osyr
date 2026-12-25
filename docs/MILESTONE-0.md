@@ -4179,8 +4179,6 @@ Tests use stand-ins (`otherbrowser_cases.py`, `otherbrowser_engine_cases.py`).
 
 A link clicked in another program, Super+O or `osyr browser open` while Firefox runs now opens a new tab with
 `browser.engine.firefox` off too. The link takes Firefox's host open-only then (nothing of Firefox is kept or passed
-on) and serves the new control request "person-open" only to the launcher started with `--open` or `--link`
-(docs/OTHER-BROWSER-PHASE-B.md 1.3, docs/SECURITY.md). The launcher uses it in both states of the setting.
-`osyr-other-browser ADDRESS` with no `--open` or `--link` (the menu entry given an address) shows the notice when a
-copy runs. Tests: `tests/otherbrowser_b_cases.py`, `tests/otherbrowser_cases.py`, with stand-ins.
+on) and serves the new control request "person-open" only to the launcher started with `--open`, `--link` or an address
+alone (docs/OTHER-BROWSER-PHASE-B.md 1.3, docs/SECURITY.md). The launcher uses it in both states of the setting. Tests: `tests/otherbrowser_b_cases.py`, `tests/otherbrowser_cases.py`, with stand-ins.
 **Not tested on a real desktop.**

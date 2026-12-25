@@ -2866,19 +2866,22 @@ way to give the running copy an address is link → host → extension. The laun
 `control.sock` (`{"op": "firefox", "tabs": "person-open", "url": ...}`), whatever the setting says.
 
 - **What the open-only host may do.** It is kept apart from the full one: `pages`, `ask`, `exposed`, every tabs op and
-  the focus watcher answer as with no host and the setting off. It is sent nothing but the `create` of a person-open
-  (`{url, active: true}`), not even the link's "linked". Of what it sends, a line is read only when it begins as the
+  the focus watcher answer as with no host and the setting off. It is sent the "linked" line every accepted host gets
+  and then nothing but the `create` of a person-open (`{url, active: true}`). Of what it sends, a line is read only when it begins as the
   answer to a `create` still waited for, and of that answer only ok or an error code is kept: the extension's `docs`
   events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. Switching the setting either way
   drops the connected host, which connects again in the other mode.
 - **Who is served.** This person's process whose program is the system Python, whose command line is exactly
-  `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]`, whose address made ASCII as the launcher makes it is
-  the one asked for, and whose environment has no `OSYR_CHAT_SESSION`; the same process before and after those reads;
-  an http(s) address by the link's own rule; at most 8 in any 10 seconds. Anything else is `NOT_THE_LAUNCHER` or
-  `TOO_MANY`, logged without the address.
+  `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]` or `[/usr/lib/osyr/osyr-other-browser, ADDRESS]`,
+  whose address made ASCII as the launcher makes it is the one asked for, and whose environment has no
+  `OSYR_CHAT_SESSION`; the same process before and after those reads. Anything else is `NOT_THE_LAUNCHER`. Of those, at
+  most 8 are taken in any 10 seconds (`TOO_MANY`; the same process asking the same again after "no host yet" counts
+  once), and an address the link's own http(s) rule refuses is `BAD_ADDRESS`, never sent on. Refusals are logged
+  without the address.
 - **What stays.** A program of this user can run the launcher itself, or make a Python process that looks like it (a
   process can rewrite its own command line and environment), and so open an address in the running Firefox, as it can
-  already when Firefox is closed. It gets nothing of Firefox: no tab, no address, no page, only ok or a code.
+  already when Firefox is closed. Faking the command line reaches no further than running the launcher itself: it gets
+  nothing of Firefox, no tab, no address, no page, only ok or a code.
 
 **Its cache, and Firefox's cache folder (21 Dec 2026).** Firefox keeps a folder in `$XDG_CACHE_HOME/mozilla`
 (`~/.cache/mozilla`); the VM showed the launcher's Firefox making it there, outside the hidden place, where the

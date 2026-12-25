@@ -1735,6 +1735,11 @@ def launcher_path_cases(tmp):
         falkencli.browser_module = lambda name: link
         ob.launch(["--link", "https://es.wikipedia.org/wiki/Espa\u00f1a"])
         check("link-ascii", link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"], link.tabs)
+        link = Link("ok")
+        falkencli.browser_module = lambda name: link
+        rc = ob.launch(["https://es.wikipedia.org/wiki/Espa\u00f1a"])
+        check("bare-address-handed-over-ascii", rc == 0 and link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"],
+              (rc, link.tabs))
         # what the launcher refuses today (not loosened)
         for url in ("https://a.example?m=x@y.z", "http://my_nas/"):
             for mode in ("--open", "--link"):
