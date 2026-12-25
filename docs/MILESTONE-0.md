@@ -4047,3 +4047,20 @@ program had the mouse, the link was wrapped). Done:
 - help.md ("Copy and paste"), docs/SECURITY.md ("The terminal"), cases in `tests/box_cases.py` and `theme_cases.py`.
 
 Not done: the keys pressed on a real terminal (the tests read the files and run the opener with stand-ins).
+
+## The same editing keys everywhere (for v0.75.0, branch `edit-keys`, 25 Dec 2026)
+
+The owner's request: only Ctrl+C, Ctrl+V, Ctrl+Z and Ctrl+Y, in all places; and copying from Claude Code with the mouse.
+
+- foot: `clipboard-copy-selected=Control+c` (patch 0003), `clipboard-paste=Control+v`, `[mouse] drag-selects=yes`
+  (patch 0004); Ctrl+Shift+C and Ctrl+Shift+V do nothing (`noop`). OSC 52 stays off.
+- Shell: `/usr/share/osyr/edit-keys.bash` (from `~/.bashrc`, and in the box's shell from `osyr/box.py`): undo, redo, the
+  suspend key off only at the prompt, bracketed paste on. A person who changed their `~/.bashrc` keeps it and gets the
+  new one as `.bashrc.osyr-new`.
+- Chat: `osyr/editkeys.py` (readline's undo, a redo of ours), the typing during a turn (`chatline.py`), the floating
+  prompt (`osyr-ask`, which now takes a paste as one line).
+- wmenu patch 0002: Ctrl+V (it was Ctrl+Shift+Y, once), Ctrl+C, Ctrl+X, Ctrl+Z, Ctrl+Y; Esc closes, Ctrl+C no longer.
+- Already right: the browser's pages (WPE WebKit), Firefox, LibreOffice.
+- Tests: `tests/editkeys_cases.py`. An image built before this needs `make foot-dirclean wmenu-dirclean`.
+
+Not done: foot and wmenu built with the patches, and the keys and the mouse on a real desktop.

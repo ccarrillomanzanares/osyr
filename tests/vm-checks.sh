@@ -3659,6 +3659,56 @@ r=$(python3 /tmp/inputrc-test/ask.py /tmp/inputrc-test/real.py | tail -1)
 [ "$r" = n ] && pass inputrc-chat-ignores-home || fail inputrc-chat-ignores-home "the chat's lines answered '$r'"
 rm -rf /tmp/inputrc-test
 
+# --- [edit-keys] Ctrl+Z and Ctrl+Y at the shell's and the chat's prompts, foot's and wmenu's keys (25 Dec 2026) ----
+# foot refuses the names clipboard-copy-selected and drag-selects when it was built without OSYR's patches 0003, 0004
+foot -C -c /etc/xdg/foot/foot.ini >/dev/null 2>&1 && pass edit-keys-foot-ini || \
+    fail edit-keys-foot-ini "$(foot -C -c /etc/xdg/foot/foot.ini 2>&1 | grep -i err | head -2)"
+grep -q OSYR_MENU_COPY_PICKS "$(command -v wmenu)" && pass edit-keys-wmenu || fail edit-keys-wmenu "wmenu without patch 0002"
+cat > /tmp/edit-keys.py <<'PYEOF'
+import os, pty, re, select, sys, time
+CHAT = """import os, sys
+os.environ['INPUTRC'] = '/etc/osyr/inputrc'
+import readline
+sys.path.insert(0, '/usr/lib/osyr')
+from osyr import editkeys
+editkeys.readline_keys()
+with editkeys.no_suspend():
+    print('GOT:' + input('ready> ') + ':')
+"""
+RC = "PS1='ready> '\n. /usr/share/osyr/edit-keys.bash\n"
+def run(argv, *keys):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(argv[0], argv, dict(os.environ, TERM="foot"))
+    out, keys, end, last = b"", list(keys), time.time() + 60, time.time()
+    while time.time() < end:
+        if select.select([fd], [], [], 0.2)[0]:
+            try:
+                out += os.read(fd, 4096)
+            except OSError:
+                break
+            last = time.time()
+        elif b"ready> " in out and time.time() - last > 0.6:
+            if not keys:
+                break
+            os.write(fd, keys.pop(0))
+            last = time.time()
+    os.close(fd)
+    os.waitpid(pid, 0)
+    got = re.findall(rb"GOT:(.*?):", out)
+    return got[-1].decode() if got else repr(out[-200:])
+open("/tmp/edit-keys.rc", "w").write(RC)
+SH = ["bash", "--noprofile", "--rcfile", "/tmp/edit-keys.rc", "-i"]
+print(run(SH, b"printf 'GOT:%s:\\n' one two", b"\x17", b"\x17", b"\x1a", b"\x19", b"\x1a", b"\x1a", b"\r"))
+print(run(["python3", "-c", CHAT], b"one two", b"\x17", b"\x1a", b"\x19", b"\r"))
+print(run(SH, b"sleep 30\r", b"\x1a", b"echo GOT:$(jobs | grep -c Stopped):\r"))
+PYEOF
+python3 /tmp/edit-keys.py > /tmp/edit-keys.out 2>&1
+[ "$(sed -n 1p /tmp/edit-keys.out)" = two ] && pass edit-keys-shell || fail edit-keys-shell "$(sed -n 1p /tmp/edit-keys.out)"
+[ "$(sed -n 2p /tmp/edit-keys.out)" = "one " ] && pass edit-keys-chat || fail edit-keys-chat "$(sed -n 2p /tmp/edit-keys.out)"
+[ "$(sed -n 3p /tmp/edit-keys.out)" = 1 ] && pass edit-keys-suspend || fail edit-keys-suspend "$(sed -n 3p /tmp/edit-keys.out)"
+rm -f /tmp/edit-keys.py /tmp/edit-keys.rc /tmp/edit-keys.out
+
 # --- [diag-report] The problem report: a closed list of files, shown and asked before it is sent ----------
 # The receiver is a closed local port (OSYR_DIAG_CONF), so nothing can leave the machine, even if
 # the program is wrong. shell.log (every command the assistant ran) must never be in the bundle.
