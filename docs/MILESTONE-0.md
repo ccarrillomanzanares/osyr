@@ -4089,6 +4089,9 @@ places; and copying from Claude Code with the mouse.
 - After the review (25 Dec 2026): a paste during a turn sends nothing; what was typed or pasted before a [y/N] never
   answers it (chat, `osyr` commands, `osyr-install`, `osyr-diag`); held keys copy or paste once; a held mouse press is
   dropped when the window changes size; the suspend key comes back in the shell left with Ctrl+D.
+- The prompts that were left (25 Dec 2026, branch `prompts-76`): the same rule in `osyr-firstboot`, `osyr-hwtest`
+  (`yesno.typed`, which now takes the answer to give when keys do not stop: a no also for a [Y/n]), `osyr-console` and
+  the call window (`editkeys.fresh`). Cases in `tests/editkeys_cases.py`; not tried on a real desktop or a built image.
 
 **The end of a session and the other browser** (`fx-quit`): Firefox ESR does not write its windows down on SIGTERM,
 so `other_browser.quit_in_order` asks each window to close (at most 15 s; SIGTERM and the save of before the closing put

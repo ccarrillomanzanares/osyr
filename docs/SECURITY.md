@@ -832,8 +832,12 @@ While the chat answers (`chatline.TypeAhead`), only an Enter pressed by itself s
 line breaks inside a paste, marked or not (several characters read at once), are spaces. A question that approves
 something is answered only by keys pressed after it is on the screen: the chat (`typed_answer`), the `osyr` commands
 (`yesno.typed`), `osyr-install` and `osyr-diag` drop what was waiting, and the rest of a long paste, just before they
-ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at the question waits for Enter. The
-floating prompt's questions keep the vault's rule (one letter pressed alone). What stays: text pasted while another
+ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at the question waits for Enter. So do
+`osyr-firstboot` and `osyr-hwtest`; the start-up window (`osyr-console`: a pasted "shell" does not open a terminal) and
+the call window ("y = verify", and a group's admit or deny) also drop what was waiting before they ask, and the call
+window takes those keys only while the question is on the screen. The floating prompt's questions keep the vault's rule
+(one letter pressed alone). Not covered: a paste made at the start-up or call window's question itself (plain lines, its
+own line break answers); password prompts and the typed-back recovery phrase (a stale line cannot know it). What stays: text pasted while another
 program runs in a terminal goes to that program, and what it leaves unread runs when the shell's prompt returns; a
 shell that is not OSYR's (a box's `sh`, a remote computer's) and a program with a question of its own follow their own
 rules; a box's bash has OSYR's keys only when it is opened with `osyr box shell`.
