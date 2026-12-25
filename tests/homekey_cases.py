@@ -10,6 +10,7 @@ import ctypes
 import json
 import os
 import shutil
+import signal
 import re
 import subprocess
 import sys
@@ -992,15 +993,80 @@ m.process(5202, 1002)
 m.terms.clear()
 res = pam(m, "close", "bo")
 check("grace-bounded", res["ok"] and not loaded(m, "bo") and m.terms == [5202] and m.kills == [5202]
-      and abs(sum(m.sleeps) - 5) < 0.01 and any("killed" in x for x in m.logs), (res, m.terms, m.kills, sum(m.sleeps)))
-# a process that ended and waits for its parent is not waited for
+      and abs(sum(m.sleeps) - 5) < 0.2 and any("killed" in x for x in m.logs), (res, m.terms, m.kills, sum(m.sleeps)))
+# a zombie is not waited for, but gets every signal; one whose first thread ended while others run is running
 pam(m, "open", "bo", (PW,))
-m.process(5203, 1002)
-with open(m.path("/proc/5203/status"), "w") as f:
-    f.write("Name:\tx\nState:\tZ (zombie)\nUid:\t1002\t1002\t1002\t1002\n")
+m.process(5203, 1002, state="Z (zombie)")
+for x in (m.sleeps, m.terms, m.kills):
+    x.clear()
+check("grace-zombie-not-waited", pam(m, "close", "bo")["ok"] and not m.sleeps and not loaded(m, "bo")
+      and m.terms == [5203] and m.kills == [5203], (m.sleeps, m.terms, m.kills))
+pam(m, "open", "bo", (PW,))
+m.process(5210, 1002, state="Z (zombie)", threads=2)
+for x in (m.sleeps, m.terms, m.kills):
+    x.clear()
+check("grace-dead-leader-live-thread", pam(m, "close", "bo")["ok"] and m.terms == [5210] and m.kills == [5210]
+      and abs(sum(m.sleeps) - 5) < 0.2, (sum(m.sleeps), m.terms, m.kills))
+# the same with a real process of this test: only its own pid is ever signalled
+child = subprocess.Popen([sys.executable, "-I", "-c", "import ctypes, threading, time\n"
+                          "threading.Thread(target=time.sleep, args=(60,)).start()\n"
+                          "print('up', flush=True)\nctypes.CDLL(None).syscall(60, 0)"], stdout=subprocess.PIPE)
+try:
+    child.stdout.readline()
+    for _ in range(200):
+        with open(f"/proc/{child.pid}/status") as f:
+            if "State:\tZ" in f.read():
+                break
+        time.sleep(0.01)
+    with open(f"/proc/{child.pid}/status") as f:
+        zed = "State:\tZ" in f.read()
+    check("real-dead-leader-is-running", zed and not homekey.ended(f"/proc/{child.pid}"), zed)
+    check("real-dead-leader-signalled", homekey.System().signal_pid(child.pid, os.getuid(), signal.SIGKILL))
+    for _ in range(200):
+        if homekey.ended(f"/proc/{child.pid}"):
+            break
+        time.sleep(0.01)
+    check("real-zombie-has-ended", homekey.ended(f"/proc/{child.pid}"))
+finally:
+    child.kill()
+    child.wait()
+check("real-gone-has-ended", homekey.ended(f"/proc/{child.pid}"))
+# the time is a limit by the clock, whatever a look costs, and one for the whole run (a sweep of two people)
+m = passwd_machine()
+call(m, "create", ("ana",), (PW,))
+pam(m, "open", "ana", (PW,))
+pam(m, "open", "bo", (PW,))
+m.process(5400, 1001)
+m.process(5401, 1002)
+m.lag = 0.5
 m.sleeps.clear()
-check("grace-zombie", pam(m, "close", "bo")["ok"] and not m.sleeps and not loaded(m, "bo"), m.sleeps)
-shutil.rmtree(m.path("/proc/5203"))
+res = call(m, "sweep")
+check("grace-clock-bound-whole-sweep", sorted(res["locked"]) == ["ana", "bo"] and m.monotonic() <= 5.7
+      and sorted(m.terms) == [5400, 5401] and sorted(m.kills) == [5400, 5401], (res, m.monotonic(), m.terms, m.kills))
+# logind that does not answer never keeps the kill from coming
+m = passwd_machine()
+pam(m, "open", "bo", (PW,))
+m.process(5410, 1002)
+real_run = m.run
+waits = []
+
+
+def hangs(argv, data=None, timeout=60):
+    if argv[0] == m.LOGINCTL:
+        waits.append(timeout)
+        raise subprocess.TimeoutExpired(argv, timeout)
+    return real_run(argv, data, timeout)
+
+
+m.run = hangs
+res = pam(m, "close", "bo")
+check("kill-despite-logind", res["ok"] and m.kills == [5410] and not loaded(m, "bo") and waits == [10], (res, waits))
+with open(os.path.join(ROOT, "package/osyr-pam-home/src/pam_osyr_home.c")) as f:
+    pam_ms = int(re.search(r"#define OSYR_TIMEOUT_MS (\d+)", f.read()).group(1))
+with open(os.path.join(ROOT, "board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty")) as f:
+    getty_s = int(re.search(r"SWEEP_WAIT=\$\{OSYR_SWEEP_TIMEOUT:-(\d+)\}", f.read()).group(1))
+hk = homekey.Homekey
+check("kill-within-callers-time", (hk.LOGINCTL_WAIT + hk.KILL_GRACE) * 2 < pam_ms / 1000 and hk.KILL_GRACE * 2 < getty_s)
 # a session of the person that begins during the wait: close and sweep kill nothing and keep the key; lock goes on
 for cmd in ("close", "sweep", "lock"):
     m = passwd_machine()

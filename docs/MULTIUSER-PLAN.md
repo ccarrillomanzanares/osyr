@@ -317,10 +317,14 @@ shipped for the administrator's diagnosis and the tests only. Only root adds and
   moving parts for the same walk. No polling anywhere: the session already knows the moment the home opened.
 - **Lock** (`close` and `lock <uid>`): kills the uid's remaining processes (`loginctl terminate-user`, SIGTERM to
   every process with that uid, cron jobs included (they run in `crond.service`, not in the person's session), up to 5 s
-  for them to finish what they are writing, since 25 Dec 2026, then SIGKILL of what is left), removes
+  for them to finish what they are writing, since 25 Dec 2026, then SIGKILL of every one there is), removes
   the key, and retries once after 2 s if the kernel says "files busy"; a home still busy is logged and shown by
   `osyr security status`. `KillUserProcesses=yes` for people (today only for `osyr-greeter`,
   `etc/systemd/logind.conf.d/osyr-greeter.conf:5-6`): logging out ends the person's terminal jobs too (help.md says so).
+  The 5 s are for the whole run of the helper, a sweep of several people included. If the person logs in again in those
+  5 s, `close` and `sweep` stop there: nothing is killed and the key stays, so a program of the old session that ignores
+  SIGTERM goes on running in the new one (it is theirs, and ends with it). The longest log-out: 15 s for the other
+  browser (`other_browser.quit_in_order`), up to 10 s if logind does not answer, 5 s here and 2 s if the home is busy.
 - **Sweep** (`osyr-homekey sweep`): removes the key of every person who has a key file and **no logind session**
   (killing their leftover processes first). Runs when the login screen (re)appears (`osyr-getty` before starting
   greetd), on a 1-minute timer, and at boot. Locking never relies on `user-runtime-dir@` (lingering keeps it alive);

@@ -1215,10 +1215,10 @@ def policy_cases():
     # says the Terms are accepted on the person's behalf
     check("policy-welcome-window-off", prefs.get("datareporting.policy.dataSubmissionPolicyBypassNotification") ==
           {"Value": True, "Status": "locked"} and "SkipTermsOfUse" not in p)
-    # the windows of last time: the person's setting, never ours; only the "ask after several crashes" default
+    # the windows of last time: the person's setting and Firefox's own defaults, nothing of ours
     check("policy-reopening-is-the-persons", "browser.startup.page" not in prefs and "Homepage" not in p
           and "SanitizeOnShutdown" not in p and "PrivateBrowsingModeAvailability" not in p
-          and prefs.get("browser.sessionstore.max_resumed_crashes") == {"Value": -1, "Status": "default"})
+          and not any("sessionstore" in k for k in prefs))
     check("policy-developer-tools-off", p.get("DisableDeveloperTools") is True)
     check("policy-history-on", "SanitizeOnShutdown" not in p and "DisableFormHistory" not in p
           and "DisablePrivateBrowsing" not in p)
@@ -1242,6 +1242,7 @@ int main(int c, char **v) {
     for (int i = 0; i < 3000; i++) {
         if (got) { put("term"); got = 0; if (strcmp(v[2], "deaf")) return 0; }
         if (!strcmp(v[2], "good") && !access(p, F_OK)) return 0;
+        if (!strcmp(v[2], "slow") && !access(p, F_OK)) { char q[5000]; snprintf(q, sizeof q, "%s/closed", dir); if (!access(q, F_OK)) return 0; }
         usleep(10000);
     }
     return 3;
@@ -1269,15 +1270,22 @@ def quit_cases(tmp):
     open(sm, "w").write("""#!/bin/sh
 echo "$@" >> "$FOX_DIR/asked"
 case "$*" in
-    *kill) : > "$FOX_DIR/close" ;;
+    *kill) : > "$FOX_DIR/close"; [ -z "$FOX_SAVES" ] || printf 'mozLz40\\000only one' > "$FOX_SAVES" ;;
     *get_tree) [ -n "$FOX_GONE" ] && exit 1
-        if [ -e "$FOX_DIR/close" ] && [ -z "$FOX_STUCK" ]; then echo '{"nodes": []}'
+        if [ -n "$FOX_SLOW" ] && [ -e "$FOX_DIR/close" ]; then       # (one window fewer each half second, from 5)
+            [ -e "$FOX_DIR/t0" ] || date +%s%N > "$FOX_DIR/t0"
+            n=$((5 - ($(date +%s%N) - $(cat "$FOX_DIR/t0")) / 500000000)); out=
+            while [ $n -gt 0 ]; do out="$out{\\"pid\\": $FOX_PID, \\"nodes\\": []},"; n=$((n - 1)); done
+            [ -n "$out" ] || : > "$FOX_DIR/closed"
+            echo "{\\"nodes\\": [$out{}]}"
+        elif [ -n "$FOX_HANGS" ] && [ -e "$FOX_DIR/close" ]; then exec sleep 5
+        elif [ -e "$FOX_DIR/close" ] && [ -z "$FOX_STUCK" ]; then echo '{"nodes": []}'
         else echo "{\\"nodes\\": [{\\"pid\\": $FOX_PID, \\"nodes\\": []}]}"; fi ;;
 esac
 """.replace("\\\\", "\\"))
     os.chmod(sm, 0o755)
-    saved, env0 = (ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN), dict(os.environ)
-    ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN = 0.5, 0.9, 1.4, 0.6
+    saved, env0 = (ob.STUCK, ob.NO_SCREEN), dict(os.environ)
+    ob.STUCK, ob.NO_SCREEN = 0.7, 0.6
     os.environ.update(HOME=home, OSYR_FIREFOX_BASE=base_, OSYR_FIREFOX_UID=str(os.getuid()), SWAYSOCK="/x",
                       XDG_STATE_HOME=os.path.join(d, "state"), PATH=bin_ + ":" + os.environ["PATH"])
     profile = ob.profile_path()
@@ -1291,7 +1299,7 @@ esac
         os.makedirs(fd)
         open(os.path.join(profile, "prefs.js"), "w").write(
             f'user_pref("browser.startup.page", {3 if reopen else 1});\n')
-        for k in ("FOX_STUCK", "FOX_GONE"):
+        for k in ("FOX_STUCK", "FOX_GONE", "FOX_SAVES", "FOX_SLOW", "FOX_HANGS"):
             os.environ.pop(k, None)
         os.environ.update(env, FOX_DIR=fd)
         log = os.path.join(d, "state", "osyr", "other-browser.log")
@@ -1321,7 +1329,39 @@ esac
               and r["s"] < 2, (r, rc, left))
         r, rc, left, tr, asked = run("ok", reopen=False, FOX_STUCK="1")
         check("quit-stuck-not-reopening-asked-twice", r["code"] == "TERMINATED" and asked.count("kill") == 2
-              and 1.2 <= r["s"] < 3, (r, asked))
+              and 1.4 <= r["s"] < 3, (r, asked))
+        # windows that go on closing, slower in all than STUCK, are let work
+        r, rc, left, tr, asked = run("slow", FOX_SLOW="1")
+        check("quit-slow-not-signalled", r["code"] == "OK" and rc == 0 and "term" not in left and r["s"] > 1.5, (r, rc, left, tr))
+        # a save made while they closed: the one from before is put back after SIGTERM
+        sav = os.path.join(profile, ob.SAVED)
+        os.makedirs(os.path.dirname(sav))
+        every = b"mozLz40\0every window"
+
+        def save(data):
+            with open(sav, "wb") as f:
+                f.write(data)
+        save(every)
+        r, rc, left, tr, asked = run("ok", FOX_STUCK="1", FOX_SAVES=sav)
+        check("quit-put-back", r["code"] == "TERMINATED" and open(sav, "rb").read() == every and tr["put_back"] is True
+              and tr["saved_age"] == 0 and os.stat(sav).st_mode & 0o777 == 0o600
+              and os.listdir(os.path.dirname(sav)) == ["recovery.jsonlz4"], (r, tr))
+        r, rc, left, tr, asked = run("ok", FOX_STUCK="1")
+        check("quit-put-back-not-needed", tr["put_back"] is False and open(sav, "rb").read() == every, tr)
+        r, rc, left, tr, asked = run("good", FOX_SAVES=sav)
+        check("quit-clean-end-not-touched", r["code"] == "OK" and open(sav, "rb").read() != every and not tr["put_back"], tr)
+        save(every)
+        r, rc, left, tr, asked = run("ok", reopen=False, FOX_STUCK="1", FOX_SAVES=sav)
+        check("quit-not-reopening-not-put-back", open(sav, "rb").read() != every and tr["saved_age"] is None, tr)
+        final = os.path.join(profile, "sessionstore.jsonlz4")
+        open(final, "w").close()
+        check("put-back-not-over-a-final-state", not ob.put_back(profile, every) and open(sav, "rb").read() != every)
+        os.unlink(final)
+        save(b"not a save")
+        check("saved-windows-only-its-format", ob.saved_windows(profile) == (None, None))
+        os.unlink(sav)
+        r, rc, left, tr, asked = run("deaf", wait=1.5, FOX_HANGS="1")
+        check("quit-bounded-with-a-hung-sway", r["code"] == "STILL_RUNNING" and r["s"] < 2.2, (r, tr))
         r, rc, left, tr, asked = run("deaf", wait=2.0, FOX_STUCK="1")
         check("quit-deaf-bounded-no-sigkill", r["code"] == "STILL_RUNNING" and rc is None and "term" in left
               and 2.0 <= r["s"] < 3.5 and tr["code"] == "STILL_RUNNING" and tr["sigterm"], (r, rc, left, tr))
@@ -1352,7 +1392,7 @@ esac
         open(os.path.join(profile, "prefs.js"), "w").write('user_pref("browser.startup.page", 3);\n')
         check("restores-setting", ob.restores(profile))
     finally:
-        ob.STALL, ob.ASK_AGAIN, ob.GIVE_UP, ob.NO_SCREEN = saved
+        ob.STUCK, ob.NO_SCREEN = saved
         os.environ.clear()
         os.environ.update(env0)
 
@@ -1410,8 +1450,15 @@ def stop_order_cases():
     check("stop-unit-per-person", "\nWants=osyr-other-browser-quit@%i.service\n" in
           read(os.path.join(d, "user@.service.d/osyr-other-browser.conf")))
     ses = read(os.path.join(OVERLAY, "usr/bin/osyr-session"))
-    check("session-waits-for-browser", ses.count("\n    browser_quit\n") == 2
+    check("session-waits-for-browser", ses.count("\n    browser_quit\n") == 1
           and ses.index("\n    browser_quit\n") > ses.index("\nran=$(("))
+    # (after osyr-logout, which did it already, never a second wait)
+    check("session-no-second-wait", ses.count('\n    [ "$logged_out" = asked ] || browser_quit\n') == 1)
+
+
+def restore_words_cases():
+    text = " ".join(read(os.path.join(OVERLAY, "usr/share/osyr/help.md")).split())
+    check("help-restore-no-overclaim", "normally keeps them all, though what you did in the last seconds may be missing" in text)
 
 
 def image_cases():
@@ -1510,6 +1557,7 @@ def main():
         quit_cases(tmp)
         place_cases()
         stop_order_cases()
+        restore_words_cases()
         image_cases()
         doc_cases()
     finally:

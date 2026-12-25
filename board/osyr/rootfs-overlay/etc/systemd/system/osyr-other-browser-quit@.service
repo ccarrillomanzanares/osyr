@@ -14,6 +14,9 @@ Wants=osyr-session-end.target
 After=user@%i.service osyr-session-end.target
 RequiresMountsFor=/home
 
+# How long it can hold a power-off: 15 s for a browser that does not end (quit_in_order's own limit). TimeoutStopSec is for
+# a command that hangs, and systemd counts it again in each step (ExecStop, then SIGTERM, then SIGKILL): 20 s, and in
+# theory up to 60.
 [Service]
 Type=oneshot
 RemainAfterExit=yes
