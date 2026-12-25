@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: acf38471
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -209,6 +209,9 @@ workspace, before the assistant ([[desktop]]). It does nothing if the person's f
 `~/.local/state/osyr/firstboot-done` exists, unless run with `--force`. It writes that file when it ends well; the
 installer writes it too, for the first person, when it carried every answer of the stick's first start
 ([[install-and-first-start#carry|above]]), so that person is asked nothing again.
+
+Every question is answered only by keys pressed after it (`ask` in the program, through `yesno.typed`; v0.76.0). The
+"Press Enter" of the first notice is asked again while keys keep coming, and a "[Y/n]" question then counts as no.
 
 It works in one of two **modes**, from `mode()`:
 

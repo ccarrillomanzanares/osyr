@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: 2abd9e81
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -189,8 +189,8 @@ The version it shows is `newest()` from `changes.md`, falling back to the image'
 
 | File | What it gives |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no. `typed()` asks a command's question in place of `input()`: only keys pressed after the question count, and a pasted text waits for Enter |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | reads a password showing one `*` per character; Backspace and Ctrl+U work |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no. `typed()` asks a command's question in place of `input()`: only keys pressed after the question count, and a pasted text waits for Enter. When keys keep coming, the answer is `stuck` (empty, or "n" where the default is yes) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | reads a password showing one `*` per character; Backspace and Ctrl+U work. What was typed or pasted before the prompt is dropped, and keys that do not stop are waited out (v0.76.0), so one paste cannot answer a password and its repeat |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gives the process its own name in `ps`, `pgrep` and `top`, so that `pkill python3` never ends the assistant or OSYR's services |
 
 `procname.own` writes the kernel's short name (`/proc/self/comm`, 15 bytes) and then the command line in the process's

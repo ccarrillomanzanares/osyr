@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: acf38471
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -228,9 +228,28 @@ assistant reads and acts through a **web extension** that runs inside each page,
   else ten minutes; at most five windows per tab, whatever the host or port. Unpatched cog cancels such a load.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
-or words, then runs `osyr browser open`, the same entry point as the assistant. With its one option, `--new-tab`
+or words, then runs `osyr browser open`, the same entry point as the assistant (which browser it opens: [[falken-apps#routing]]).
+When it was started from a window of the Falken browser, it sets `OSYR_BROWSER_KEEP=cog`, and the tab bar does the
+same ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar}}): what is typed there stays there. With its one option, `--new-tab`
 (Super+T, Ctrl+T in a browser window, the tab bar's "+"), the menu comes empty, ignoring any window, and what is
 typed opens in a new tab (`osyr browser open --new-tab`).
+
+### Which browser an open goes to {#routing}
+
+*New in v0.76.0.* Once Firefox is installed it is "the browser" ([[the-box#other-browser-main]]), and
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#open_}} routes each open. Without Firefox,
+with `OSYR_BROWSER_KEEP=cog`, or when Firefox cannot be used, the Falken browser does it as before.
+
+| Who opens, and what | Where it goes |
+| --- | --- |
+| anyone, no address or only the name of the other browser | Firefox is shown, started if needed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| the person (Super+O, a terminal's link, `osyr browser open`, a view's button), an address | the launcher's `--open` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}), in both states of the setting below |
+| the assistant, an address, the setting on | Firefox, through the tools; started with no address first if closed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), and a restored tab is never written over |
+| the assistant, an address, the setting off | the Falken browser: Firefox takes no address from the assistant |
+
+A command counts as the assistant's when the chat's environment variables are set, unless it comes from a view's button.
+If the person's open reaches a running Firefox that cannot be given the address, the result says so
+(`delivered: false`).
 
 **Staying where the person is.** When the person spoke or typed from another window ([[voice-anywhere#away]]), the chat
 sets `FALKEN_STAY=1` in the application's environment. `quiet()` in
@@ -308,25 +327,44 @@ has the focus, whatever its site; a held key pastes once. A box ticked, a choice
 
 ## The other browser, Firefox {#firefox}
 
-The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#other-browser]]), but only when the person turns it on. The setting is `browser.engine.firefox`, off by default, kept in `~/.local/share/falken/browser/engine.conf` (a folder the box and the file tools never see). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} counts it as on only when that file is a plain file of the person's own that nobody else can write, no longer than 4,096 bytes, and the last line about the setting says `on`. The person changes it with `osyr browser engine firefox on` or `off`; plain `osyr browser engine` shows the state. This command is theirs alone: `falkencli.py` answers `USER_ONLY` when it comes with `--json` or without a terminal, and `osyr-chat` refuses any extra word after `browser engine` ([[assistant]]), because a page could talk the assistant into widening its own reach. With the setting off nothing below runs and every tool works as before.
+The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#other-browser]]), but only when the person turns it on. The setting is `browser.engine.firefox`, off by default, kept in `~/.local/share/falken/browser/engine.conf` (a folder the box and the file tools never see). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} counts it as on only when that file is a plain file of the person's own that nobody else can write, no longer than 4,096 bytes, and the last line about the setting says `on`. The person changes it with `osyr browser engine firefox on` or `off`; plain `osyr browser engine` shows the state. This command is theirs alone: `falkencli.py` answers `USER_ONLY` when it comes with `--json` or without a terminal, and `osyr-chat` refuses any extra word after `browser engine` ([[assistant]]), because a page could talk the assistant into widening its own reach. With the setting off the assistant's tools do not touch Firefox and work as before; the one thing left is that an address the person opens reaches a running Firefox ([[falken-apps#person-open]]).
 
 - **The extension** is in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, no private windows, one background script that keeps a native port open and one port per page. In each page of an http(s) address (main frame only) run `policy.js` (a port of `policy.c`, so the same password, code and card fields are refused), `reader.js` (the very file cog's extension uses) and `content.js`. `rules.js` holds the checks as plain functions so that the tests can run them. `firefox/pack.py` packs them into one file, `/usr/share/osyr/firefox/falken-browser.xpi`, which the other browser's policy installs ([[the-box#other-browser]]). A page that Firefox keeps for "back" lets go of its port (`pagehide`) and links again when it is shown (`pageshow`), so a tab never holds a second, silent document. The background's `create` brings the new tab to the front and answers whether Firefox says it is in front; if it is not, `browser open` says so (`FX_BEHIND`). The open reads the new tab by its id; the next read says it shows the tab on show (`FX_READ_NOT_NEW`), and numbered items stay bound to the document last read (`NO_SUCH_ITEM`, "read again"). Because that welcome window is off, a new tab normally comes to the front; the "stays behind" hints are the fallback for any other window of the browser's own.
 - **The native host**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, is started by Firefox itself through the manifest {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, which allows only that extension. It listens on nothing: it connects out to the link and relays one JSON message each way. Whatever the extension sends is treated as untrusted: only a known shape, an answer to a request still waiting, or a list of documents is passed on, and addresses must be http(s).
-- **The link** gets a third socket, `engine.sock`, in the same private folder as the others. `Link.engine_came` refuses every host while the setting is off. Otherwise `host_peer` accepts a process only if it has the person's user id, is the system Python running exactly the host file with the manifest and the extension id as its arguments, and its parent is the person's Firefox: a program in `/home/.osyr/firefox` that only the installer's account owns, started with exactly the arguments the launcher gives. Mozilla's `firefox` file is a small stub that turns into `firefox-bin` in the same process, so `firefox_launched_as` accepts the program as itself, or the stub next to its `firefox-bin`. A page of Firefox is known as `fx.<tab>.<document>`, its tab as `f<number>`, and the link masks what a vault filled in the same way as for cog.
-- **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, otherwise cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`. The first tool call starts the link and waits for it up to 30 seconds (`LINK_WAIT`), but stops waiting as soon as it answers, so a slow computer no longer fails with "the link did not start".
+- **The link** gets a third socket, `engine.sock`, in the same private folder as the others. `host_peer` accepts a process only if it has the person's user id, is the system Python running exactly the host file with the manifest and the extension id as its arguments, and its parent is the person's Firefox: a program in `/home/.osyr/firefox` that only the installer's account owns, started with exactly the arguments the launcher gives. Mozilla's `firefox` file is a small stub that turns into `firefox-bin` in the same process, so `firefox_launched_as` accepts the program as itself, or the stub next to its `firefox-bin`. A page of Firefox is known as `fx.<tab>.<document>`, its tab as `f<number>`, and the link masks what a vault filled in the same way as for cog. While the setting is off the same host is accepted only to open addresses ([[falken-apps#person-open]]).
+- **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, cog when cog was and has a tab, otherwise the one that has a tab: cog first, or Firefox first once it is "the browser" (v0.76.0). A call marked `OSYR_BROWSER_KEEP=cog` always gets cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`. The first tool call starts the link and waits for it up to 30 seconds (`LINK_WAIT`), but stops waiting as soon as it answers, so a slow computer no longer fails with "the link did not start".
 - **Names.** `browser open` with only a browser's name is not a web search: `browser_name_only` answers `OTHER_BROWSER` for Firefox and `NOT_ON_OSYR` for Chrome, Edge or Safari, and the hint says to open it with `app run Other browser`. More words ("firefox download") are still a search.
 - **The setting is the person's.** `osyr browser engine firefox on|off` is refused for a program (no terminal). In the chat the assistant may ask for it, and the person answers a question whose words OSYR fixes ([[assistant#tools]]); only their yes writes the setting.
 - **The link says what it did; the host logs only that.** New in v0.72.0. A link that takes a host
   sends it the line `{"linked": true}` (`HOST_LINKED`), and one that refuses it, `{"refused": WHY}` with a fixed word
-  (`refuse_word`; `setting_off` or `second_browser`, the only refusals a person's own Firefox meets). The host
+  (`refuse_word`; `second_browser`, the only refusal a person's own Firefox meets now). The host
   ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) logs
-  `linked` when it hears `{"linked": true}` or the link's first request, `refused` with the reason (`link_setting_off`,
+  `linked` when it hears `{"linked": true}` or the link's first request, `refused` with the reason (such as
   `link_second_browser`; once, until a link takes the host again) when it hears a refusal, and a link that closes at
   once with no word (the link restarting, a program that is not the link) as one `dropped` with `link_closed`, never as a
   refusal. Before, the host logged `linked` and `unlinked` every two seconds when the setting was off, and then one
   `unlinked` with `refused`.
 - **The vault fills there too**, with the setting on, by the person's key in the vault's window, only into the active tab of the normal Firefox window looked at last, its top document, and only an entry of exactly that tab's origin ([[everyday-tools#passwords]]). The password goes vault, link, host, background, page script and field in memory only; the link's `fill` path and the host pass refusals as codes and mask every answer. The origin is checked three times with fresh facts: by the vault, by the extension's background (`tabs.get`: active, not private, in the last focused normal window) and by the page's script. A private window is never listed, read or filled: with one in front the vault refuses. When the vault's own window is in front (Super+P), the fill is for the window focused just before it, and a refusal now carries a short word that tells which check refused, in `passwords.log` only (v0.72.0; see [[everyday-tools#passwords]]). After a fill, the same rules as on cog hold (the same reader, the same masking, the same send question). New in v0.72.0: the window the fill follows is looked for only on the vault window's own workspace, and only if that window is really the vault's; and a link that is not OSYR's own gives the refusal `LINK_NOT_OURS`, never "the browser is not open" (details in [[everyday-tools#passwords]]).
 - **For the `front` tool only**, `browser tabs` adds `engine`, `firefox` and `looked_pid` when the chat sets `FALKEN_FRONT=1`, and the chat strips them before anything reaches the model ([[voice-anywhere#front-tool]]).
+
+### An address the person opens: "person-open" {#person-open}
+
+*New in v0.76.0.* With the setting off, the link used to refuse Firefox's host. Now it accepts it **open-only**
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#OpenOnlyHost}}), so that an address the
+person opens can become a new tab in the Firefox that already runs. The open-only host is kept apart (`Link.opener`,
+never `Link.host`): every other request answers as if there were no host, it can only be asked to create a tab, and of
+what it sends only the answer to that request is read, kept as ok or one of a fixed list of codes (`OPEN_CODES`).
+Other lines, such as the extension's lists of pages with their addresses, are dropped without being parsed. It does not
+keep the link running. When the setting changes, the host is dropped and connects again in the other mode.
+
+The request (`{"op": "firefox", "tabs": "person-open", "url": ...}` on `control.sock`) is served, in both states of the
+setting, only to the other browser's launcher
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#launcher_peer}}): same user, the system
+Python, the launcher's exact command line with that very address, and no chat session in its environment. Anyone else
+gets `NOT_THE_LAUNCHER`. Then come a limit of `OPENS_MAX` (8) opens in `OPENS_WINDOW` (10) seconds (`TOO_MANY`), the
+link's own address rule (`BAD_ADDRESS`), and `HOST_GONE` when no host is connected (the launcher asks again, which is
+not counted twice). A program of the same user could imitate the launcher or simply run it: what it gets is an address
+opened, as when Firefox is closed, and nothing of Firefox.
 
 ## The browser's own tab bar {#tabbar}
 
@@ -489,6 +527,6 @@ applications work **without ever saying what they hold**. It has two halves:
   goes through the same host and gets the same `CONFIRM_REQUIRED` answer, but `falkencli.py` asks no yes/no question
   there: the plain-text answer shows what would happen, and the token is only in the `confirm` field of the `--json`
   answer.
-- The other browser is driven only with the person's setting on and only the window they looked at last; the password vault does not fill there.
+- The assistant reads and drives the other browser only with the person's setting on; with it off, the one thing that reaches Firefox is an address the person opens. The password vault fills there only with the setting on.
 - An application is trusted code of the image. The host does not sandbox it; the rule is that it does what it declares.
 - Risk is declared by each application; the host believes it (except for `risk_by_preview`, where the preview decides).

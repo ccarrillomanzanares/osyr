@@ -48,7 +48,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: acf38471
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -312,7 +312,8 @@ never starts it a second time.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
 starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
-assistant offers Enter to open it again, or `shell` to stay in a terminal.
+assistant offers Enter to open it again, or `shell` to stay in a terminal. Since v0.76.0 what was typed or pasted
+before that offer, or before a shell is opened, is dropped (`drop_waiting`), and a pasted line waits for Enter.
 
 ### The person's own services: osyr-user-units {#user-units}
 

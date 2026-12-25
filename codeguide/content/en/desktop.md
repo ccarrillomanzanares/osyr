@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 2abd9e81
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -110,7 +110,7 @@ touchpad, and Xwayland (a helper that lets old X11-only programs run; it starts 
 includes the look, binds the keys, and starts the session's helpers:
 
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
-  browser (Super+T a new tab); Super+Shift+B the other browser ([[the-box#other-browser]]); Super+V the clipboard history; Super+F1 the help; Alt+Tab the window switcher ([[desktop#switcher]]); Print Screen, Shift+Print Screen and Super+Shift+S screenshots ([[desktop#screenshots]]); Super+Space (held) speaks to
+  browser (Super+T a new tab); Super+Shift+B the other browser, which once installed also gets Super+O and Super+T ([[the-box#other-browser-main]]); Super+V the clipboard history; Super+F1 the help; Alt+Tab the window switcher ([[desktop#switcher]]); Print Screen, Shift+Print Screen and Super+Shift+S screenshots ([[desktop#screenshots]]); Super+Space (held) speaks to
   the assistant; Super+Left and Super+Right change the browser's tab (and move the focus on any other window), Super+Shift+O shows
   or hides the address line of the tab bar and Super+Shift+P pins the tab on show ([[falken-apps#tabbar]]); Super+Ctrl+L locks the screen; Super+Shift+E logs out (`osyr-logout`, which asks first and lists
   the open windows, [[login-and-session#logout]]); the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
@@ -233,8 +233,10 @@ go to the program, Alt+drag is the program's and Ctrl+drag selects a rectangle.
   not run anything. {{file:board/osyr/rootfs-overlay/etc/inputrc}} turns it on for every program that reads lines with
   [[glossary#readline|readline]], and `/etc/osyr/inputrc` for the chat. In the chat, `chatline.py` handles typing and
   pasting while the assistant works ([[assistant#waiting]]).
-- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a yes-or-no question, so only keys
-  pressed after it answer it (how the `osyr` commands ask is in [[osyr-cli]]).
+- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a question, so only keys
+  pressed after it answer it. Since v0.76.0 it waits for 150 ms of silence (a held key repeats every 33 to 40 ms), and
+  the same rule covers the first start, the hardware test, the console you get on leaving the assistant, password
+  prompts and the call window (how the `osyr` commands ask is in [[osyr-cli]]).
 
 ## Screenshots {#screenshots}
 
@@ -350,7 +352,7 @@ only the claims that are true on this computer (an encrypted home, no online acc
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot. Its programs are ordinary ones when memory runs out (100, [[login-and-session#memory]]), except in the chat's own terminal |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; OSC 52 (a program reading or filling the clipboard) off and the terminal's own notices showing nothing, and the copy, paste and drag keys of [[desktop#editkeys]], because a program of the box runs in foot too ([[the-box#terminal]]); `pipe-visible` bound to a key no keyboard has (for reading aloud) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | what foot runs when a person picks a link in URL mode (`[url] launch` in `foot.ini`). Only `http://` and `https://` go on (foot hands a `file:` link over as a bare path, which the browser would search for on the web); an address with a space, a backslash, a character that does not show, a non-ASCII character, or more than 2000 characters is refused. Before anything opens, a prompt (`osyr-menu`) names the site ("not secure" for plain `http`) and holds the whole address as its only item: Enter opens it with `osyr browser open --target=ADDRESS --new-tab`, Esc leaves, and typed text opens nothing. Every refusal is a desktop notice, because foot sends the program's output nowhere |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | what foot runs when a person picks a link in URL mode (`[url] launch` in `foot.ini`). Only `http://` and `https://` go on (foot hands a `file:` link over as a bare path, which the browser would search for on the web); an address with a space, a backslash, a character that does not show, a non-ASCII character, or more than 2000 characters is refused. Before anything opens, a prompt (`osyr-menu`) names the site ("not secure" for plain `http`) and holds the whole address as its only item: Enter opens it with `osyr browser open --target=ADDRESS --new-tab` (so in Firefox once that is installed, [[the-box#other-browser-main]]), Esc leaves, and typed text opens nothing. Every refusal is a desktop notice, because foot sends the program's output nowhere |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours. What it starts takes an ordinary program's place when memory runs out (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | the keys of the assistant's line editor (with undo and bracketed paste), read instead of `~/.inputrc` so a file in the home cannot change what a key types |
 | `usr/share/X11/locale/` | the Compose table of libX11 (MIT licence), without which dead keys (accents) do not work with the Spanish layout |

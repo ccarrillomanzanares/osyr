@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 2abd9e81
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -81,6 +81,14 @@ Version v0.75.0 brings four suites and enlarges others. `tests/switcher_cases.py
 Two suites grew with the end of a session. `tests/homekey_cases.py` goes through every class and state of logind session and says which ones keep a home open, and checks the time between SIGTERM and SIGKILL, the limit for a whole sweep, a logind that does not answer, and a login that begins during the wait ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compiles a tiny pretend browser and closes it with the real `quit_in_order` and a pretend `swaymsg` ([[the-box#other-browser-quit]]): windows that close slowly, one that never closes, a sway that hangs, the save put back, a process that only looks like the browser left alone; it also reads the order of the power-off units from their files. `tests/login_cases.py` checks that the log-out closes the browser before sway, and `tests/browser_icon_cases.py` can now run with a Python that lives outside `/usr`.
 
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
+
+Version v0.76.0 enlarges suites rather than adding them. `tests/editkeys_cases.py` now also tries the questions of the
+first start, the console, password prompts, held keys and the call window. `tests/otherbrowser_cases.py`,
+`tests/otherbrowser_b_cases.py` and `tests/otherbrowser_engine_cases.py` cover Firefox as the browser: the launcher's
+modes, the open-only host and who may ask for "person-open", and where each open goes. {{file:tests/nolock.py}} gives a
+suite its own answer to "is the screen locked?", and a few suites were changed so that their result no longer depends on
+what else runs on the machine. In `tests/vm-checks.sh` the click on the tab bar in a new session is tried up to 5 times,
+and the "+" and Ctrl+T checks are skipped when no tab is on show.
 
 ### Doubles: a pretend computer {#doubles}
 

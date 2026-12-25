@@ -10,6 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py
   - scripts/publish.sh
+  - scripts/publish-prune.sh
   - scripts/release.sh
   - scripts/sign-release.sh
   - scripts/image-manifest.py
@@ -25,7 +26,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: acf38471
+commit: b10653e7
 ---
 
 ## Why this piece exists {#why}
@@ -336,20 +337,25 @@ This part runs on the build server and on the owner's computer, not on computers
    GitHub), compresses the image, and {{file:scripts/image-manifest.py}} writes the manifest (the sha256 of everything,
    `EXPIRES`) and the small update image without models; with `OSYR_FILE_UPDATE=1` it also makes the list of files and
    the objects (`files_build`, which calls `scripts/image-files.py`). The key is **not** on the server: the manifest is
-   written *unsigned*, and the script prints a command and stops.
-3. **Signing, on the owner's computer.** {{file:scripts/sign-release.sh}} fetches the commit from GitHub, shows it and
+   written *unsigned*; the script notes the version that waits (version, commit and the manifest's sha256) in
+   `build/pending-release`, prints what to run and stops.
+3. **Signing, on the owner's computer.** `sh sign-release.sh` with no arguments reads that note from the server (three
+   lines, each checked for its exact shape); the values can also be written out. The key is looked for in `~/.ssh`,
+   then in `~/osyr-keys`. {{file:scripts/sign-release.sh}} then fetches the commit from GitHub, shows it and
    asks. It signs the tag `vX.Y.Z` (with "OSYR vX.Y.Z" and the image's sha256 inside) and the manifest, verifies both
    against the `update-signers` of that very commit, and only then sends them to the server.
 4. **Second run, the same command.** (Both runs of `img`, `vbox` and `hyperv` first ask `scripts/weekly-guard.py`
    whether the weekly build holds the build folder, and stop if it does: [[build-and-image#weekly]]; a script of the project, not in the image.) It pushes `main` and the tag, checks the manifest's signature and that the tag
    names this image's sha256, then publishes the update image, the image, the list and objects, and the manifest
    **last** (whoever reads it already finds what it names), checking from outside that the website serves the same
-   bytes. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.
+   bytes. Once the signature is good it removes `build/pending-release`. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.
 5. **No new version in 90 days?** {{file:scripts/renew-manifest.sh}} makes the same manifest with a later `EXPIRES`,
    signed the same way (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} fills the website's templates with what is published, and {{file:scripts/make-og.py}}
-makes the preview picture that social networks show. {{file:scripts/release.sh}} signed tags with a key on the server
+makes the preview picture that social networks show.
+{{file:scripts/publish-prune.sh}} removes from `build/` what a publication leaves behind, and only files the website
+already serves byte for byte (or older ones). {{file:scripts/release.sh}} signed tags with a key on the server
 up to v0.40.0 and is not used since v0.41.0.
 
 The pages it fills are six: the main page, about, results (the measured comparison of the model with a larger one), help, the changelog and the downloads; `publish.sh` copies the same six.
