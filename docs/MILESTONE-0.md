@@ -4100,5 +4100,12 @@ desktop. `osyr-homekey close` and `sweep` send SIGTERM and give up to 5 s before
 on the way to its profile and icon store 0700. Bench and tests: a `--system` bench session turns off the control-group
 rule for administrator lines, security-status proofs, night-test cases that depended on the machine.
 
+**The encrypted home locks at the log-out** (`homekey-manager`): seen on the v0.74.0 image in QEMU, the key of a
+person's home was only taken away by the next minute's sweep, 50 to 58 s after the log-out (`live_sessions` counted
+the user manager's own logind session, the session being closed still read "active", and `close`'s terminate-user
+ended the helper itself). `homekey.py`: manager classes do not count, the session the PAM program leads is the one
+being closed, `close` does not ask logind. At most 4 s in the same test. `[home-locks-at-logout]` in
+`tests/vm-checks.sh` (run with the branch's files put into the VM, not on a built image).
+
 Not done: foot, wmenu and bash built with the patches; the keys, the mouse, the list, slurp, the clipboard, the restore
 and the browser's closing on a real desktop; the new checks of `tests/vm-checks.sh` have not been run.

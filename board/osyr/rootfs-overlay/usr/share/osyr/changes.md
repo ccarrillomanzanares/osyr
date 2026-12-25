@@ -1,7 +1,7 @@
 # OSYR: what each version brought
 
 
-## v0.75.0 — DATE-AT-RELEASE
+## v0.75.0 — 2026-12-25
 ### changes
 - Breaking (in 0.x): in terminals Ctrl+Shift+C and Ctrl+Shift+V no longer do anything. Copy is Ctrl+C and paste is Ctrl+V, as everywhere else. Programs in a terminal no longer receive Ctrl+V (in vim, Ctrl+Q starts a block selection).
 - The same editing keys everywhere. In a terminal Ctrl+C copies only when text is selected (and clears the selection); with nothing selected it goes to the program, which stops or cancels. Ctrl+Z undoes and Ctrl+Y redoes what you type at the shell's prompt and in the chat; while a program runs, Ctrl+Z still suspends it. The prompts at the top of the screen (Super+D, Super+O, Ctrl+L) take Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z and Ctrl+Y; Esc closes them.
@@ -14,6 +14,7 @@
 - Security: a pasted text with line breaks ran by itself in the shell and in the chat. It now waits for your Enter, in the chat (also while it is answering), the floating prompt and every interactive bash of OSYR.
 - Security: what was typed or pasted before a yes-or-no question could answer it. Only keys pressed after the question is on the screen count now, in the chat, in the `osyr` commands, in the installer and in `osyr-diag`.
 - Security: the first time the browser made `~/.local/share/falken`, the folder was open to other accounts until the next start. It is now created private.
+- Security: where each person's files are encrypted, the home stayed open for up to about a minute after logging out (the key was only taken away by the next minute's check, and programs left running went on until then). It is now locked at the log-out itself, within a few seconds.
 - Where each person's files are encrypted, logging out now gives your programs that are still running up to 5 seconds to finish what they are writing before they are ended.
 - With a remote AI provider, asking for "les nouvelles" now finds the News application too.
 
