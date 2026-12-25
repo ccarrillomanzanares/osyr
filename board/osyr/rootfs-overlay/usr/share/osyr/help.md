@@ -701,7 +701,7 @@ Good to know:
   when the program has taken the mouse for itself. Esc leaves without choosing. A program in the terminal cannot read
   or fill your clipboard by itself: only your key press does.
 - **Opening a link from the screen.** **Ctrl+Shift+O** shows the same labels; the link you pick is not opened at once:
-  a prompt names the site and shows the whole address. **Enter** opens it in OSYR's browser, in a new tab; **Esc**
+  a prompt names the site and shows the whole address. **Enter** opens it in your browser, in a new tab; **Esc**
   leaves. Only web links (http:// and https://) open this way; for anything else a notice says it was not opened.
 <!-- search: undo redo cut deshacer rehacer cortar annuler rétablir couper desfer refer retallar rückgängig wiederholen ausschneiden annullare ripetere tagliare desfazer refazer cortar claude code copy link url address sign in login link long wrapped terminal mouse shift drag select ctrl+shift+y ctrl+shift+o copiar enlace dirección iniciar sesión terminal ratón seleccionar copier lien adresse connexion terminal souris sélectionner copiar enllaç adreça inici de sessió terminal ratolí seleccionar Link Adresse kopieren Anmeldung Terminal Maus markieren copiare collegamento indirizzo accesso terminale mouse selezionare copiar ligação endereço início de sessão terminal rato selecionar -->
 - **Super+V** shows the last things you copied, to pick one again (next section).
@@ -720,6 +720,11 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
   and `pause` stops keeping new copies (`resume` starts again). These are yours: the assistant cannot run them.
 
 ## The web browser
+
+**Once the [Other browser](#the-other-browser) is installed, it is your browser:** "open the browser", Super+O,
+Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system go to
+it. The browser described in this section stays for the pages the assistant opens while the setting described there is off,
+for what you type in its own window or tab bar, and for when the Other browser cannot be used.
 
 The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
 browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
@@ -742,7 +747,7 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   under it, chosen: Enter opens it again, Tab copies it into the bar to change it. Type another address or words
   and press Shift+Enter to open exactly what you typed in this tab (or Enter, when nothing in the list matches it),
   or Esc to leave it. An address opened (by you or by the assistant) closes any sign-in window of the tab first. Super+O is the same bar from anywhere
-  (it opens in the browser's current tab). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
+  (it opens in the browser's current tab; once the Other browser is installed, in a new tab there). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
   cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
   read: it always reads the page now on show.
 - **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
@@ -777,7 +782,8 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
   page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). To open a
   new tab, click the **+** after the tabs, press **Ctrl+T** in the browser window or **Super+T** from anywhere: the
-  address bar comes empty, and what you type opens in a new tab (Esc opens nothing). **Super+Left** and
+  address bar comes empty, and what you type opens in a new tab (Esc opens nothing; Super+T opens it in the Other
+  browser once that is installed). **Super+Left** and
   **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
   anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
   **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
@@ -871,7 +877,8 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   other-browser status` shows its version and its last check; `osyr update other-browser now` looks now.
 - **You use it with the mouse and the keyboard:** its own tabs, address bar, history and downloads (into
   `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
-  it: it can only open it for you, empty; you type the address. Its windows show its maker's name: that is the
+  it: it can only open it for you, empty. What you open yourself (Super+O, a link) does go to it, in a new tab when it is
+  already open; an address the assistant opens goes to the browser above. Its windows show its maker's name: that is the
   program as its maker publishes it, unchanged.
 - **Its windows of last time** come back if its own settings say so (General, "Open previous windows and tabs"; it is
   your choice and OSYR does not change it). Logging out, restarting or turning the computer off with it open
@@ -912,12 +919,13 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   while the setting above is off) and the ad blocker uBlock Origin, fetched from its maker's store the first time
   the browser opens. You may add others from that store, and only from it: an extension can read the pages you see,
   so add only what you trust. The developer tools (F12) are off.
-- **Sites that ask for your personal digital certificate** stay in the Falken browser.
+- **Sites that ask for your personal digital certificate** stay in the Falken browser: type their address in one of its
+  windows (Ctrl+L there), or ask the assistant to open them while the setting above is off.
 - **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
   folders hold programs a browser would run, and the other browser uses only OSYR's own, which is never kept there,
   so something else put it there. If you did not, remove it as the notice says.
-- It opens on a workspace of its own (3 and up), never on the Falken browser's workspace 2. Sharing your screen
-  from it does not work yet.
+- It opens on workspace 2, the browser's (on a free one from 3 while a window of the Falken browser is there). Sharing
+  your screen from it does not work yet.
 
 ## Passwords
 
@@ -1004,7 +1012,7 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - Some well-known programs are called differently in Debian: `osyr box install firefox` installs Debian's `firefox-esr` and says so (the same for `chrome`, `python`, `node`, `go`, `java`...). If Debian has no such name, the answer lists close names; `osyr box search` shows more. Only Debian's own signed archive is used: a program Debian's stable release does not carry (Telegram's desktop app, Signal, Spotify) cannot be installed this way; use its web version in the browser.
 - Applications with a window are opened and closed with `osyr app run <name> [file]` and `osyr app stop <name>`; `osyr app list` shows them. Each opens on a workspace of its own: Super+3, Super+4... show them (Super+2 is the web browser), and Super+1 comes back to the assistant.
 - The assistant can use the keyboard of an open program for you ("in Mousepad write a story and save it as story.txt"): `osyr app type <name> <text>` types text (a new line presses Enter) and `osyr app key <name> ctrl+s enter tab...` presses keys. It asks you every time, showing the text and the program, then the screen goes to that program for a moment and comes back to the chat; Super+3, Super+4... show the program. The assistant cannot see the window (no mouse, no screen) so it will ask you what you see after a key that opens a dialog. It never types into terminals or into a window whose title asks for a password (a window that does not say so cannot be known: do not let it type secrets), and it never presses Super keys or Ctrl+Alt combinations. Text of up to 4,000 characters per request.
-- **Which desktop a program is on.** "Open GIMP on desktop 2", "move Firefox to desktop 1", "put this window on the monitor", "where is VLC?": `osyr app run <name> --desktop 2` opens it there and shows that desktop; `osyr app move <name> 2` moves its windows there and leaves you where you are (`front` instead of a name: the window in front; `chat`: the chat's own window, and the screen goes with it so you keep the conversation in sight). A desktop is a number from 1 to 5, the ones Super+1 to Super+5 show (one that does not exist yet is made, as Super+Shift+number does; a desktop that already exists may have another number) or a screen's name, `laptop` or `monitor`, meaning the desktop shown on it. `osyr app where <name>` says which desktop and screen a program is on, and `osyr app where` alone lists every desktop with its screen and what is on it; `osyr app list` shows the desktops of the programs that are open, and opening a program says where its window is. OSYR checks the move by looking at the desktop again: if the window did not go (some graphics drivers say yes and do nothing) it says where the window still is, never that it moved. "The browser" is the one you looked at last: OSYR's own web browser, or the Other browser (Firefox) if you were in it; OSYR's own when neither is open. OSYR's own web browser always stays on desktop 2, where its tabs are: to see it on the other screen, move desktop 2 there (`osyr screen move 2 monitor`). A program whose window takes a while to appear (a slow computer) is not given a desktop until it is there: ask again a moment later, rather than open it twice. A program you moved stays there until it closes; the next time it opens on a desktop of its own again (what OSYR remembers is which desktops are on which screen, not which program is on which desktop).
+- **Which desktop a program is on.** "Open GIMP on desktop 2", "move Firefox to desktop 1", "put this window on the monitor", "where is VLC?": `osyr app run <name> --desktop 2` opens it there and shows that desktop; `osyr app move <name> 2` moves its windows there and leaves you where you are (`front` instead of a name: the window in front; `chat`: the chat's own window, and the screen goes with it so you keep the conversation in sight). A desktop is a number from 1 to 5, the ones Super+1 to Super+5 show (one that does not exist yet is made, as Super+Shift+number does; a desktop that already exists may have another number) or a screen's name, `laptop` or `monitor`, meaning the desktop shown on it. `osyr app where <name>` says which desktop and screen a program is on, and `osyr app where` alone lists every desktop with its screen and what is on it; `osyr app list` shows the desktops of the programs that are open, and opening a program says where its window is. OSYR checks the move by looking at the desktop again: if the window did not go (some graphics drivers say yes and do nothing) it says where the window still is, never that it moved. "The browser" is the Other browser (Firefox) once it is installed; without it, OSYR's own web browser. OSYR's own web browser always stays on desktop 2, where its tabs are: to see it on the other screen, move desktop 2 there (`osyr screen move 2 monitor`). A program whose window takes a while to appear (a slow computer) is not given a desktop until it is there: ask again a moment later, rather than open it twice. A program you moved stays there until it closes; the next time it opens on a desktop of its own again (what OSYR remembers is which desktops are on which screen, not which program is on which desktop).
 - Programs without a window (`ffmpeg`, `git`, `python3`...) run with `osyr box run <command>`.
 - What is installed in the box is only there, not in OSYR's own system: a Python script that needs a library installed in the box (`python3-pygame`, `python3-numpy`...) runs with `osyr box run python3 <file>`, never with OSYR's `python3` (it says `ModuleNotFoundError`). OSYR has no `pip`: install Debian's `python3-<name>` package instead.
 - A program started with `osyr box run` that opens a window (a game, for one) is left running, and its window goes to a workspace of its own, as with `osyr app run`; the command comes back at once. A program without a window runs until it ends.

@@ -84,6 +84,7 @@ Steps on a trusted computer, in a clean clone of the repository.
      `sign-release.sh` command.
    - On your trusted computer, with the **spare**:
      `OSYR_KEY=/path/to/spare sh sign-release.sh vX.Y.Z COMMIT SHA256`
+     (without the three values, `sign-release.sh` asks the server which version waits; here, write them out).
      It checks the tag and the manifest against the `update-signers` and `update-revoked` **of that commit**
      (the new ones), so the spare passes and the stolen key would fail. It asks for the passphrase twice.
      Use the script from GitHub `main` or from your own copy, not one the thief could have changed.

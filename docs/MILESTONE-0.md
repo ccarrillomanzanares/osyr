@@ -4124,6 +4124,8 @@ terminal being asked (before, the cases sent the marks themselves and proved not
 Not done: foot, wmenu and bash built with the patches; the keys, the mouse, the list, slurp, the clipboard, the restore
 and the browser's closing on a real desktop; the new checks of `tests/vm-checks.sh` have not been run.
 
+## Firefox as the browser and questions (v0.76.0, branches `fx-main-a`, `fx-person-open`, `prompts-76`, 25 Dec 2026)
+
 ## Firefox as the browser, phase A step 1 (25 Dec 2026, branch `fx-main-a`)
 
 Decided by the owner on 25 Dec 2026: cog will be removed and Firefox becomes the browser. This step is the routing

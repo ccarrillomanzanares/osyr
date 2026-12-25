@@ -2736,7 +2736,8 @@ limits below.
 A second web browser for the sites the Falken browser (cog) cannot serve: Mozilla's own **Firefox ESR, unchanged**
 (no source change, no rebuild), with OSYR's settings on top. People read the name "Other browser" in OSYR's menus,
 help, notices and commands (the owner's decision of 20 Dec 2026: our own name, no Mozilla marks); the program's own
-windows still say what it is, because they are its maker's. cog stays the default and is not changed; sites that
+windows still say what it is, because they are its maker's. Once it is installed it is "the browser" for what the
+person opens (v0.76.0); cog is not changed, is the browser without it, and sites that
 ask for the personal digital certificate stay in cog (13b). Code: `osyr/firefox_update.py` (the installer),
 `osyr/other_browser.py` (the launcher and `osyr update other-browser`); tests: `tests/otherbrowser_cases.py`,
 `tests/hardening_cases.py`, section `[other-browser]` of `tests/vm-checks.sh`.
@@ -2942,9 +2943,9 @@ keeps its profile there, so it goes on working; only those eight folders are emp
 fontconfig's and PulseAudio's files in `~/.config` are settings, not code; the variables that could load code
 (`LD_PRELOAD`, `GTK_MODULES`, `GTK_PATH`) are removed by the launcher.
 
-**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on the
-first free workspace from 3 on, placed by the pid of the process the launcher started (never by a window rule: any
-program can take an app id); never on workspace 2, so the Falken browser's tab bar and its pid rule are untouched.
+**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on
+workspace 2 (the first free one from 3 while a Falken browser window is there), placed by the pid of the process the launcher started (never by a window rule: any
+program can take an app id); beside no window of the Falken browser, so its tab bar and its pid rule are untouched.
 
 **Not yet** (later phases, or the laptop): screen sharing (needs xdg-desktop-portal and its wlroots backend, which
 Buildroot does not package), the camera through PipeWire (Firefox's own V4L2 path may work: to be measured), web
