@@ -214,20 +214,28 @@ def screenshot(args):
     """A picture of the screen as a file; --area, a rectangle the person chooses, also on the clipboard. Not while a password may be on the
     screen: the assistant could look at the file (the Print Screen key, the person's own, still takes it)."""
     from .passwords import onscreen
-    code = onscreen.reason()
-    if code == "video":
-        return fail("UI_CALL_VIDEO", "No picture is taken while a call shows video or shares a screen.",
-                    {"error": onscreen.why(code)})
-    if code:
+
+    def refused(code):
+        if code == "video":
+            return fail("UI_CALL_VIDEO", "No picture is taken while a call shows video or shares a screen.",
+                        {"error": onscreen.why(code)})
         return fail("UI_PASSWORD_ON_SCREEN", "No picture is taken while a password may be on the screen. Try again "
                     "once it is hidden.", {"error": onscreen.why(code)})
+
+    code = onscreen.reason()
+    if code:
+        return refused(code)
     area = bool(getattr(args, "area", False))
     try:
-        p = subprocess.run(["osyr-screenshot"] + (["--area"] if area else []), capture_output=True, text=True,
+        p = subprocess.run(["osyr-screenshot"] + (["--area", "--refuse-secret"] if area else []), capture_output=True, text=True,
                            timeout=300 if area else 30)
     except (OSError, subprocess.TimeoutExpired) as e:
         return fail("UI_NO_SCREENSHOT", "The screen could not be captured.", {"error": str(e)})
     path = p.stdout.strip().splitlines()[-1] if p.stdout.strip() else ""
+    if area and p.returncode == 5:
+        return fail("UI_SCREENSHOT_BUSY", "A rectangle is already being chosen on the screen.")
+    if area and p.returncode == 6:      # (what was on the screen when the rectangle had been chosen)
+        return refused(onscreen.reason() or "password")
     if area and p.returncode == 0 and not path:
         return Result(True, "CANCELLED", {}, text="Cancelled: no picture was taken.")
     if p.returncode not in ((0, 4) if area else (0,)) or not os.path.isfile(path):

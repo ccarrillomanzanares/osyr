@@ -4,14 +4,18 @@
 #   osyr-screenshot --clipboard   the same, and the picture goes to the clipboard too (the Print Screen key)
 #   osyr-screenshot --area        a rectangle chosen with the mouse (slurp): saved and on the clipboard
 # osyr-diag uploads the latest ones when asking for support. The 50 most recent are kept.
-# Prints the file's path. Ends 0, also when the person cancelled the rectangle (then it prints nothing); 1 if no
-# picture could be taken; 4 if it was saved but could not be copied.
-area= clip=
+#   --area --refuse-secret        (`osyr ui screenshot --area`) no picture if a password may be on the screen by the
+#                                 time the rectangle has been chosen
+# Prints the file's path. Ends 0, also when no rectangle was chosen (Escape, 120 s without choosing, or one under
+# 5 pixels: then it prints nothing); 1 if no picture could be taken; 4 if it was saved but could not be copied; 5 if
+# a rectangle is already being chosen; 6 if refused for what is on the screen.
+area= clip= refuse=
+if [ "${1:-}" = --area ] && [ "${2:-}" = --refuse-secret ]; then refuse=1; set -- --area; fi
 case "${1:-}" in
     "") ;;
     --clipboard) clip=1 ;;
     --area) area=1 clip=1 ;;
-    *) echo "usage: osyr-screenshot [--clipboard | --area]" >&2; exit 2 ;;
+    *) echo "usage: osyr-screenshot [--clipboard | --area [--refuse-secret]]" >&2; exit 2 ;;
 esac
 DIR="$HOME/Pictures/Screenshots"
 mkdir -p "$DIR"
@@ -36,19 +40,46 @@ failed() {   # $1: code; $2: what the program said
 
 geometry=
 if [ -n "$area" ]; then
-    # One rectangle at a time: a second press while choosing does nothing
+    # One rectangle at a time (slurp holds the lock too, should this program be killed)
     mkdir -p "$XDG_RUNTIME_DIR/osyr" 2>/dev/null
     if command -v flock >/dev/null 2>&1 && exec 9>>"$XDG_RUNTIME_DIR/osyr/screenshot-area.lock"; then
-        flock -n 9 || { "$TRACE" screenshot ok ALREADY_CHOOSING; exit 0; }
+        flock -n 9 || {
+            echo "osyr-screenshot: a rectangle is already being chosen" >&2
+            "$TRACE" screenshot fail ALREADY_CHOOSING
+            exit 5
+        }
     fi
-    said=$(mktemp) || failed NO_TMP ""
-    geometry=$(slurp 2>"$said"); rc=$?
-    err=$(cat "$said"); rm -f "$said"
+    said=$(mktemp) && got=$(mktemp) || failed NO_TMP ""
+    # slurp holds the screen and the keyboard: never for ever, and never left behind when this program ends
+    timeout "${OSYR_SLURP_LIMIT:-120}" slurp </dev/null >"$got" 2>"$said" &
+    pid=$!
+    trap '[ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -f "$said" "$got"' EXIT
+    trap 'exit 130' HUP INT TERM
+    wait "$pid"; rc=$?
+    pid=
+    geometry=$(cat "$got"); err=$(cat "$said"); rm -f "$said" "$got"
     exec 9>&-
+    case $rc in
+        124|143) "$TRACE" screenshot ok TIMED_OUT; exit 0 ;;
+    esac
     case "$err" in
         *cancelled*) "$TRACE" screenshot ok CANCELLED; exit 0 ;;
     esac
     { [ $rc -eq 0 ] && [ -n "$geometry" ]; } || failed "SLURP_$rc" "$err"
+    size=${geometry##* }
+    width=${size%x*} height=${size#*x}
+    # (a click, or a slip of the hand: not a rectangle anybody meant)
+    if [ "$width" -lt 5 ] 2>/dev/null || [ "$height" -lt 5 ] 2>/dev/null; then
+        "$TRACE" screenshot ok TOO_SMALL
+        exit 0
+    fi
+    # Choosing takes a while: what is on the screen is looked at again (refused too if it cannot be told)
+    if [ -n "$refuse" ] && ! python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr")
+from osyr.passwords import onscreen
+sys.exit(1 if onscreen.reason() else 0)'; then
+        "$TRACE" screenshot fail REFUSED
+        exit 6
+    fi
 fi
 
 base="$DIR/osyr-$(date +%Y%m%d-%H%M%S)"

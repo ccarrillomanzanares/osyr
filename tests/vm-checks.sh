@@ -532,7 +532,7 @@ f=$(osyr-screenshot) && [ -s "$f" ] && pass screenshot || fail screenshot "$f lo
 f=$(osyr-screenshot --clipboard) && [ -s "$f" ] && WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) \
     wl-paste --list-types 2>/dev/null | grep -qx image/png && pass screenshot-clipboard || fail screenshot-clipboard "$f"
 # Alt+Tab: the keys are bound and the session's service runs (the keys themselves are tried by hand)
-grep -q '^bindsym Mod1+Tab nop osyr-alttab next' /etc/sway/config && pgrep -x osyr-switcher >/dev/null && \
+grep -q '^bindsym --no-repeat Mod1+Tab nop osyr-alttab next' /etc/sway/config && pgrep -x osyr-switcher >/dev/null && \
     pass alttab-service || fail alttab-service "osyr-switcher is not running"
 grep -q '^bindsym \$mod+Shift+s exec osyr-screenshot --area' /etc/sway/config && pass screenshot-area-key || \
     fail screenshot-area-key "no binding"

@@ -49,7 +49,8 @@ def reset(slurp="echo '10,20 30x40'", grim='for f; do :; done; printf PNG >"$f"'
     stub("slurp", slurp)
     stub("grim", grim)
     stub("wl-copy", copy)
-    stub("python3", "exit 0")      # (the notice)
+    # (the notice; and the look at what is on the screen, which refuses while the file "secret" is there)
+    stub("python3", f'case "$*" in *onscreen*) [ ! -e \'{HOME}/secret\' ]; exit ;; esac; exit 0')
     for p in [LOG, os.path.join(HOME, "clip"), *glob.glob(DIR + "/*")]:
         if os.path.exists(p):
             os.unlink(p)
@@ -133,6 +134,63 @@ check("the 50 latest are kept", len(glob.glob(DIR + "/osyr-*.png")) == 50)
 
 check("unknown option refused", shot("--what").returncode == 2)
 
+reset(slurp="echo '10,20 3x200'")
+p = shot("--area")
+check("a sliver is no rectangle", p.returncode == 0 and not p.stdout and "grim" not in calls() and clip() is None,
+      (p, calls()))
+reset(slurp="echo '10,20 200x4'")
+p = shot("--area")
+check("nor a flat one", p.returncode == 0 and not p.stdout and "grim" not in calls(), calls())
+
+reset(slurp=f"echo $$ >'{HOME}/slurp.pid'; exec sleep 30")
+
+
+def gone(pid):
+    for _ in range(50):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                if f.read().rsplit(")", 1)[1].split()[0] == "Z":
+                    return True
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def slurp_pid():
+    for _ in range(100):
+        try:
+            with open(os.path.join(HOME, "slurp.pid")) as f:
+                return int(f.read())
+        except (OSError, ValueError):
+            time.sleep(0.05)
+    return 0
+
+
+os.environ["OSYR_SLURP_LIMIT"] = "1"
+p = shot("--area")
+check("nobody chooses: given up, slurp ended", p.returncode == 0 and not p.stdout and "grim" not in calls()
+      and gone(slurp_pid()), (p, calls()))
+del os.environ["OSYR_SLURP_LIMIT"]
+
+os.unlink(os.path.join(HOME, "slurp.pid"))
+first = subprocess.Popen(["/bin/sh", SCRIPT, "--area"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         stdin=subprocess.DEVNULL)
+pid = slurp_pid()
+p = shot("--area")
+check("a second one says so", p.returncode == 5 and "already" in p.stderr, p)
+first.terminate()
+first.communicate(timeout=10)
+check("ending the program ends its slurp", pid and gone(pid), pid)
+
+reset()
+open(os.path.join(HOME, "secret"), "w").close()
+p = shot("--area", "--refuse-secret")
+check("refused after the pick", p.returncode == 6 and "grim" not in calls() and clip() is None, (p, calls()))
+p = shot("--area")
+check("the person's key is not refused", p.returncode == 0 and clip() == "PNG", p)
+os.unlink(os.path.join(HOME, "secret"))
+
 # --- osyr ui screenshot --area ------------------------------------------------------------------------
 from osyr import ui  # noqa: E402
 from osyr.passwords import onscreen  # noqa: E402
@@ -150,9 +208,36 @@ check("--area cancelled is no error", r.ok and r.code == "CANCELLED", (r.code, r
 reset(copy="exit 1")
 r = ui.screenshot(argparse.Namespace(area=True))
 check("--area not copied is said", r.ok and r.data.get("clipboard") is False, r.data)
+reset()
+open(os.path.join(HOME, "secret"), "w").close()
+r = ui.screenshot(argparse.Namespace(area=True))
+check("--area: a password field that showed during the pick", not r.ok and r.code == "UI_PASSWORD_ON_SCREEN",
+      r.code)
+os.unlink(os.path.join(HOME, "secret"))
+reset(slurp=f"echo $$ >'{HOME}/slurp.pid'; exec sleep 30")
+os.unlink(os.path.join(HOME, "slurp.pid"))
+first = subprocess.Popen(["/bin/sh", SCRIPT, "--area"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         stdin=subprocess.DEVNULL)
+pid = slurp_pid()
+r = ui.screenshot(argparse.Namespace(area=True))
+check("--area while choosing", not r.ok and r.code == "UI_SCREENSHOT_BUSY", r.code)
+first.terminate()
+first.communicate(timeout=10)
 onscreen.reason = lambda: "video"
 r = ui.screenshot(argparse.Namespace(area=True))
 check("--area refused like the other", not r.ok and r.code == "UI_CALL_VIDEO", r.code)
+
+# --- the assistant: --area is not among what runs without asking -----------------------------------------
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+
+loader = importlib.machinery.SourceFileLoader("osyr_chat", os.path.join(OVERLAY, "usr", "bin", "osyr-chat"))
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+check("the plain screenshot runs without asking", chat.is_read_only(["ui", "screenshot"])
+      and chat.is_read_only(["ui", "screenshot", "--json"]))
+for words in (["--area"], ["--are"], ["--a"], ["--json", "--area"]):
+    check("asked: ui screenshot " + " ".join(words), not chat.is_read_only(["ui", "screenshot", *words]))
 
 print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
 sys.exit(1 if FAILED else 0)
