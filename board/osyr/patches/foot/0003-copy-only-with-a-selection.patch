@@ -6,6 +6,10 @@ foot's clipboard-copy always takes its key, with or without a selection, so on C
 This adds one action, clipboard-copy-selected: with text selected it copies it, clears the selection (the next Ctrl+C
 reaches the program) and takes the key; with nothing selected it does nothing and the key goes to the program.
 
+A key held down does either only once: after a copy or a paste the key does not repeat (it did: Ctrl+C held a moment
+too long copied, and its first repeat, with nothing selected any more, interrupted the program). In foot's own search
+box a held paste key still repeats; it never reaches the program.
+
 A new action, not a change of clipboard-copy: a foot built without this patch refuses the name in foot.ini and leaves
 Ctrl+C to the program, instead of taking it always.
 
@@ -45,6 +49,54 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 and 0002.
      case BIND_ACTION_CLIPBOARD_PASTE:
          selection_from_clipboard(seat, term, serial);
          term_reset_view(term);
+@@ -1584,6 +1596,23 @@
+ }
+ #endif
+ 
++/* OSYR: a key held down copies or pastes once. Its repeats would go to the
++ * program after a copy (Ctrl+C with nothing selected any more: an interrupt),
++ * or paste again and again. Returns whether the key is to repeat. */
++static bool
++repeats_after(struct seat *seat, const struct key_binding *bind,
++              bool should_repeat)
++{
++    if (bind->action != BIND_ACTION_CLIPBOARD_COPY_SELECTED &&
++        bind->action != BIND_ACTION_CLIPBOARD_PASTE)
++    {
++        return should_repeat;
++    }
++
++    stop_repeater(seat, -1);
++    return false;
++}
++
+ static void
+ key_press_release(struct seat *seat, struct terminal *term, uint32_t serial,
+                   uint32_t key, uint32_t state)
+@@ -1710,6 +1739,7 @@
+                     execute_binding(seat, term, bind, serial, 1))
+                 {
+                     seat->kbd.last_shortcut_sym = sym;
++                    should_repeat = repeats_after(seat, bind, should_repeat);
+                     goto maybe_repeat;
+                 }
+             }
+@@ -1724,6 +1754,7 @@
+                 execute_binding(seat, term, bind, serial, 1))
+             {
+                 seat->kbd.last_shortcut_sym = sym;
++                should_repeat = repeats_after(seat, bind, should_repeat);
+                 goto maybe_repeat;
+             }
+         }
+@@ -1740,6 +1771,7 @@
+                     execute_binding(seat, term, bind, serial, 1))
+                 {
+                     seat->kbd.last_shortcut_sym = sym;
++                    should_repeat = repeats_after(seat, bind, should_repeat);
+                     goto maybe_repeat;
+                 }
+             }
 --- a/key-binding.h
 +++ b/key-binding.h
 @@ -19,6 +19,7 @@

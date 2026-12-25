@@ -7,6 +7,8 @@ drag-selects=yes a left press is held back until it is known what it is:
  - the pointer moves to another cell: foot selects from where it was pressed (Ctrl held at the press: a rectangle),
    and the program hears nothing of it;
  - it is released on the same cell: a click, and the program gets the press and the release together.
+A press held while the window changes size, or the program switches between the normal and the alternate screen, is
+dropped: its cell may not exist any more. When the text scrolls, it stays the same cell of the window.
 The wheel, the other buttons, moves with no button, and a left press with Alt held go to the program as before. What
 the program loses: dragging with the left button (Alt+drag still reaches it), and the press comes at the release.
 
@@ -47,7 +49,28 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
          config_modifier_list_t selection_override_modifiers;
 --- a/input.c
 +++ b/input.c
-@@ -2715,7 +2715,7 @@
+@@ -2663,6 +2663,20 @@
+     return true;
+ }
+ 
++/* OSYR: whether a held press still says a cell of the screen: not after a
++ * resize (its column may not exist any more) or a switch between the normal and
++ * the alternate screen. When the screen scrolls under it, it stays the same
++ * cell of the window (its row is relative to the view). */
++static bool
++held_press_is_usable(const struct terminal *term,
++                     const struct button_tracker *held)
++{
++    return held->held_grid == term->grid &&
++        held->held_rows == term->rows && held->held_cols == term->cols &&
++        held->held_row >= 0 && held->held_row < term->rows &&
++        held->held_col >= 0 && held->held_col < term->cols;
++}
++
+ static void
+ wl_pointer_motion(void *data, struct wl_pointer *wl_pointer,
+                   uint32_t time, wl_fixed_t surface_x, wl_fixed_t surface_y)
+@@ -2735,7 +2749,7 @@
          const struct button_tracker *tracker = &tll_front(seat->mouse.buttons);
          surf_kind = tracker->surf_kind;
          button = tracker->button;
@@ -56,7 +79,7 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
      }
  
      switch (surf_kind) {
-@@ -2774,6 +2774,25 @@
+@@ -2794,6 +2808,29 @@
              seat->mouse.count = 0;
          }
  
@@ -71,8 +94,12 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
 +                continue;
 +            }
 +
++            const bool usable = held_press_is_usable(term, held);
 +            held->held = false;
 +            held->send_to_client = false;
++            if (!usable)
++                continue;
++
 +            selection_start(
 +                term, held->held_col, held->held_row,
 +                held->held_block ? SELECTION_BLOCK : SELECTION_CHAR_WISE, false);
@@ -82,7 +109,7 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
          /* Cursor is inside the grid, i.e. *not* in the margins */
          const bool cursor_is_on_grid = seat->mouse.col >= 0 && seat->mouse.row >= 0;
  
-@@ -2985,6 +3004,7 @@
+@@ -3005,6 +3042,7 @@
  
      enum term_surface surf_kind = TERM_SURF_NONE;
      bool send_to_client = false;
@@ -90,7 +117,7 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
  
      if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
          if (seat->wl_touch != NULL && seat->touch.state == TOUCH_STATE_IDLE) {
-@@ -3087,6 +3107,7 @@
+@@ -3107,6 +3145,7 @@
                  have_button = true;
                  surf_kind = it->item.surf_kind;
                  send_to_client = it->item.send_to_client;
@@ -98,7 +125,7 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
                  tll_remove(seat->mouse.buttons, it);
                  break;
              }
-@@ -3277,6 +3298,23 @@
+@@ -3297,6 +3336,26 @@
  
              if (send_to_client &&
                  !term_mouse_grabbed(term, seat) &&
@@ -110,6 +137,9 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
 +                struct button_tracker *tracker = &tll_back(seat->mouse.buttons);
 +                tracker->held = true;
 +                tracker->held_block = seat->kbd.ctrl;
++                tracker->held_grid = term->grid;
++                tracker->held_rows = term->rows;
++                tracker->held_cols = term->cols;
 +                tracker->held_row = seat->mouse.row;
 +                tracker->held_col = seat->mouse.col;
 +                tracker->held_y = seat->mouse.y - term->margins.top;
@@ -122,10 +152,17 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
                  cursor_is_on_grid)
              {
                  term_mouse_down(
-@@ -3292,6 +3330,14 @@
+@@ -3311,7 +3370,20 @@
+         case WL_POINTER_BUTTON_STATE_RELEASED:
              selection_finalize(seat, term, serial);
  
-             if (send_to_client && !term_mouse_grabbed(term, seat)) {
+-            if (send_to_client && !term_mouse_grabbed(term, seat)) {
++            if (held.held && !held_press_is_usable(term, &held)) {
++                /* OSYR: the screen it was made on is gone: the program is
++                 * told of neither the press nor the release */
++            }
++
++            else if (send_to_client && !term_mouse_grabbed(term, seat)) {
 +                if (held.held) {
 +                    /* OSYR: a click, not a drag: the press it did not get */
 +                    term_mouse_down(
@@ -139,7 +176,7 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
                      seat->mouse.y - term->margins.top,
 --- a/wayland.h
 +++ b/wayland.h
-@@ -99,6 +99,13 @@
+@@ -99,6 +99,15 @@
      int button;
      int surf_kind;  /* TODO: this is really an "enum term_surface" */
      bool send_to_client;  /* Only valid when surface is the main grid surface */
@@ -148,6 +185,8 @@ Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
 +     * it a selection, a release without one gives it to the program */
 +    bool held;
 +    bool held_block;
++    const void *held_grid;  /* the screen it was made on, only compared */
++    int held_rows, held_cols;  /* and its size then */
 +    int held_row, held_col;
 +    int held_y, held_x;
  };
