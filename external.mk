@@ -62,7 +62,8 @@ COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
 endif
 
 # wmenu (osyr-menu: Super+D, Super+O, the browser's Ctrl+L): ignore keys until a keymap comes instead of crashing
-# when the keyboard that started it is gone (board/osyr/patches/wmenu, 19 Dec 2026).
+# when the keyboard that started it is gone (board/osyr/patches/wmenu, 19 Dec 2026); and the editing keys of every window
+# (0002, 25 Dec 2026: an image built before it needs 'make wmenu-dirclean').
 define WMENU_OSYR_KEYMAP
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/wmenu \*.patch
 endef
@@ -70,7 +71,8 @@ WMENU_POST_PATCH_HOOKS += WMENU_OSYR_KEYMAP
 
 # foot (the terminal): the jump labels of URL mode (Ctrl+Shift+O opens a link, Ctrl+Shift+Y copies it) always show the
 # address the link really goes to, as an OSC 8 link's text can say another (board/osyr/patches/foot, 23 Dec 2026).
-# (An image built before this needs 'make foot-dirclean'.)
+# And the keys and the mouse of every window: Ctrl+C copies only with text selected, a drag selects also when the
+# program takes the mouse (0003, 0004; 25 Dec 2026). (An image built before this needs 'make foot-dirclean'.)
 define FOOT_OSYR_URL_LABELS
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/foot \*.patch
 endef

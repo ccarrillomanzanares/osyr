@@ -574,7 +574,11 @@ def classic_terminals():
     # (v0.74.0: Ctrl+Shift+Y copies a link on the screen without the mouse, Ctrl+Shift+O opens it in OSYR's browser,
     # after a prompt that shows the address.)
     ADDED = {"security.osc52": "disabled", "desktop-notifications.command": "true",
-             "key-bindings.show-urls-copy": "Control+Shift+y", "url.launch": "/usr/lib/osyr/osyr-term-open-link ${url}"}
+             "key-bindings.show-urls-copy": "Control+Shift+y", "url.launch": "/usr/lib/osyr/osyr-term-open-link ${url}",
+             # (v0.75.0: the same copy and paste keys as every window; a plain drag selects)
+             "key-bindings.clipboard-copy": "XF86Copy", "key-bindings.clipboard-copy-selected": "Control+c",
+             "key-bindings.clipboard-paste": "Control+v XF86Paste", "key-bindings.noop": "Control+Shift+c Control+Shift+v",
+             "search-bindings.clipboard-paste": "Control+v XF86Paste", "mouse.drag-selects": "yes"}
     check("classic-foot-security-additions", all(new.get(k) == v and k not in old for k, v in ADDED.items()),
           {k: new.get(k) for k in ADDED})
     for k in ADDED:

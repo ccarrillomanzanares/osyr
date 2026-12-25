@@ -9,7 +9,8 @@ if [ -z "$lines" ]; then
 notify.send("Clipboard", sys.argv[1])' "The clipboard history is empty."
     exit 0
 fi
-choice=$(printf '%s\n' "$lines" | "$MENU" -l 12 -p "Clipboard:") || exit 0
+# (Ctrl+C in this menu picks the entry, as Enter does: its line here is shortened, the entry is whole)
+choice=$(printf '%s\n' "$lines" | OSYR_MENU_COPY_PICKS=1 "$MENU" -l 12 -p "Clipboard:") || exit 0
 id=${choice%%:*}
 case "$id" in ''|*[!0-9a-f]*) exit 0 ;; esac
 out=$(osyr clipboard history paste --id "$id" 2>&1) && exit 0

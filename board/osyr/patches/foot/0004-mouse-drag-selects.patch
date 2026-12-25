@@ -1,0 +1,155 @@
+From: OSYR <osyr@ccmai.org>
+Subject: [PATCH] mouse: drag-selects: a plain drag selects text also when the program takes the mouse
+
+A full-screen program that asks for the mouse (Claude Code, vim, htop) got every press, so dragging selected nothing
+in foot unless Shift was held, and the program's own copy (OSC 52) is refused by OSYR's foot.ini. With [mouse]
+drag-selects=yes a left press is held back until it is known what it is:
+ - the pointer moves to another cell: foot selects from where it was pressed (Ctrl held at the press: a rectangle),
+   and the program hears nothing of it;
+ - it is released on the same cell: a click, and the program gets the press and the release together.
+The wheel, the other buttons, moves with no button, and a left press with Alt held go to the program as before. What
+the program loses: dragging with the left button (Alt+drag still reaches it), and the press comes at the release.
+
+It gives the program nothing: no way to read or fill the clipboard, and it is not told what was selected. Off by
+default (the option is OSYR's; a foot without this patch refuses it by name and works as it did).
+
+Applied by OSYR (external.mk, FOOT_POST_PATCH_HOOKS), after 0001 to 0003.
+---
+--- a/config.c
++++ b/config.c
+@@ -1703,6 +1703,9 @@
+     if (streq(key, "hide-when-typing"))
+         return value_to_bool(ctx, &conf->mouse.hide_when_typing);
+ 
++    else if (streq(key, "drag-selects")) /* OSYR */
++        return value_to_bool(ctx, &conf->mouse.drag_selects);
++
+     else if (streq(key, "alternate-scroll-mode"))
+         return value_to_bool(ctx, &conf->mouse.alternate_scroll_mode);
+ 
+@@ -3565,6 +3568,7 @@
+         },
+         .mouse = {
+             .hide_when_typing = false,
++            .drag_selects = false, /* OSYR */
+             .alternate_scroll_mode = true,
+             .selection_override_modifiers = tll_init(),
+         },
+--- a/config.h
++++ b/config.h
+@@ -351,6 +351,7 @@
+ 
+     struct {
+         bool hide_when_typing;
++        bool drag_selects; /* OSYR */
+         bool alternate_scroll_mode;
+         //struct config_key_modifiers selection_override_modifiers;
+         config_modifier_list_t selection_override_modifiers;
+--- a/input.c
++++ b/input.c
+@@ -2715,7 +2715,7 @@
+         const struct button_tracker *tracker = &tll_front(seat->mouse.buttons);
+         surf_kind = tracker->surf_kind;
+         button = tracker->button;
+-        send_to_client = tracker->send_to_client;
++        send_to_client = tracker->send_to_client && !tracker->held;
+     }
+ 
+     switch (surf_kind) {
+@@ -2774,6 +2774,25 @@
+             seat->mouse.count = 0;
+         }
+ 
++        /* OSYR: a held left press that moves to another cell is a selection,
++         * from where it was pressed; the program never hears of it */
++        tll_foreach(seat->mouse.buttons, it) {
++            struct button_tracker *held = &it->item;
++            if (!held->held ||
++                (held->held_col == seat->mouse.col &&
++                 held->held_row == seat->mouse.row))
++            {
++                continue;
++            }
++
++            held->held = false;
++            held->send_to_client = false;
++            selection_start(
++                term, held->held_col, held->held_row,
++                held->held_block ? SELECTION_BLOCK : SELECTION_CHAR_WISE, false);
++            selection_update(term, seat->mouse.col, seat->mouse.row);
++        }
++
+         /* Cursor is inside the grid, i.e. *not* in the margins */
+         const bool cursor_is_on_grid = seat->mouse.col >= 0 && seat->mouse.row >= 0;
+ 
+@@ -2985,6 +3004,7 @@
+ 
+     enum term_surface surf_kind = TERM_SURF_NONE;
+     bool send_to_client = false;
++    struct button_tracker held = {0}; /* OSYR */
+ 
+     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+         if (seat->wl_touch != NULL && seat->touch.state == TOUCH_STATE_IDLE) {
+@@ -3087,6 +3107,7 @@
+                 have_button = true;
+                 surf_kind = it->item.surf_kind;
+                 send_to_client = it->item.send_to_client;
++                held = it->item;
+                 tll_remove(seat->mouse.buttons, it);
+                 break;
+             }
+@@ -3277,6 +3298,23 @@
+ 
+             if (send_to_client &&
+                 !term_mouse_grabbed(term, seat) &&
++                cursor_is_on_grid &&
++                term->conf->mouse.drag_selects &&
++                button == BTN_LEFT && !seat->kbd.alt)
++            {
++                /* OSYR: wait for a drag (a selection) or a release (a click) */
++                struct button_tracker *tracker = &tll_back(seat->mouse.buttons);
++                tracker->held = true;
++                tracker->held_block = seat->kbd.ctrl;
++                tracker->held_row = seat->mouse.row;
++                tracker->held_col = seat->mouse.col;
++                tracker->held_y = seat->mouse.y - term->margins.top;
++                tracker->held_x = seat->mouse.x - term->margins.left;
++                selection_cancel(term);
++            }
++
++            else if (send_to_client &&
++                !term_mouse_grabbed(term, seat) &&
+                 cursor_is_on_grid)
+             {
+                 term_mouse_down(
+@@ -3292,6 +3330,14 @@
+             selection_finalize(seat, term, serial);
+ 
+             if (send_to_client && !term_mouse_grabbed(term, seat)) {
++                if (held.held) {
++                    /* OSYR: a click, not a drag: the press it did not get */
++                    term_mouse_down(
++                        term, button, held.held_row, held.held_col,
++                        held.held_y, held.held_x,
++                        seat->kbd.shift, seat->kbd.alt, seat->kbd.ctrl);
++                }
++
+                 term_mouse_up(
+                     term, button, seat->mouse.row, seat->mouse.col,
+                     seat->mouse.y - term->margins.top,
+--- a/wayland.h
++++ b/wayland.h
+@@ -99,6 +99,13 @@
+     int button;
+     int surf_kind;  /* TODO: this is really an "enum term_surface" */
+     bool send_to_client;  /* Only valid when surface is the main grid surface */
++
++    /* OSYR: a left press the program has not been told about yet: a drag makes
++     * it a selection, a release without one gives it to the program */
++    bool held;
++    bool held_block;
++    int held_row, held_col;
++    int held_y, held_x;
+ };
+ 
+ struct rect {
