@@ -2422,6 +2422,16 @@ What it changes for security:
   upstream unit, unchanged). It acts only on units that ask for it, here only the browser's tabs (`osyr-web.slice`).
 - **The report's `oom.txt`** carries program names (the kernel's 15-character names, cleaned), sizes and numbers,
   never a command line, a path or a user's name; the list of live programs is a fixed one.
+- **The windows of the last session** (25 Dec 2026, `osyr/restore.py`): `~/.local/state/osyr/session.json` decides what
+  opens at login, so it is read as untrusted. It holds kinds from a closed list and checked values, never a program, a
+  command or a title: code maps each kind to a fixed argument list, with no shell. A terminal's folder is resolved,
+  opened, must belong to the person (else the home), and is handed over as the working folder, not as an argument. A
+  Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
+  windows and 128 KB; a file that is a link, of another owner, or open to others is ignored, and a newer format is
+  neither used nor overwritten. A new window is moved only when its process descends from the one started (an app id
+  proves nothing). Nothing opens with the home locked, the screen locked or a new system version on trial. The box and
+  the assistant's file tools do not see the file (`zones.py`: `.local/state/osyr`), backups leave it out, and the
+  assistant does not have the command.
 - **The remembered layout of the screens** (21 Dec 2026, `osyr/screenlayout.py`) is the person's own file,
   `~/.config/osyr/screen-layouts.json` (0600, in a folder the assistant's file tools and the box never see, so a
   program of the box cannot plant a layout). It ends up in `swaymsg` commands, so every field is checked when it is
