@@ -15,6 +15,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -586,6 +587,36 @@ def opening():
     check("now-after-unfinished", got["ok"] and len(STARTED) == 1 and not os.path.exists(R.marker()), got)
 
 
+def loop():
+    """The service itself, on a real pipe in place of `swaymsg -t subscribe`."""
+    def feed(*lines, then="sleep 0.2"):
+        text = "".join(json.dumps(x) + "\\n" for x in lines)
+        return lambda: subprocess.Popen(["sh", "-c", f"{then}; printf '{text}'; {then}"], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.PIPE)
+    old = R.DEBOUNCE, signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)
+    try:
+        reset()
+        R.DEBOUNCE = 0.05
+        SWAY.add(terminal(HOME))
+        r = R.watch(spawn=feed({"change": "exit"}))
+        check("loop-saves-then-ends", r.code == "SESSION_GONE" and len(windows()) == 1, (r.code, windows()))
+        check("loop-lock-free-again", R.watch(spawn=feed({"change": "exit"})).code == "SESSION_GONE")
+        with R.locked("session-watch.lock"):
+            check("loop-only-one", R.watch().code == "ALREADY_RUNNING")
+        reset()
+        SWAY.add(terminal(HOME))
+
+        def term():
+            os.kill(os.getpid(), signal.SIGTERM)
+            return feed(then="sleep 5")()
+        r = R.watch(spawn=term)
+        check("loop-sigterm-does-not-save", r.code == "SESSION_ENDED" and not os.path.exists(R.path()), r.code)
+    finally:
+        R.DEBOUNCE = old[0]
+        signal.signal(signal.SIGTERM, old[1])
+        signal.signal(signal.SIGHUP, old[2])
+
+
 def trials():
     real = REAL_TRIAL
     reset()
@@ -725,7 +756,7 @@ def surroundings():
 
 REAL_TRIAL = R.trial
 if __name__ == "__main__":
-    for part in (hostile_files, recording, when_saved, opening, trials, commands, two_people, surroundings):
+    for part in (hostile_files, recording, when_saved, opening, loop, trials, commands, two_people, surroundings):
         part()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} cases pass")
     sys.exit(1 if FAILED else 0)
