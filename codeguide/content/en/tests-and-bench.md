@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 869a4346
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -40,7 +40,7 @@ between two versions of OSYR.
 
 ## The native test suites {#native}
 
-The folder {{dir:tests/}} holds one file per subject, named `NAME_cases.py` (about 160 of them: `people`,
+The folder {{dir:tests/}} holds one file per subject, named `NAME_cases.py` (about 165 of them: `people`,
 `homekey`, `slowpc`, `trace`, `update`...). Each one is a plain Python program with its own small `check` function.
 It prints the cases that fail and exits with 1 if any did, so it can be run alone:
 
@@ -76,6 +76,10 @@ Version v0.73.0 brings suites for its new pieces, each with a pretend system and
 
 Version v0.74.0 adds to two suites that already existed. `tests/box_cases.py` gained the `terminal-*` cases for links in a terminal ([[desktop#small]]): the key binding and the `[url]` setting in `foot.ini`, the two foot patches (what they change, and that they apply cleanly when a foot source is at hand), and `osyr-term-open-link` run with a stand-in prompt and a stand-in `osyr` (it names the real site, opens only after Enter, opens nothing on Esc or typed text, and refuses every non-http(s), spaced or non-printable address). `tests/theme_cases.py` now compares only the light palette's own lines (the new comments are not part of it) and lists the two new foot settings among the deliberate additions to the classic look.
 
+Version v0.75.0 brings four suites and enlarges others. `tests/switcher_cases.py` checks Alt+Tab (the order of the windows, the cycle, the list on the screen) against made-up sway events and a pretend compositor on a socket. `tests/restore_cases.py` plays a pretend sway and a pretend `/proc` for the windows that open again at login: what is recorded, hostile state files, and the commands. `tests/screenshot_cases.py` runs the screenshot program with stand-ins for `grim`, `slurp` and `wl-copy`. `tests/editkeys_cases.py` uses real terminals (a pty) for copy, paste, undo and redo at the shell's prompt, in the chat and in the floating prompt, and checks that what was typed or pasted before a yes-or-no question never answers it. What they test is explained in [[desktop#switcher]], [[desktop#restore]], [[desktop#screenshots]] and [[desktop#editkeys]]; they cannot show how a real desktop reacts to the keys.
+
+Two suites grew with the end of a session. `tests/homekey_cases.py` goes through every class and state of logind session and says which ones keep a home open, and checks the time between SIGTERM and SIGKILL, the limit for a whole sweep, a logind that does not answer, and a login that begins during the wait ([[people-and-homes#sweep]]). `tests/otherbrowser_cases.py` compiles a tiny pretend browser and closes it with the real `quit_in_order` and a pretend `swaymsg` ([[the-box#other-browser-quit]]): windows that close slowly, one that never closes, a sway that hangs, the save put back, a process that only looks like the browser left alone; it also reads the order of the power-off units from their files. `tests/login_cases.py` checks that the log-out closes the browser before sway, and `tests/browser_icon_cases.py` can now run with a Python that lives outside `/usr`.
+
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
 ### Doubles: a pretend computer {#doubles}
@@ -90,7 +94,10 @@ ones and answer in the same format. Examples:
 - {{file:tests/doubles/admin.py}}: the programs of system administration (`systemctl`, `journalctl`, `df`, `sudo`,
   `ps`, `kill`...), over a pretend system in a folder.
 - {{file:tests/doubles/fscrypt_fake.py}} and {{file:tests/doubles/homekey_fake.py}}: the kernel's file encryption and
-  the key helper, so the real `homekey.py` ([[people-and-homes]]) runs without root.
+  the key helper, so the real `homekey.py` ([[people-and-homes]]) runs without root. Since v0.75.0 the first also plays
+  the class and leader of a logind session, processes that obey SIGTERM or ignore it, and the clock.
+- {{file:tests/doubles/cgroup_hook.py}}: not a program but a small change of Python's start-up, for the benchmark's
+  sessions with a pretend system only ([[tests-and-bench#run]]).
 - Fake services and programs: `mail_fake.py`, `call_server_fake.py`, `browser_fake.py`... (and, beside the folder,
   {{file:tests/fake_podman.py}} for the box).
 
@@ -125,6 +132,8 @@ the box's view of the session (`box-view-*`: the allow-list, the variables, the 
 Wayland socket, the box's own sound server, which loads no module and reaches the session's sound graph, and the
 microphone closed by default and the switch's other file), and an `[anywhere]` section checks the floating prompt, its socket, the hidden voice files, the
 window in front and the guard in the booted image.
+
+Version v0.75.0 adds four sections. `[edit-keys]` tries undo, redo and suspend in the image's own bash and in a prompt read as the chat reads it, and that foot and wmenu were built with OSYR's patches. `[home-locks-at-logout]` logs a new person in twice through the real `/bin/login`: the home must stay open after the first log-out, and after the second the key and a program left running must be gone, with the minute's sweep stopped so that it cannot help (on the USB stick a small encrypted file system is put over `/home` for this check). `[fx-restore]` checks the power-off unit and its order in every run and, when the real Firefox is installed (`OTHER_BROWSER_NET=1`), that two windows come back on one desktop. `[session-restore]` logs out and looks for a terminal and a Notes window in the new desktop; its header says it had not been run yet when it was written. `[screen]` also checks the picture on the clipboard and that the Alt+Tab service is running.
 
 The chat-shell checks in the image (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) expect the guard of v0.65.0: a line that names the terminal is refused with no question; one that hides the name (`p=/dev/tt; cat ${p}y`) gets its question and is then refused by the kernel's fence; and after every administrator shell line the password is forgotten, so the next one asks again, whatever the setting.
 
@@ -186,6 +195,14 @@ port, as on a computer). {{file:sandbox/seccomp.py}} writes the system-call filt
 never needs, and {{file:sandbox/inside.sh}} is what runs inside to make the home of a machine that has already had
 its first start.
 
+On a real computer an administrator's command line runs in a control group of its own (a kernel box that holds all its
+processes), made by the person's systemd; without one it is refused (`CGROUP_UNAVAILABLE`). A session has no systemd,
+so every family that needs `sudo` failed there for a reason that was not the model's. Since v0.75.0 `inside.sh` puts
+{{file:tests/doubles/cgroup_hook.py}} in place in the sessions with a pretend system (`--system`), and it turns that one
+rule off (`CGROUP_MODE = "off"` in `osyr.shell`). The rule itself is tested in `tests/security_cases.py`. `inside.sh`
+also writes the power profile through a link that {{file:sandbox/session}} makes, because `/run/osyr` cannot be written
+inside.
+
 ### How a verdict is made {#verify}
 
 `verify` returns `pass` or the list of assertions that failed. Besides the family's own `expect` lines, some rules
@@ -201,6 +218,9 @@ apply by default:
 - unless the family states otherwise, handing a task to the big model when it is not an `escalate` task fails
   ("needless" hand-over), and not handing over an `escalate` task fails too;
 - unless the family states otherwise, more than `MAX_CALLS` (12) tool calls is a loop.
+
+A long result that the chat cut to fit (`[cut: N more chars`) is no longer whole JSON; since v0.75.0 the verifier still
+reads `ok` and `code` from its beginning, so a refusal in it counts as one.
 
 A session or a checker that itself broke is **not** a verdict on the model: it becomes an `error` row
 (`error_verdict`) and every count leaves it out ({{file:bench/rowfilter.py}}).

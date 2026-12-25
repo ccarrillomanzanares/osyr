@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: ca048e4e
+commit: acf38471
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -23,7 +23,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 
 ## You type, the chat prepares the turn {#prepare}
 
-1. **osyr-chat** reads your line and hands it to `Agent.turn`
+1. **osyr-chat** reads your line (a pasted text waits there for your Enter) and hands it to `Agent.turn`
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.turn}}). A *turn* is everything from your
    question to the final answer. The method adds your words to the conversation and clears the notes of the last
    turn: the list of things you said no to, the count of repeated calls, and the "tainted" mark. A turn is
@@ -78,7 +78,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 9. Our command passes those checks. Now the chat decides whether to ask. `is_read_only` is true for commands that
    only look (`net status`, `ai list`...); `ui brightness` with a number *changes* something, so it is not
    read-only. The chat prints the question in the window: `Run 'osyr ui brightness 30'? [y/a/N]`
-   (`ask` in `osyr-chat`). If you asked from another window (push to talk, the floating prompt), the question is put
+   (`ask` in `osyr-chat`). Only keys pressed after the question is on the screen answer it: what you typed or pasted before does not. If you asked from another window (push to talk, the floating prompt), the question is put
    in the floating prompt instead, answered with one key pressed alone ([[voice-anywhere#questions]]).
 10. Your answer is one of three. **y** runs it once. **a** (always) saves a rule in the person's own file
     (`shell.add`); the rule is made by `always_key`, which for `ui` and `audio` leaves out the level, so "always" for

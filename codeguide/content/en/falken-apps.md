@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: ca048e4e
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -410,6 +410,13 @@ name is resolved once and that address is used), with a size, time and redirect 
 proxy is set or the history is paused. The picture is decoded in `bubblewrap` with no network (ICO, PNG, GIF, JPEG or
 WebP only) into exactly 4096 bytes of 32x32 pixels, and cached in the data folder (at most 500, fetched again after a
 week). The bar draws only a file of exactly that size, and only when the origin it draws is the tab's.
+
+**Private folders.** The browser's own folders are made and checked by `private_dir`, one in `browser_app.py` and one in
+`browser_icon.py`: a folder that is a link is refused, and it is open to its owner only (mode 0700). Since v0.75.0
+every missing folder on the way is made with that mode too
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). Python's `os.makedirs` gives the mode only
+to the last folder, so the first time the browser made `~/.local/share/falken`, that folder was open to other accounts
+until the next start.
 
 **A fix in the display.** {{dir:board/osyr/patches/wpebackend-fdo/}} holds a patch to WPEBackend-fdo, the library that gives the engine's
 web process its display, applied from `external.mk`. Without it, a web process used again after a cross-site

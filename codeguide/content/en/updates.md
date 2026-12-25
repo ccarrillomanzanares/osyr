@@ -25,7 +25,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update]
-commit: ca048e4e
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}

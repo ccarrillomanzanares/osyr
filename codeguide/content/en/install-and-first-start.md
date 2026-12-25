@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 74058ff4
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -81,7 +81,7 @@ They all use `factorypw.py`, which holds three things:
 
 ### The questions {#questions}
 
-In order: which disk; a summary of what is on it and the new layout; the disk name to confirm; **encrypt `/home`?** (Y by default);
+What was typed or pasted before a plain question is dropped, not taken as its answer (`yesno.typed`). In order: which disk; a summary of what is on it and the new layout; the disk name to confirm; **encrypt `/home`?** (Y by default);
 if yes, the **start-up passphrase** (`passphrase_problem()`: at least `MIN_PASSPHRASE = 12` characters, not the same few
 characters over and over, nothing made mostly of "osyr", a user name, common password words, keyboard rows or counting; length counts, not kinds of
 characters); the **first person's** user name and password; and, if encrypted, the **recovery key**. The person has to
@@ -261,7 +261,7 @@ Every person's home starts with two files, `.bashrc` and `.bash_profile`, from o
 
 - `.bash_profile` reads `.bashrc`, and if no graphical session is running and the terminal is `/dev/tty1`, it runs
   `exec /usr/bin/osyr-session`. This is how a login on the first console becomes a desktop ([[when-you-log-in]]).
-- `.bashrc` sets a coloured prompt and two aliases, `ls` with colours and `chat` for `osyr-chat`, only in interactive shells, and loads Tab completion of the `osyr` command ([[osyr-cli#completion]]).
+- `.bashrc` sets a coloured prompt and two aliases, `ls` with colours and `chat` for `osyr-chat`, only in interactive shells, and loads Tab completion of the `osyr` command ([[osyr-cli#completion]]) and Ctrl+Z / Ctrl+Y to undo and redo what you type at the prompt ([[desktop]]).
 
 Files in a home are the person's, and root must never write there: a link planted in a home could make root change
 something else. So updates cannot change these files directly. Instead,

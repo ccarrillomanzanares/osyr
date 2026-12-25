@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/etc/subgid
   - board/osyr/users.txt
 commands: [people]
-commit: fc0b941a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -188,7 +188,7 @@ cryptography: it only keeps the password for a moment and runs `osyr-homekey`.
 | `auth` | `pam_osyr_home.so stash` | after the password was accepted, a copy is kept in memory (`pam_sm_authenticate`) |
 | `account` | `pam_osyr_home.so check` | `osyr-homekey check`: is the key file there and valid? A missing, damaged or too weak key file still lets the login through: the session then opens locked and says so |
 | `session` | `pam_osyr_home.so open` | `osyr-homekey open` gets the password on its standard input; the copy is wiped |
-| end of session | (the same line) | `osyr-homekey close` ends the person's programs and removes the key |
+| end of session | (the same line) | `osyr-homekey close`: if this was the person's last session, it ends their programs and removes the key ([[people-and-homes#sweep]]) |
 
 `cmd_open` in `homekey.py` checks the account again (not locked or expired in `/etc/shadow`), unseals the key with
 the password, checks that the key's identifier is the one in the key file **and** the one the home's own policy
@@ -207,10 +207,36 @@ module itself stays small and free of crypto; all the delicate code is in one Py
 
 ### Locking homes again {#sweep}
 
-`close` runs when a session ends. As a second line of defence, `osyr-homekey sweep` removes the key of every person
-who has **no** logind session. It runs every minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}),
-and `osyr-getty` runs it each time the login screen appears. Before removing a key it ends that person's leftover
-programs (`kill_uid`), because the kernel cannot forget a key while files are open with it.
+`close` runs when a session ends, called by the PAM module inside the login program that is ending, and locks the home
+there and then, unless the person has another session open. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.live_sessions}} decides
+that from logind's files in `/run/systemd/sessions`. Three kinds of session do not count:
+
+- one that logind already marks as closing;
+- the session of the person's own service manager (`systemd --user`; the classes in `NOT_THE_PERSON`), which stays
+  "active" about 10 seconds after the last logout;
+- for `close`, the very session being closed. logind's file still says "active" until the login program ends, so
+  `close` recognises it by its leader: the process that called the helper.
+
+Every other class of session, an unknown one included, keeps the home open. Until v0.74.0 the last two did count, so
+`close` left the home open, and only the next minute's sweep locked it.
+
+As a second line of defence, `osyr-homekey sweep` removes the key of every person who has **no** logind session. It
+runs every minute ({{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-homekey-sweep.timer}}), and `osyr-getty` runs it each
+time the login screen appears.
+
+Before a key is removed the person's remaining programs are ended, because the kernel cannot fully forget a key while
+files are open with it. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py#Homekey.kill_uid}} does it in two steps (new in v0.75.0): first SIGTERM,
+the signal that asks a program to finish, then, after at most 5 seconds (`KILL_GRACE`, one limit for the whole run,
+however many people a sweep locks), SIGKILL for whatever is left. It goes on as soon as they have all ended. If the
+person logs in again during that wait, `close` and `sweep` kill nothing more and leave the home open. When the key is
+still in use after that, `lock_key` waits 2 seconds and tries once more, this time with SIGKILL at once; if that fails
+too the answer is `BUSY`, and the next sweep tries again.
+
+:::why
+`close` does not ask logind to end the person's sessions (`loginctl terminate-user`): the helper and the login program
+run inside the session being closed, and systemd ended them with it before the key was removed. Only the commands
+`lock` and `reset`, which are run from outside, ask logind first, and they give it at most 10 seconds (`LOGINCTL_WAIT`).
+:::
 
 At every start, {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-linger-clear.service}} removes any
 "linger" setting of a person (lingering would keep their programs running after logout, and so their home open).

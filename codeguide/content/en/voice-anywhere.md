@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: fc0b941a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -141,13 +141,13 @@ like a password is refused and not sent. Only some chat commands work there (`SL
 and are never queued (`control_line` in `osyr-chat`). The others, and every password or
 secret, need the chat's own window, and the prompt says so. Text sent to the window is cleaned twice (by the chat and by
 `osyr-ask`): only printable characters reach the terminal, never a control sequence, markup or a link. Escape on an
-empty line closes it.
+empty line closes it. Text pasted into it is one line and never sends itself, and Ctrl+Z and Ctrl+Y undo and redo what you type ([[desktop]]).
 
 ## Questions go where the person is {#questions}
 
 The chat's `where_person` decides where a consent question is asked: in the chat's terminal while the chat's window
 has the focus, as before; otherwise in the floating prompt (`ask_in_prompt`, opened if needed), with the password
-vault's key rule ([[everyday-tools]]):
+vault's key rule ([[everyday-tools]]; keys typed or pasted before the question are dropped first):
 
 - one random letter per choice (`KEYS`; never Y, N or other letters easy to press by habit);
 - a letter counts only pressed alone, after the window had the focus and 2 seconds without keys;

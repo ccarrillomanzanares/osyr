@@ -27,7 +27,7 @@ files:
   - scripts/weekly-build.py
   - scripts/weekly-guard.py
   - scripts/weekly/
-commit: 869a4346
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -91,6 +91,8 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
 - **Where our own files come in:** `BR2_ROOTFS_OVERLAY` (the overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
   `BR2_ROOTFS_DEVICE_TABLE` (Buildroot's table and {{file:board/osyr/permissions.txt}}), and the two scripts
   `BR2_ROOTFS_POST_BUILD_SCRIPT` and `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
+- **Bracketed paste** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), so that a pasted
+  line break does not run a command ([[desktop#editkeys]]).
 - **Locales:** seven languages are generated (`BR2_GENERATE_LOCALE`), the same seven as the rest of OSYR.
 - **Libraries for a program OSYR does not build:** GTK 3 (Wayland and X11, no Broadway), three small X libraries
   and GnuPG 2, for the other browser, which is downloaded later ([[the-box#other-browser]]).
@@ -152,9 +154,15 @@ and then adds options to packages that Buildroot already has, without copying th
   patches in {{dir:board/osyr/patches/llama-cpp}} (one today: a slot's context checkpoints are dropped together with its prompt) with Buildroot's `APPLY_PATCHES`, the same
   way the other patch folders under `board/osyr/patches/` are applied. A llama.cpp built before the patch existed needs `make llama-cpp-dirclean`. What the patch fixes is in
   [[model-server#saved-prompts]].
-- **foot's labels** (v0.74.0): `FOOT_OSYR_URL_LABELS`, a post-patch hook of the same kind, applies the two patches in
-  {{dir:board/osyr/patches/foot}} (the jump labels of URL mode carry the address a link really goes to, and a label the window's edge would cut moves left). An image built before them
-  needs `make foot-dirclean`. What they are for is in [[desktop#small]].
+- **foot** (the terminal): `FOOT_OSYR_URL_LABELS`, a post-patch hook of the same kind, applies the four patches in
+  {{dir:board/osyr/patches/foot}}: two for the jump labels of URL mode ([[desktop#small]]) and two for copying and for
+  selecting with the mouse ([[desktop#editkeys]]). A foot built before them needs `make foot-dirclean`.
+- **wmenu** (the prompts at the top of the screen): `WMENU_OSYR_KEYMAP` applies the two patches in
+  {{dir:board/osyr/patches/wmenu}}: one so that it does not crash when the keyboard that started it is gone, one for
+  the editing keys ([[desktop#editkeys]]). An older build needs `make wmenu-dirclean`.
+- **bash**: `BASH_OSYR_SYSTEM_BASHRC` applies {{dir:board/osyr/patches/bash}}, which makes every interactive shell
+  read `/etc/bash.bashrc`. It goes with the defconfig's `BR2_PACKAGE_READLINE_BRACKETED_PASTE`; an older build needs
+  `make bash-dirclean` and `make readline-dirclean`.
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.

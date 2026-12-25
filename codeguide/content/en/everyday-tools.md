@@ -65,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 6356ef9a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -149,7 +149,7 @@ folder). Commands: `now`, `list`, `files`, `status`, `verify`, `restore`, `forge
 - Files are cut in pieces (`PIECE`, 4 MB) and the pieces are written in packs (`PACK`, about 32 MB). A snapshot is
   named by date and time and a short hex tag (`SNAP_RE`). The first backup makes the key.
 - `NEVER` lists what is left out: `.cache`, the trash, the box's storage (`.local/share/containers`), the backup's
-  own keys and state, sync data and the search index. Model files (`MODEL_EXT`) are skipped too.
+  own keys and state, sync data, the search index and the record of the last session's windows (`osyr ui restore`, [[desktop]]). Model files (`MODEL_EXT`) are skipped too.
 - `now`, `verify` and `restore` run **in the background** and end with a notice, unless `--wait`.
 - `restore` asks first and **deletes nothing**: it brings files back into the home folder (or `--to` another folder). A
   file that differs from the backup's is first put aside in `~/.local/share/osyr/backup-aside` (`ASIDE`), not lost.

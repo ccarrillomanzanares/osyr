@@ -6,7 +6,7 @@ order: 900
 kind: reference
 files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
-commit: ca048e4e
+commit: acf38471
 ---
 
 This list is not written by hand: the guide's builder asks the parser of the `osyr` command for every command and
@@ -15,7 +15,7 @@ the code it was built from. Each space registers itself from its own module (a f
 column is the module whose function runs the command. The help texts are the parser's own, in English.
 
 Steps marked as internal are run by the system itself (at boot, by the desktop) and are hidden from the assistant's
-help. How the command line works is explained in [[osyr-cli]].
+help; `ui restore` is yours alone, and the assistant does not have it. How the command line works is explained in [[osyr-cli]].
 
 ## How to read the list {#read}
 

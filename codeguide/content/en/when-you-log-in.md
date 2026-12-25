@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: ca048e4e
+commit: acf38471
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -116,20 +116,22 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
     files (`osyr-skel-sync`), copies your look to the login screen in the background (`osyr-login-sync`), waits for the
     graphics card, picks a renderer, and starts **sway** with {{file:board/osyr/rootfs-overlay/etc/sway/config}},
     its output kept in a log that cannot grow without limit (`osyr-logcap`, [[login-and-session#logcap]]).
-16. [[glossary#sway|sway]] starts the bar, notifications, the clipboard watcher, the service that remembers the layout of the screens ([[desktop#screens]]) and the browser's tab bar (`osyr-tabbar`, [[falken-apps#tabbar]]), shows a notice if the other browser could not be kept current ([[the-box#other-browser]]), and opens `osyr-console` on the first workspace:
+16. [[glossary#sway|sway]] starts the bar, notifications, the clipboard watcher, the service that remembers the layout of the screens ([[desktop#screens]]), the one that opens the windows of your last session again (`osyr ui restore watch`, [[desktop#restore]]), the window switcher of Alt+Tab (`osyr-switcher`, [[desktop#switcher]]) and the browser's tab bar (`osyr-tabbar`, [[falken-apps#tabbar]]), shows a notice if the other browser could not be kept current ([[the-box#other-browser]]), and opens `osyr-console` on the first workspace:
     the first-start questions if this is your first login, then the assistant ([[desktop]], [[assistant]]).
 
 ## When you log out {#logout}
 
 17. You press Super+Shift+E (or type `osyr-logout` in the launcher). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) lists your open windows, since their unsaved work
-    is lost, with "Cancel" first. When you pick "Log out", it writes a marker in `$XDG_RUNTIME_DIR/osyr/` and tells sway
-    to exit.
+    is lost, with "Cancel" first. When you pick "Log out", it first closes the other browser, Firefox, in order if it is
+    open, so that its windows can come back next time (at most 15 seconds, [[the-box#other-browser-quit]]). Then it
+    writes a marker in `$XDG_RUNTIME_DIR/osyr/` and tells sway to exit.
 18. sway ends. **osyr-session** finds the marker and exits instead of leaving a shell on tty1 (a shell is left only
     when sway failed to start, or after any failure on the USB stick; on an installed computer a desktop that
     crashes ends the session the same way). It was started with `exec`, so your login ends with it. Then
-    `pam_osyr_home.so` runs **osyr-homekey close**, which ends your remaining programs and removes your key from the
-    kernel. greetd shows the login screen again, and osyr-getty runs the sweep once more, in case anything was left.
+    `pam_osyr_home.so` runs **osyr-homekey close**. If you have no other session open, it asks your remaining programs
+    to end, gives them up to 5 seconds, kills what is left and removes your key from the kernel: your home is locked
+    before the login program ends ([[people-and-homes#sweep]]). greetd shows the login screen again, and osyr-getty runs the sweep once more, in case anything was left.
     See [[login-and-session#logout]].
 
 :::why

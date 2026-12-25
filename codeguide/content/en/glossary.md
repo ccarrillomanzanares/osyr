@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: 6356ef9a
+commit: acf38471
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -53,6 +53,10 @@ A listener's sound or "go on" word (`mhm`, `uh huh`, `got it`). In conversation 
 A small SIP phone program. OSYR's ordinary phone calls (`osyr call` with a provider account) run through it. See
 [[calls#sip]].
 
+### bash {#bash}
+
+The shell: the program that reads the commands typed in a terminal and runs them. See [[desktop#editkeys]].
+
 ### Bind mount {#bind-mount}
 
 Making the same folder appear at a second path. OSYR uses it to show folders kept on the encrypted `/home` (wifi keys,
@@ -62,6 +66,11 @@ Bluetooth pairings) at their usual places under `/var`. See [[boot-and-slots#pri
 
 Each person's container with Debian inside, where extra programs are installed with Debian's own tools, since OSYR
 itself has no package manager. See [[the-box]].
+
+### Bracketed paste {#bracketed-paste}
+
+The terminal marks where a pasted text begins and ends, so a program can tell it from typing and a line break inside
+it does not send or run anything. See [[desktop#editkeys]].
 
 ### btusb {#btusb}
 
@@ -302,6 +311,11 @@ each. See [[build-and-image#kernel]].
 The kernel's support for running a virtual machine at nearly full speed. The build server's QEMU has none, so the image
 tests there are slow. See [[tests-and-bench#qemu]].
 
+### Layer surface {#layer-surface}
+
+A Wayland surface that is not an ordinary window: a program places it over or beside the windows, as a bar or a list in
+the middle of the screen. See [[desktop#switcher]].
+
 ### Linger {#linger}
 
 A systemd setting that keeps a person's own services running after they log out. OSYR removes it at every start, since
@@ -453,6 +467,11 @@ A program that pretends to be a whole computer. OSYR's image tests start the ima
 ### Quiet call {#quiet-call}
 
 A call of an application's tool that only reads and gives the same answer each time, and reads neither the open world nor the screen. It is not counted as a change, and when repeated unchanged the model is told "Same as before". Not yet released. See [[assistant#same-as-before]].
+
+### readline {#readline}
+
+The library with which bash and other programs read a typed line: moving in it, history, undo. See
+[[desktop#editkeys]].
 
 ### Recovery key {#recovery-key}
 

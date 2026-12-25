@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: 869a4346
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -54,7 +54,7 @@ package) and each module has a function `register(sub)`. It adds its own sub-par
 `sub.add_parser(name, help=...)`, adds its sub-commands and options, and attaches the function that runs each one
 with `set_defaults(func=...)`. `ui` is a good example: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ui.py#register}}
 registers `brightness`, `keyboard`, `clock` and `screenshot` itself, and asks `idle`, `theme` and `display` to add
-theirs ([[desktop]]).
+theirs ([[desktop]]). It also adds `ui restore`, a command of the person's alone: it is left out when the parser is built inside the chat (`PERSON_COMMANDS` in `ui.py`, or `OSYR_CHAT_SESSION`).
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#build_parser}} is the one place where the list of spaces
 exists. It imports every module and calls its `register`, in one fixed list (nearly alphabetical); `people` ([[people-and-homes]]) is
@@ -189,7 +189,7 @@ The version it shows is `newest()` from `changes.md`, falling back to the image'
 
 | File | What it gives |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no. `typed()` asks a command's question in place of `input()`: only keys pressed after the question count, and a pasted text waits for Enter |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | reads a password showing one `*` per character; Backspace and Ctrl+U work |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gives the process its own name in `ps`, `pgrep` and `top`, so that `pkill python3` never ends the assistant or OSYR's services |
 

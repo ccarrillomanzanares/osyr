@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
   - board/osyr/rootfs-overlay/etc/pam.d/osyr-recover
 pieces: [login-and-session, people-and-homes]
-commit: dcb8c5eb
+commit: acf38471
 ---
 
 This journey starts on the login screen of an **installed** OSYR, when a person cannot remember their password. There
@@ -97,8 +97,8 @@ can do is start the person again.
    ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root}}). `root_password` refuses to reset **yourself** (`SELF`: use `passwd`)
    and asks the new password twice.
 3. Inside the change that is written down for the other slot (`accounts_changing`), the helper
-   **osyr-homekey reset** (`Homekey.cmd_reset`) refuses while the person is logged in (`BUSY`), removes the key from the
-   kernel, and moves the old home **and its key file together** to `/home/.osyr-removed/NAME-DATE-TIME`. If the phrase
+   **osyr-homekey reset** (`Homekey.cmd_reset`) refuses while the person is logged in (`BUSY`), then ends any program of theirs
+   and removes the key if it is still in the kernel ([[people-and-homes#sweep]]), and moves the old home **and its key file together** to `/home/.osyr-removed/NAME-DATE-TIME`. If the phrase
    turns up later, that folder can still be opened with it.
 4. `cmd_reset` then calls `make_home` as for a new person: a new, empty, encrypted home, a new key file with a new
    recovery phrase, and `must_change=True`, as for a person an administrator adds: the password was chosen by an

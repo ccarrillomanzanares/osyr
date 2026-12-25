@@ -31,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 6356ef9a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -350,7 +350,7 @@ sees what would be captured, asks yes or no for that one (also with `--shot-now`
 the end returns to the workspace and the window the person had; the report's own terminal steps aside to the scratchpad
 while a picture is taken. A desktop with a vault or secret window (its key prompt too), a call's video, or a locked screen is not even shown; a password filled into a page does not refuse (that rule is only for the assistant's own picture): the person sees the desktop, is reminded to check it when a fill happened, and decides. Without sway, without a terminal, or when the terminal is not a sway window, it asks once about the screen in
 view, as before. Finally it **lists every file with its size and asks "Send this
-report?"**. Without a terminal it does not upload at all, unless `--yes` was given by a program the person started
+report?"**. Each of these questions is answered only by what is typed after it: what was typed or pasted before is dropped. Without a terminal it does not upload at all, unless `--yes` was given by a program the person started
 knowing it sends a report.
 
 | Option | Meaning |

@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sudoers.d/zz-osyr-share
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/filekey.py
 commands: [sync, share]
-commit: 785503e6
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}

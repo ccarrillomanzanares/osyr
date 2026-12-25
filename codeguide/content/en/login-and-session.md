@@ -48,7 +48,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: 6356ef9a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -177,8 +177,8 @@ Three more files limit it:
   screen's working folder, and sets every home in `/home` to mode 0700.
 
 {{file:board/osyr/rootfs-overlay/etc/systemd/logind.conf.d/osyr-greeter.conf}} sets `KillUserProcesses=yes`: when a
-session ends, nothing of that user is left running. For the screen's user this cleans up; for the people it is what
-allows their home to be locked at logout.
+session ends, nothing of that user is left running. For the screen's user this cleans up; for the people it works
+beside `osyr-homekey close`, which ends their programs itself before it locks the home ([[people-and-homes#sweep]]).
 
 ## The screen: osyr-greeter {#greeter}
 
@@ -366,7 +366,10 @@ manager.
 also be typed in the launcher (Super+D). It asks first, in the person's language, with the launcher's menu
 (`osyr-menu`): "Cancel" is the first line, then "Log out", then the titles of the open windows (`windows()` reads
 sway's tree; at most `MAX_LISTED` = 8, then "and N more"), because their unsaved work is lost. Escape or "Cancel"
-changes nothing. On "Log out", `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
+changes nothing. On "Log out", `close_browser()` first has the other browser (Firefox) close its windows in order while
+they still have a screen, so that they can come back next time ([[the-box#other-browser-quit]]): it waits at most 15
+seconds, not at all when that browser is not running, and a failure is written in the log (`BROWSER_STILL_RUNNING`,
+`BROWSER_QUIT_FAILED`) but never stops the log-out. Then `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
 through a link), and runs `swaymsg exit`; if sway does not take it, the marker is removed again and a notice says the
 session is still open. A failed `exit` still counts as told when sway no longer answers right afterwards (`sway_answers()` asks `swaymsg -t get_version` up to three times): sway often ends before it sends its reply to `exit`, and without this the marker would be removed although the session was ending. `osyr-logout --now` skips the question. Outside the desktop it refuses (exit 2,
 `NOT_IN_DESKTOP`).
@@ -381,8 +384,14 @@ long sway ran:
 | on an installed computer (`/etc/osyr/install.conf` is there): sway ran at least 10 seconds and then failed (a crash) | it says "the desktop stopped" with the log's path, writes a trace (`session crash-end`), waits 5 seconds and exits: the session ends, the home locks and the login screen comes back |
 | sway failed to start or ended within 10 seconds, or any failure on the USB stick | a shell on tty1 with the log's path and "Type 'exec osyr-session' to retry", the only way to repair, never a login loop |
 
+A desktop that ended without `osyr-logout` (the second and third rows) did not close the other browser first. That
+browser is then ending by itself and writing down its open windows, so `osyr-session` waits for it (`browser_quit`,
+the same 15 seconds at most) before it exits, since the end of the session stops every program at once. After
+`osyr-logout` it does not wait a second time. When the computer is turned off or restarted, a system unit does this
+work before the sessions are stopped ([[the-box#other-browser-quit]]).
+
 Since `~/.bash_profile` started `osyr-session` with `exec`, its exit ends the login: PAM closes the session
-(`osyr-homekey close` ends the person's programs and removes the home's key, [[people-and-homes#sweep]]) and greetd
+(`osyr-homekey close` ends the person's programs and removes the home's key, unless they have another session open, [[people-and-homes#sweep]]) and greetd
 shows the login screen again, which `osyr-getty` sees as the ready file coming back (see "Watching the screen"). On the USB stick the automatic login starts the desktop again.
 
 A crash on an installed computer ends the session because a shell left on tty1 with the home open would be a way

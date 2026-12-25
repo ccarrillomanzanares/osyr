@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/look.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/warmup.py
 commands: [ai, memory]
-commit: 6356ef9a
+commit: acf38471
 ---
 
 ## Why this piece exists {#why}
@@ -184,7 +184,7 @@ The model can only act through tools. The list is built in `osyr-chat` and offer
 The `osyr` tool's description is a long list of the commands the model may use; it is code, in `TOOLS` in `osyr-chat`.
 Each tool is run by a handler (`tool_osyr`, `tool_shell`, `tool_look`...) registered in `AGENT.handlers`. For `osyr`,
 `run_osyr_args()` checks the command against the parser first and sends a mistyped one back to the model with its help,
-without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change.
+without bothering you. `screen layout show` (the screens' arrangement OSYR remembers, [[desktop#screens]]) is in the list of commands that only look, so it runs with no question; `screen layout forget` is asked like any change. `ui screenshot --area` is asked too, although `ui screenshot` only looks: choosing the rectangle holds the screen and the keyboard. `osyr ui restore` ([[desktop]]) is the person's alone: the chat's parser does not have it (`ui.PERSON_COMMANDS`).
 
 `tests/toolcmds_cases.py` keeps that list honest: every command the parser registers must be in the text or in a hidden list with the reason it is left out, and a command named in the text that the parser does not know fails too. It exists because `osyr ai temperature` was in no line of the text, so the model could not find it. A longer text makes llama.cpp read the prompt again once, as said below for the tool list. In v0.72.0 the text gained one entry, `audio mic list|use [headset|computer|auto]` (the microphone OSYR listens with: [[voice#micpick]]); `audio mic list` and `audio mic use` with no argument only look, so they run with no question.
 
@@ -336,6 +336,11 @@ The model can be slow, so three pieces keep you informed and busy.
   holds what you typed, said or wrote in the floating prompt (kinds `typed`, `voice`, `heard`, `prompt`, each with the
   window in front when it began) and answers it right after, and `StatusLine` draws one line saying what is happening
   ("Reading the instructions 47 %", "Using Notes...").
+- **Pasting and questions.** A pasted text never sends itself: its line breaks become spaces and it waits for your Enter,
+  at the prompt and while the assistant works (`TypeAhead` and `waiting()` in `chatline.py`). A yes or no question is
+  answered only by keys pressed after it is on the screen (`typed_answer()` in `osyr-chat`): what was typed or pasted
+  before is dropped from the question, and if keys do not stop coming the answer is no. A line you had half typed waits
+  and comes back afterwards. Ctrl+Z and Ctrl+Y undo and redo what you type at the prompt ([[desktop]]).
 
 ### Two saved states of the fixed prompt {#saved-states}
 

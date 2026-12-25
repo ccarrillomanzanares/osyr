@@ -11,7 +11,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: ca048e4e
+commit: acf38471
 ---
 
 This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the
