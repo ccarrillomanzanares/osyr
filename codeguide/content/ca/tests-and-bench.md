@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 4d608411
+commit: d6437925
 ---
 
 ## Per què existeix aquesta peça {#why}

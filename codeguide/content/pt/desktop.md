@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 4d608411
+commit: d6437925
 ---
 
 ## Porque existe esta peça {#why}
