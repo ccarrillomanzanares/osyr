@@ -358,7 +358,7 @@ def ensure(directions, args, what):
     if getattr(args, "confirm", None) != token:
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(question)
-            if not yesno.yes(input("[y/N] ")):
+            if not yesno.yes(yesno.typed("[y/N] ")):
                 return Result(True, "TRANSLATE_CANCELLED", data, text="Nothing was downloaded.")
         else:
             return Result(False, "CONFIRM_REQUIRED", data, question, confirm=token, text=question)

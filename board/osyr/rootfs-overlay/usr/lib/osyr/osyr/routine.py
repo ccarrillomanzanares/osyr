@@ -804,7 +804,7 @@ def asked(args, token, question, data):
     if not args.json and sys.stdin.isatty() and getattr(args, "confirm", None) is None:
         print(question)
         try:
-            ans = input("[y/N] ").strip().lower()
+            ans = yesno.typed("[y/N] ").strip().lower()
         except EOFError:
             ans = ""
         if yesno.yes(ans):

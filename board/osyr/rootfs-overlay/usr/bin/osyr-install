@@ -800,7 +800,7 @@ def unmount_all(mounted, runner=None):
 
 def ask(prompt):
     try:
-        return input(prompt).strip()
+        return yesno.typed(prompt).strip()
     except EOFError:
         return ""
 

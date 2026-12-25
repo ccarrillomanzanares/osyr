@@ -468,7 +468,7 @@ def connect_here(args):
     if (res.code == "CONFIRM_REQUIRED" and res.confirm and not getattr(args, "json", False)
             and sys.stdin.isatty() and sys.stdout.isatty()):
         try:
-            said = yesno.yes(input(f"{res.text} [y/N] "))
+            said = yesno.yes(yesno.typed(f"{res.text} [y/N] "))
         except (EOFError, KeyboardInterrupt):
             said = False
         if not said:

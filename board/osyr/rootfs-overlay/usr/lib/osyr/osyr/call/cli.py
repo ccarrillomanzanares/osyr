@@ -59,7 +59,7 @@ def _ask_here(question):
         return None
     try:
         print(question, file=sys.stderr)
-        return yesno.yes(input("Call? [y/N] "))
+        return yesno.yes(yesno.typed("Call? [y/N] "))
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)
         return False
@@ -99,7 +99,7 @@ def account_add(args):
         print("WARNING: --plain sends the password's proof, who you call and the call itself over plain UDP: "
               "anyone on the network can see who you call and listen to it. Use it only if the provider has "
               "no TLS.", file=sys.stderr)
-        if not yesno.yes(input("Store this account without encryption? [y/N] ")):
+        if not yesno.yes(yesno.typed("Store this account without encryption? [y/N] ")):
             return fail("USER_DECLINED", None, text="Not added.")
     try:
         password = getpass.getpass(f"Password for {user}@{server} (not shown): ")

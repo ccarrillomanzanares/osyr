@@ -511,7 +511,7 @@ def ask_here(question):
         return None
     try:
         print(question, file=sys.stderr)
-        return yesno.yes(input("[y/N] "))
+        return yesno.yes(yesno.typed("[y/N] "))
     except (EOFError, KeyboardInterrupt):
         return False
 

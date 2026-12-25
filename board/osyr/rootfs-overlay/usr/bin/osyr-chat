@@ -1284,15 +1284,8 @@ def _keyboard_free():
     if st:
         st.pause()  # (nothing drawn over the question, the password or the shell until it is done)
     try:
-        with TYPEAHEAD[0].paused() as given:
-            # what was being typed when the question came was typed for it: it starts the question's own line
-            if given:
-                readline.set_startup_hook(lambda: readline.insert_text(given))
-            try:
-                yield
-            finally:
-                if given:
-                    readline.set_startup_hook(None)
+        with TYPEAHEAD[0].paused():   # (what was half typed waits there: it never answers the question)
+            yield
     finally:
         if st:
             st.resume()
@@ -1874,6 +1867,17 @@ def slash_answer(reply):
     return True
 
 
+def typed_answer(prompt):
+    """The answer to a question that approves something: only keys pressed after it is on the screen (editkeys.fresh
+    drops what was typed or pasted before). "" (a no) when keys do not stop coming."""
+    if not editkeys.fresh():
+        dbg("ask", what="question", ok=False, error="keys kept coming")
+        print(f"{prompt}\n{DIM}[keys kept coming before the question: taken as a no]{RESET}")
+        return ""
+    with editkeys.no_suspend():
+        return input(prompt).strip()
+
+
 def ask_yes(question):
     if where_person() == "prompt":
         # (the person is not in the chat: the question goes where they are, with the vault's key rule; 8.5)
@@ -1889,8 +1893,7 @@ def _ask_yes(question):
 
 def __ask_yes(question):
     try:
-        with editkeys.no_suspend():
-            reply = input(f"{screen(question)} [y/N] ").strip()
+        reply = typed_answer(f"{screen(question)} [y/N] ")
     except (EOFError, KeyboardInterrupt):
         print()
         return False
@@ -1922,8 +1925,7 @@ def __ask(question, always=None):
     if always:
         print(f"{DIM}  a = always: do not ask again for {oshell.describe(always)}{RESET}")
     try:
-        with editkeys.no_suspend():
-            reply = input(f"{screen(question)} [{'y/a/N' if always else 'y/N'}] ").strip()
+        reply = typed_answer(f"{screen(question)} [{'y/a/N' if always else 'y/N'}] ")
     except (EOFError, KeyboardInterrupt):
         print()
         return "no", ""
@@ -3891,6 +3893,8 @@ PREFILL = []  # a line left half typed when the turn ended: it is waiting at the
 
 def typed_line():
     """The prompt, with what was being typed at the end of the turn already in it."""
+    if chatline.enabled():
+        chatline.waiting(PREFILL)   # (and what was typed or pasted since: it waits for Enter too)
     buf = PREFILL.pop() if PREFILL else ""
     PREFILL.clear()
     if buf:
@@ -3937,6 +3941,7 @@ def record_until_enter():
         print("Already recording (Super+Space is held): one recording at a time.")
         return "", None
     try:
+        editkeys.fresh()   # (a line break pasted before does not end it)
         input(f"{DIM}[recording... press Enter to stop]{RESET} ")
     except (EOFError, KeyboardInterrupt):
         print()

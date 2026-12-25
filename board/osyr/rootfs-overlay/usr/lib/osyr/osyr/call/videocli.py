@@ -57,7 +57,7 @@ def _terminal():
 def _ask_here(question):
     try:
         print(question, file=sys.stderr)
-        return yesno.yes(input("OK? [y/N] "))
+        return yesno.yes(yesno.typed("OK? [y/N] "))
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)
         return False

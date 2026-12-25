@@ -1194,7 +1194,7 @@ def key(args):
               "computer.\nAnyone with it can open your backups; without it, nobody can (not even OSYR).\n")
         print("    " + phrase_of(secret) + "\n")
         try:
-            ans = input("Have you written it down? [y/N] ")
+            ans = yesno.typed("Have you written it down? [y/N] ")
         except EOFError:
             ans = ""
         print("\033[2J\033[3J\033[H", end="")   # the phrase off the screen and the scrollback
@@ -1215,7 +1215,7 @@ def key(args):
         return fail("CANCELLED", text="Nothing was changed.")
     if old is not None and old != secret:
         try:
-            ans = input("This computer already has another backup key. Replace it? Backups made with it can then "
+            ans = yesno.typed("This computer already has another backup key. Replace it? Backups made with it can then "
                         "only be opened with its own phrase. [y/N] ")
         except EOFError:
             ans = ""

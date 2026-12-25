@@ -54,7 +54,7 @@ def _openssl(*args, data=None):
 
 def _ask(question, default=""):
     try:
-        ans = input(question).strip()
+        ans = yesno.typed(question).strip()
     except EOFError:
         return default
     return ans or default

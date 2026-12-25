@@ -762,7 +762,7 @@ def add(args):
                             text="Unknown context size for this provider.")
             print(why + " Ask whoever runs the server (llama-server: the -c value).")
             while True:
-                ans = input("Context size of this model in tokens (e.g. 32768): ").strip()
+                ans = yesno.typed("Context size of this model in tokens (e.g. 32768): ").strip()
                 if ans.isdigit() and int(ans) >= 1024:
                     n, source = int(ans), "asked"
                     break
@@ -820,7 +820,7 @@ def use(args):
             msg = send_notice(p)
             if not args.json and sys.stdin.isatty() and args.confirm is None:
                 print(msg)
-                if not yesno.yes(input("Continue? [y/N] ")):
+                if not yesno.yes(yesno.typed("Continue? [y/N] ")):
                     return Result(True, "AI_CANCELLED", text="Still using " + cfg["active"] + ".")
             else:
                 return Result(False, "CONFIRM_REQUIRED", {"name": args.name, "url": p["url"]},

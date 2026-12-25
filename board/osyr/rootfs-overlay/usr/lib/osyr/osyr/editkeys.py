@@ -5,15 +5,18 @@ keys from /usr/share/osyr/edit-keys.bash. Here:
   - History: the undo of a line editor of ours (the floating prompt, what is typed while the chat works);
   - readline_keys(): the chat's prompt and questions (GNU readline has an undo and no redo: the line before each undo
     is kept and put back);
+  - fresh(): what was typed or pasted before a question is dropped: only a key pressed after it answers it;
   - no_suspend(): the terminal turns Ctrl+Z into "suspend" before a program can read it: off while a line is read.
 Nothing typed is written anywhere: it lives in this process and is forgotten with the line.
 """
 import contextlib
 import ctypes
 import os
+import select
 import signal
 import sys
 import threading
+import time
 
 try:
     import termios
@@ -76,6 +79,33 @@ def no_suspend(fd=None):
         if old is not None:
             try:
                 _susp(fd, old)
+            except NOT_A_TERMINAL:
+                pass
+
+
+def fresh(fd=None, quiet=0.05, limit=5.0):
+    """Just before a question: drops the keys and the pasted text that are waiting, and what is still coming of a long
+    paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no."""
+    old = None
+    try:
+        fd = sys.stdin.fileno() if fd is None else fd
+        old = termios.tcgetattr(fd)
+        attrs = termios.tcgetattr(fd)
+        attrs[3] &= ~(termios.ICANON | termios.ECHO)   # (in line mode an unfinished line is not seen waiting)
+        attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
+        termios.tcsetattr(fd, termios.TCSAFLUSH, attrs)
+        end = time.monotonic() + limit
+        while select.select([fd], [], [], quiet)[0]:
+            if time.monotonic() > end:
+                return False
+            termios.tcflush(fd, termios.TCIFLUSH)
+        return True
+    except NOT_A_TERMINAL:
+        return True   # (nothing typed or pasted comes this way: a pipe, a test)
+    finally:
+        if old is not None:
+            try:
+                termios.tcsetattr(fd, termios.TCSAFLUSH, old)
             except NOT_A_TERMINAL:
                 pass
 

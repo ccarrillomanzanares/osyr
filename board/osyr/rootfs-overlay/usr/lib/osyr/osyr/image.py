@@ -1731,7 +1731,7 @@ def image_apply(args):
     if args.confirm != token:
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print("\n".join(msg))
-            if not yesno.yes(input("Update now? [y/N] ")):
+            if not yesno.yes(yesno.typed("Update now? [y/N] ")):
                 return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
         else:
             return Result(False, "CONFIRM_REQUIRED", res.data, f"Run: sudo osyr update image apply --confirm {token}",
@@ -2797,7 +2797,7 @@ def image_rollback(args):
         if getattr(args, "confirm", None) != token:
             if sys.stdin.isatty() and not args.json and getattr(args, "confirm", None) is None:
                 print(question)
-                if not yesno.yes(input("Your files and password stay. Continue? [y/N] ")):
+                if not yesno.yes(yesno.typed("Your files and password stay. Continue? [y/N] ")):
                     return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
             else:
                 return Result(False, "CONFIRM_REQUIRED", {"slot": prev, "image": info["COMMIT"]},

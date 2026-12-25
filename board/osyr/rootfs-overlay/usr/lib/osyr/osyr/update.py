@@ -575,7 +575,7 @@ def code_apply(args):
                                                " -- NO SIGNATURE IS CHECKED on this channel (development only)"))
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print("\n".join(lines))
-            if not yesno.yes(input("Apply these changes? [y/N] ")):
+            if not yesno.yes(yesno.typed("Apply these changes? [y/N] ")):
                 return Result(True, "UPDATE_CANCELLED", text="Nothing changed.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"latest": new, "changes": steps},

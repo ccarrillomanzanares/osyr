@@ -260,7 +260,11 @@ class Window:
     # -- a question
     def answer_question(self):
         """The key for the question on show (wait_alone, the vault's rule), sent to the chat."""
+        from osyr import editkeys
         from osyr.passwords import prompt
+        editkeys.fresh(self.fd_in)   # (what was typed or pasted before, and the rest of a long paste, are not for it)
+        self.pasting, self.cut = False, b""   # (the paste's end mark went with them: Enter must work afterwards)
+        self.decoder.reset()
         q = self.question
         keys = {c["key"] for c in q["choices"]}
         fired = []

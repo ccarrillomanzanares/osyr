@@ -2369,7 +2369,7 @@ def reset(args):
                     f"({', '.join(done) or 'none'}). Your own files are not touched.")
         if not args.json and sys.stdin.isatty() and args.confirm is None:
             print(question)
-            if not yesno.yes(input("Continue? [y/N] ")):
+            if not yesno.yes(yesno.typed("Continue? [y/N] ")):
                 return fail("CANCELLED", text="Nothing was deleted.")
         else:
             return Result(False, "CONFIRM_REQUIRED", {"programs": done}, question, confirm=token, text=question)

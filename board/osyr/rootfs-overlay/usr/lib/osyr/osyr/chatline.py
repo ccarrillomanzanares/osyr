@@ -4,7 +4,8 @@ be able to type or speak, also while the assistant reads, thinks or runs tools, 
     Queue       what was typed, heard (conversation mode) or dictated (push to talk) during a turn: answered right
                 after it, a run of lines of the same kind joined into one message. Traced as counts, never words.
     TypeAhead   the keyboard during a turn: a thread reads it (the terminal without echo and without line mode;
-                Ctrl+C still interrupts), keeps the line being written and hands each finished line over. It
+                Ctrl+C still interrupts), keeps the line being written and hands each finished line over. A pasted
+                text is never sent by its own line breaks (they become spaces): it waits for the person's Enter. It
                 stops reading while something else needs the terminal (a question, a password, the shell).
     StatusLine  one line under the chat that says what is happening ("Leyendo las instrucciones 47%, unos 6 min",
                 "Usando Notas...", "Escribiendo...", "En cola: 2"), redrawn in place. It wraps sys.stdout during the
@@ -255,8 +256,11 @@ class StatusLine:
 
 class TypeAhead:
     """The keyboard during a turn. on_line(line) gets each line ended with Enter; on_change(buffer) the line being
-    written. Keys: letters, Backspace, Ctrl+U (the whole line), Ctrl+W (a word), Ctrl+Z and Ctrl+Y (undo, redo);
+    written. Only an Enter pressed by itself ends a line: a line break inside a paste (between the terminal's marks,
+    or in a burst of characters no person types) is a space. Keys: letters, Backspace, Ctrl+U (the whole line), Ctrl+W (a word), Ctrl+Z and Ctrl+Y (undo, redo);
     escape sequences (arrows) are skipped. Ctrl+C is not read here: the terminal still makes it the interrupt."""
+
+    BURST = 0.05   # seconds: several characters read at once are a paste (or a stall), and so is what follows this soon
 
     def __init__(self, on_line, on_change=None, fd=None):
         self.on_line, self.on_change = on_line, on_change or (lambda buf: None)
@@ -268,6 +272,8 @@ class TypeAhead:
         self.thread = None
         self.saved = None
         self.escape = None
+        self.pasting = False   # between the marks of a paste
+        self.burst_at = 0.0
         self.history = editkeys.History()
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
@@ -283,9 +289,20 @@ class TypeAhead:
             termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
         except (termios.error, OSError, ValueError):
             self.saved = None
+        self._mark_pastes(True)
 
-    def _restore(self):
+    def _mark_pastes(self, on):
+        """The terminal says what is a paste (bracketed paste): on while this reads, off (as it was) afterwards."""
+        if self.saved is not None:
+            try:
+                os.write(self.fd, b"\x1b[?2004h" if on else b"\x1b[?2004l")
+            except OSError:   # (a terminal open only for reading: the burst rule is left)
+                pass
+
+    def _restore(self, marks=False):
         if self.saved is not None and termios is not None:
+            if not marks:
+                self._mark_pastes(False)
             try:
                 termios.tcsetattr(self.fd, termios.TCSANOW, self.saved)
             except (termios.error, OSError, ValueError):
@@ -306,30 +323,53 @@ class TypeAhead:
             self.thread.join(1)
             self.thread = None
         with self.lock:
+            lines = self._collect()
             self._restore()
+        for line in lines:
+            self.on_line(line)
         return self.buf
 
     @contextlib.contextmanager
     def paused(self):
         """Something else reads the terminal now (a question, a password, the shell): the terminal as it was.
-        Yields the line left half typed, taken out of the type-ahead: it was being typed for the question that is
-        now asked (the caller puts it in the question's own line)."""
+        The line left half typed waits here and comes back afterwards: what was typed or pasted before a question
+        never answers it (25 Dec 2026; it used to start the question's own line)."""
         if not self.running:
-            yield ""
+            yield
             return
         with self.lock:
+            lines = self._collect()
             self.held = True
             self._restore()
-            given, self.buf = self.buf, ""
             self.on_change("")
         try:
-            yield given
+            for line in lines:
+                self.on_line(line)
+            yield
         finally:
             with self.lock:
                 if self.running:
                     self._raw()
                 self.held = False
                 self.on_change(self.buf)
+
+    def _collect(self, enter=True):
+        """What is waiting, and the rest of a paste cut in the middle, into the line; the finished lines out. The lock
+        is held and the terminal is still ours."""
+        lines = []
+        end = time.monotonic() + 2
+        while self.saved is not None and time.monotonic() < end:
+            try:
+                if not select.select([self.fd], [], [], 0.3 if self.pasting else 0.03)[0]:
+                    break
+                data = os.read(self.fd, 1024)
+            except (OSError, ValueError):
+                break
+            if not data:
+                break
+            lines += self.feed(data, enter)
+        self.pasting, self.escape = False, None
+        return lines
 
     def _loop(self):
         while self.running:
@@ -353,10 +393,16 @@ class TypeAhead:
             for line in lines:
                 self.on_line(line)
 
-    def feed(self, data):
-        """Keys in (bytes); the finished lines out. The line being written is in self.buf."""
+    def feed(self, data, enter=True):
+        """Keys in (bytes, one read); the finished lines out. The line being written is in self.buf. enter=False: no
+        line is finished, whatever comes."""
         done = []
-        for ch in self.decoder.decode(data):
+        chars = self.decoder.decode(data)
+        now = time.monotonic()
+        alone = enter and len(chars) == 1 and now - self.burst_at >= self.BURST
+        if len(chars) > 1:
+            self.burst_at = now
+        for ch in chars:
             if self.escape is not None:
                 # ESC [ ... final (arrows, Home, Delete...) or ESC O x; a lone ESC ends at the next key, which counts
                 if self.escape == "" and ch not in "[O":
@@ -367,11 +413,19 @@ class TypeAhead:
                 else:
                     self.escape += ch
                     if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
+                        if self.escape in ("[200~", "[201~"):
+                            self.pasting = self.escape == "[200~"
+                            self.history.typing = False   # (a paste is one step for Ctrl+Z)
                         self.escape = None
                     continue
             was = self.buf
             if ch == "\x1b":
                 self.escape = ""
+            elif ch in "\r\n" and (self.pasting or not alone):
+                if self.buf and not self.buf.endswith(" "):
+                    self.buf += " "
+            elif self.pasting and (ch < " " or ch == "\x7f") and ch != "\t":
+                continue   # (a pasted control character is not a key)
             elif ch in (editkeys.UNDO, editkeys.REDO):
                 self.buf = (self.history.undo if ch == editkeys.UNDO else self.history.redo)(self.buf)
                 continue
@@ -391,6 +445,20 @@ class TypeAhead:
             elif ch >= " " or ch == "\t":
                 self.buf += " " if ch == "\t" else ch
             if self.buf != was:
-                self.history.changed(was, letter=ch > " " and ch != "\x7f" and len(self.buf) > len(was))
+                self.history.changed(was, letter=self.pasting or (ch > " " and ch != "\x7f" and len(self.buf) > len(was)))
         self.on_change(self.buf)
         return done
+
+
+def waiting(prefill):
+    """Just before the chat's prompt: what was typed or pasted while nothing was reading goes into the line that waits
+    there (prefill: a list with that line, or empty), instead of being sent by its own line breaks. The terminal is
+    left marking pastes: the prompt's readline asks for the same and turns it off at the end of the line."""
+    ta = TypeAhead(lambda line: None)
+    ta.buf = prefill[0] if prefill else ""
+    ta._raw()
+    try:
+        ta._collect(enter=False)
+    finally:   # (a signal may wake the prompt here: nothing typed is lost)
+        ta._restore(marks=True)
+        prefill[:] = [ta.buf] if ta.buf else []
