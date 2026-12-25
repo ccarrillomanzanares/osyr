@@ -123,6 +123,11 @@ SESSION_ENV = "OSYR_CHAT_SESSION"   # (the assistant's tools carry it: osyr/othe
 ENVIRON_MAX = 4 << 20      # bytes of a launcher's environment read (a longer one is refused)
 OPENS_MAX, OPENS_WINDOW = 8, 10.0   # person-opens of the launcher taken in any OPENS_WINDOW seconds
 OPEN_WAIT = 5              # seconds the host is waited for a person-open
+# The only codes a person-open answers with: what the host (falken-browser-host) and the extension can say to a
+# "create", and the link's own. Any other word the host sends is BAD_ANSWER (the code ends in the launcher's log,
+# which problem reports send).
+OPEN_CODES = {"BAD_REQUEST", "UNKNOWN_OP", "BAD_ADDRESS", "BUSY", "TOO_BIG", "BAD_ANSWER", "TAB_FAILED",
+              "HOST_GONE", "HOST_STALLED", "TIMEOUT"}
 # How the host begins an answer to a request (it writes the id first): an open-only host's other lines are never read
 ANSWER_START = re.compile(rb'\{"id": ?(0|[1-9][0-9]{0,15}),')
 HOST_LINE_MAX = 8 << 20    # bytes of one line from the host (an answer to a read)
@@ -692,12 +697,13 @@ def launcher_peer(pid, uid, url):
 
 
 def open_result(reply):
-    """What is kept of a create's reply ({"answer": ...} or {"error": CODE}): ok, or a code, nothing else."""
+    """What is kept of a create's reply ({"answer": ...} or {"error": CODE}): ok, or one of OPEN_CODES, nothing
+    else."""
     a = reply.get("answer")
     if isinstance(a, dict) and a.get("ok") is True:
         return {"ok": True}
     code = a.get("code") if isinstance(a, dict) else reply.get("error")
-    return {"ok": False, "error": code if isinstance(code, str) and FX_CODE.fullmatch(code) else "BAD_ANSWER"}
+    return {"ok": False, "error": code if isinstance(code, str) and code in OPEN_CODES else "BAD_ANSWER"}
 
 
 def fx_int(v, lo, hi):
@@ -977,6 +983,7 @@ class Link:
         self.opening = 0     # person-opens being served (the idle end waits for them)
         self.opens = []      # when the last ones were taken (the rate)
         self.retrying = {}   # (pid, start, url) answered HOST_GONE -> when counted: the launcher asks again
+        self.said = set()    # the refusals of a host in the log since one was last accepted
         self.fx_locks = {}  # a Firefox page's key -> its lock (one request at a time per page, as Page.ask)
         self.looked = None  # the browser window sway said was focused last: ("cog", pid, tab) or ("firefox", pid)
         self.watcher = None  # sway's event stream (swaymsg -t subscribe), while the setting is on
@@ -984,6 +991,15 @@ class Link:
         self.watch_next = 0.0                 # (time.monotonic) not before then
 
     # --- The other browser's host (engine.sock) ---
+    def refused(self, why):
+        """A refusal of a host, in the log once for each reason until a host is accepted: a host refused tries again
+        every 2 s, and would fill the log."""
+        with self.lock:
+            said = why in self.said
+            self.said.add(why)
+        if not said:
+            note("engine_refused", why)
+
     def engine_came(self, conn):
         """A process connected to engine.sock: kept as the host if host_peer says it is ours and it says hello; with
         the person's setting off, open-only (OpenOnlyHost)."""
@@ -1021,7 +1037,7 @@ class Link:
                 raise OSError("gone")
             conn.settimeout(None)
         except (OSError, ValueError, UnicodeDecodeError):
-            note("engine_refused", why)
+            self.refused(why)
             conn.close()
             return
         host.buf = rest
@@ -1035,12 +1051,14 @@ class Link:
             else:
                 self.host, self.opener = (host, None) if full else (None, host)
         if old is False:
-            note("engine_refused", "second_browser")
+            self.refused("second_browser")
             refuse_word(conn, "second_browser")
             conn.close()
             return
         if old:
             old.close()
+        with self.lock:
+            self.said.clear()
         note("engine_linked", None if full else "open_only")
         try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
             with host.wlock:
@@ -1112,11 +1130,12 @@ class Link:
                 note("open_refused", "bad_address")
                 return {"ok": False, "error": "BAD_ADDRESS"}
             host = self.firefox() or self.open_only()
-            if host is None:
+            out = {"ok": False, "error": "HOST_GONE"} if host is None else \
+                open_result(host.request({"tabs": "create", "url": url, "active": True}, OPEN_WAIT))
+            if out.get("error") == "HOST_GONE":   # (no host yet, or it went: the launcher asks again)
                 with self.lock:
                     self.retrying[key] = counted
-                return {"ok": False, "error": "HOST_GONE"}
-            return open_result(host.request({"tabs": "create", "url": url, "active": True}, OPEN_WAIT))
+            return out
         finally:
             with self.lock:
                 self.opening -= 1
@@ -1351,9 +1370,11 @@ class Link:
         return out
 
     def busy(self):
-        """Whether the link has work: a tab of the app's, a page, the other browser's host connected, or a person-open
-        being served."""
-        return bool(tabs() or self.pages or self.host is not None or self.opener is not None or self.opening)
+        """Whether the link has work: a tab of the app's, a page, the other browser's host connected with the setting
+        on, or a person-open being served. An open-only host does not keep the link alive: with the setting off it ends
+        as with no Firefox (and the passwords the vault filled go with it); the launcher starts it again when it needs
+        it, and the host connects again."""
+        return bool(tabs() or self.pages or self.host is not None or self.opening)
 
     # --- The pages' side ---
     def page_came(self, conn):

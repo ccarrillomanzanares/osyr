@@ -141,7 +141,10 @@ link itself):
   one-host rule). Every op answers as with no host. It is sent `{"linked": true}` like every accepted host, then only
   the `create` of a person-open; a line from it is parsed only when it
   begins as the answer to a create still waited for, and only ok or a code of that is kept, so the `docs` events are
-  dropped unread. The setting switched on drops it, and it connects again in full. Tests `setting_off_cases`,
+  dropped unread. The setting switched on drops it, and it connects again in full. It does not keep the link alive
+  (`Link.busy`): the link ends about 15 s after the last tab, the launcher starts it again when it needs it and the
+  host, trying every 0.5 to 2 s, connects within `HAND_WAIT` (8 s). A refusal of a host is logged once for each reason
+  until a host is accepted. Tests `setting_off_cases`,
   `open_only_cases`, `person_open_cases`.
 - **person-open** (both states of the setting): `{"op": "firefox", "tabs": "person-open", "url": U}` on
   `control.sock`, served only to the launcher (`browser_link.launcher_peer`): this uid; the system Python; the command
@@ -150,7 +153,8 @@ link itself):
   beginning with "-"); `ascii_url(U') == U` (the launcher makes every form's address ASCII); no `OSYR_CHAT_SESSION` in
   `/proc/<pid>/environ`; the same start time before and after. Else `NOT_THE_LAUNCHER`. Then `TOO_MANY` above 8 in 10
   seconds (every one that passed counts, except the same process and address asking again after `HOST_GONE`),
-  `BAD_ADDRESS` when `U` fails `fx_web`, `HOST_GONE` with no host. The answer is `{"ok": true}` or `{"ok": false, "error": CODE}`. The
+  `BAD_ADDRESS` when `U` fails `fx_web`, `HOST_GONE` with no host (or when it went during the create). Any code of the
+  host's outside `OPEN_CODES` is `BAD_ANSWER`. The answer is `{"ok": true}` or `{"ok": false, "error": CODE}`. The
   launcher (`other_browser.hand_over`) starts the link if need be and tries again on `HOST_GONE` for `HAND_WAIT`; on
   anything else it shows its notice. `--after-install ADDRESS` is not one of the forms: that waiter, finding a copy
   already running, shows the notice. A program of this user that runs the launcher, or

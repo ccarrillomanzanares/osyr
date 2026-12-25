@@ -2869,14 +2869,17 @@ way to give the running copy an address is link → host → extension. The laun
   the focus watcher answer as with no host and the setting off. It is sent the "linked" line every accepted host gets
   and then nothing but the `create` of a person-open (`{url, active: true}`). Of what it sends, a line is read only when it begins as the
   answer to a `create` still waited for, and of that answer only ok or an error code is kept: the extension's `docs`
-  events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. Switching the setting either way
+  events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. The codes are a fixed list
+  (`OPEN_CODES`). An open-only host does not keep the link running: it ends after the last tab as with no Firefox, and
+  the passwords the vault filled go with it. Switching the setting either way
   drops the connected host, which connects again in the other mode.
 - **Who is served.** This person's process whose program is the system Python, whose command line is exactly
   `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]` or `[/usr/lib/osyr/osyr-other-browser, ADDRESS]`,
   whose address made ASCII as the launcher makes it is the one asked for, and whose environment has no
   `OSYR_CHAT_SESSION`; the same process before and after those reads. Anything else is `NOT_THE_LAUNCHER`. Of those, at
-  most 8 are taken in any 10 seconds (`TOO_MANY`; the same process asking the same again after "no host yet" counts
-  once), and an address the link's own http(s) rule refuses is `BAD_ADDRESS`, never sent on. Refusals are logged
+  most 8 are taken in any 10 seconds (`TOO_MANY`). That limit is shared by all who pass the check, so a program of
+  this user imitating the launcher can use it up and the person's own opens then show the notice. The same process
+  asking the same again after "no host yet" counts once, and keeps the time of its first ask. An address the link's own http(s) rule refuses is `BAD_ADDRESS`, never sent on. Refusals are logged
   without the address.
 - **What stays.** A program of this user can run the launcher itself, or make a Python process that looks like it (a
   process can rewrite its own command line and environment), and so open an address in the running Firefox, as it can

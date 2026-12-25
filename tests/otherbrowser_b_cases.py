@@ -426,6 +426,11 @@ class World:
         except OSError:
             return []
 
+    def refusals(self):
+        """How many refusals are in the log, the link's "said once" forgotten (each case looks for its own)."""
+        self.link.said.clear()
+        return len(self.events("engine_refused"))
+
     def host_events(self):
         try:
             with open(os.path.join(self.state, "browser-host.log")) as fh:
@@ -864,7 +869,7 @@ def link_cases(world):
     check("a genuine host is accepted", wait_for(lambda: world.host_is(a), 8))
     a.docs(1, [doc(1)])
     wait_for(lambda: link.answer({"op": "pages", "tab": "f1"})["pages"], 3)
-    k = len(world.events("engine_refused"))
+    k = world.refusals()
     b = Ext(world, args=GENUINE(world) + ["https://example.org/"])
     check("a host of another live Firefox is refused while the first lives (second_browser)",
           wait_for(lambda: [e for e in world.events("engine_refused")[k:] if e.get("why") == "second_browser"], 5)
@@ -920,7 +925,7 @@ def link_cases(world):
 
 def impostor_cases(world, real):
     link = world.link
-    n = len(world.events("engine_refused"))
+    n = world.refusals()
 
     def refused_since(k):
         return world.events("engine_refused")[k:]
@@ -946,7 +951,7 @@ def impostor_cases(world, real):
           p.stdout.strip() == "closed" and why_arguments and world.host_is(real),
           (p.stdout.strip(), p.stderr[-200:], refused_since(n)))
     # the system Python with the host's exact arguments, started by the person's program (not by Firefox)
-    k = len(world.events("engine_refused"))
+    k = world.refusals()
     p = subprocess.Popen([HOST, MANIFEST, EXT_ID], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     CHILDREN.append(p)
     p.stdin.write(frame({"hello": "falken-browser", "proto": 1, "version": "0.1"}))
@@ -991,7 +996,7 @@ def impostor_cases(world, real):
             ("the launcher's exact arguments, from another Firefox", {}, "second_browser"),
             ("the launcher's arguments with one address, from another Firefox", {"args": G + ["https://a.example/x"]},
              "second_browser")):
-        k = len(world.events("engine_refused"))
+        k = world.refusals()
         x = Ext(world, **kw)
         check(f"impostor: {label} is refused", wait_for(lambda: [e for e in refused_since(k) if e.get("why") == why], 5)
               and world.host_is(real), refused_since(k))
@@ -999,7 +1004,7 @@ def impostor_cases(world, real):
         x.kill_fox()
         x.kill_host()
     # Firefox updated while it runs: its program file was replaced (its /proc exe says "(deleted)")
-    k = len(world.events("engine_refused"))
+    k = world.refusals()
     vdir = os.path.join(world.versions, "154.0esr", "firefox")
     os.makedirs(vdir)
     os.chmod(os.path.dirname(vdir), 0o755)
@@ -1027,7 +1032,7 @@ def impostor_cases(world, real):
              lambda: setattr(world.bl, "firefox_uid", lambda: os.getuid())),
             ("no installer account", lambda: setattr(world.bl, "firefox_uid", lambda: None),
              lambda: setattr(world.bl, "firefox_uid", lambda: os.getuid()))):
-        k = len(world.events("engine_refused"))
+        k = world.refusals()
         change()
         try:
             x = Ext(world)
@@ -1084,7 +1089,7 @@ def stub_pair_cases(world, real):
              {"program": os.path.join(v156, "firefox")}, "parent_arguments"),
             ("argv[0] firefox-bin, exe firefox", {"program": os.path.join(v157, "firefox"),
                                                   "argv0": os.path.join(v157, "firefox-bin")}, "parent_arguments")):
-        k = len(world.events("engine_refused"))
+        k = world.refusals()
         x = Ext(world, **kw)
         check(f"stub: {label} is refused", wait_for(lambda: [e for e in world.events("engine_refused")[k:]
                                                               if e.get("why") == why], 5)
@@ -1095,7 +1100,7 @@ def stub_pair_cases(world, real):
     # firefox-bin, or the stub, writable by someone else than the installer (as a file of the person's would be)
     for label, path in (("firefox-bin writable by the group", world.firefox_bin),
                         ("the stub writable by the group", world.firefox)):
-        k = len(world.events("engine_refused"))
+        k = world.refusals()
         os.chmod(path, 0o775)
         try:
             x = Ext(world)
@@ -1127,7 +1132,7 @@ def setting_off_cases(world, real):
     link = world.link
     tab = next(iter(link.firefox().docs), None) if link.firefox() else None
     k = len(world.events("engine_linked"))
-    r = len(world.events("engine_refused"))
+    r = world.refusals()
     hk = len(world.host_events())
     world.setting(False)
     try:
@@ -1150,7 +1155,9 @@ def setting_off_cases(world, real):
               link.opener is kept and len(world.events("engine_linked")) == m and not world.host_events()[h:],
               (world.events("engine_linked")[m:], world.host_events()[h:]))
         open_only_cases(world, real)
-        person_open_cases(world, real)
+        person_open_cases(world, real, "opener")
+        open_failure_cases(world)
+        switched_cases(world, real)
         hev = world.host_events()[hk:]
         check("setting off: the host's log says no refusal", not [e for e in hev if e.get("event") == "refused"], hev)
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1182,6 +1189,8 @@ def setting_off_cases(world, real):
     if tab is not None:
         check("setting on again: its pages are back",
               wait_for(lambda: link.answer({"op": "pages", "tab": f"f{tab}"})["pages"], 3))
+    person_open_cases(world, real, "host")
+    said_once_cases(world)
 
 
 def log_text(world):
@@ -1236,7 +1245,9 @@ sys.path.insert(0, os.environ["FAKE_LIB"])
 from osyr import procname
 procname.own("osyr-other-browser")
 if os.environ.get("FAKE_REAL"):   # (the launcher's own hand_over, with the address as its launch makes it)
-    from osyr import other_browser as ob
+    from osyr import falkencli, other_browser as ob
+    if os.environ.get("FAKE_LINK"):   # (the link it starts: the tree's, pointed at the test's installation)
+        falkencli.browser_module("browser_app").LINK = os.environ["FAKE_LINK"]
     print(json.dumps(ob.hand_over(ob.ascii_url(sys.argv[-1]))))
     sys.exit(0)
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -1271,9 +1282,14 @@ def ask_as(world, args, urls=(), path=None, env=None):
     return [json.loads(x) for x in p.stdout.split("\n") if x]
 
 
-def person_open_cases(world, real):
-    """"person-open" (the setting off, the host open-only): served to the launcher alone."""
+def person_open_cases(world, real, slot):
+    """"person-open", with the setting off (slot "opener": the host open-only) and on (slot "host"): served to the
+    launcher alone."""
     bl, link = world.bl, world.link
+    real.answer = True
+
+    def check(name, ok, detail=""):
+        globals()["check"](f"{name} [{slot}]", ok, detail)
     bl.LAUNCHER_FILE = launcher_script(world)
     link.opens = []
 
@@ -1331,9 +1347,10 @@ def person_open_cases(world, real):
     # (an address the launcher would percent-encode is not the one in its command line)
     for raw in ("https://refused-address.example/\x01", "https://refused-address.example/a b"):
         link.opens = []
-        n = len(creates())
+        n, k = len(creates()), len(world.events("open_refused"))
         out = ask_as(world, ["--open", raw], [raw])
-        check(f"person-open refused: the address {raw!r} as it stands", out == [no] and len(creates()) == n, out)
+        check(f"person-open refused: the address {raw!r} as it stands", out == [no] and len(creates()) == n
+              and [e.get("why") for e in world.events("open_refused")[k:]] == ["other_address"], out)
     for bad in ("file:///etc/passwd", "javascript:alert(1)", "about:config", "https://user:pw@refused-address.example/"):
         link.opens = []
         n, k = len(creates()), len(world.events("open_refused"))
@@ -1361,7 +1378,8 @@ def person_open_cases(world, real):
           and "example.org" not in log_text(world) and "private-tab" not in log_text(world))
 
     # what is kept of an answer: ok, or a code
-    for answer, want in ((False, "TAB_FAILED"), ({"ok": False, "code": "NO_WINDOW", "url": url}, "NO_WINDOW"),
+    for answer, want in ((False, "TAB_FAILED"), ({"ok": False, "code": "BUSY", "url": url}, "BUSY"),
+                         ({"ok": False, "code": "SECRET_WORDS_OF_A_PAGE"}, "BAD_ANSWER"),
                          ({"ok": False, "code": "see https://private-tab.example/"}, "BAD_ANSWER"),
                          ({"tab": 1}, "BAD_ANSWER")):
         real.tab_answer = answer
@@ -1377,20 +1395,258 @@ def person_open_cases(world, real):
     link.opens = [time.monotonic() - 10.1] * 8
     check("person-open: served again after 10 seconds", ask_as(world, ["--open", url], [url]) == [{"ok": True}])
 
-    saved, link.opener = link.opener, None
+    saved = getattr(link, slot)
+    setattr(link, slot, None)
     link.opens = []
     n = len(creates())
     out = ask_as(world, ["--open", url], [url])
-    link.opener = saved
+    setattr(link, slot, saved)
     check("person-open: no host: HOST_GONE at once, counted", out == [{"ok": False, "error": "HOST_GONE"}]
           and len(creates()) == n and len(link.opens) == 1, out)
-    saved, link.opener = link.opener, None
+    setattr(link, slot, None)
     link.opens, link.retrying = [], {}
     out = ask_as(world, ["--open", url], [url] * 20)
-    link.opener = saved
+    setattr(link, slot, saved)
     check("person-open: the same launcher asking again after HOST_GONE counts once",
           out == [{"ok": False, "error": "HOST_GONE"}] * 20 and len(link.opens) == 1, (out[-1:], len(link.opens)))
     real.tab_answer = None
+
+    # what the kernel says cannot be read, or the process changed between the two reads
+    saved_env, bl.environment = bl.environment, lambda pid: None
+    link.opens = []
+    n, k = len(creates()), len(world.events("open_refused"))
+    try:
+        out = ask_as(world, ["--open", url], [url])
+    finally:
+        bl.environment = saved_env
+    check("person-open refused: an environment that cannot be read", out == [no] and len(creates()) == n
+          and [e.get("why") for e in world.events("open_refused")[k:]] == ["environment"], out)
+    saved_stat, seen = bl.proc_stat, {}
+
+    def changed(pid):
+        got = saved_stat(pid)
+        if got and os.fsencode(bl.LAUNCHER_FILE) in (bl.cmdline(pid) or []):
+            seen[pid] = seen.get(pid, 0) + 1
+            if seen[pid] > 1:
+                return got[0], got[1] + 1
+        return got
+    bl.proc_stat = changed
+    k = len(world.events("open_refused"))
+    try:
+        out = ask_as(world, ["--open", url], [url])
+    finally:
+        bl.proc_stat = saved_stat
+    check("person-open refused: the start time changed between the reads", out == [no] and len(creates()) == n
+          and [e.get("why") for e in world.events("open_refused")[k:]] == ["gone"], out)
+
+
+def asked_directly(link, bl, url="https://a.example/"):
+    """link.person_open with the launcher check passed (for the cases about the host's side)."""
+    saved, bl.launcher_peer = bl.launcher_peer, lambda pid, uid, u: None
+    try:
+        return link.person_open({"op": "firefox", "tabs": "person-open", "url": url}, (os.getpid(), os.getuid()))
+    finally:
+        bl.launcher_peer = saved
+
+
+def open_failure_cases(world):
+    """An open-only host that does not read, or answers what is not JSON (the setting off; a link of its own, with a
+    socket pair as the host)."""
+    bl = world.bl
+
+    def with_host():
+        link = bl.Link()
+        ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        me = bl.proc_stat(os.getpid())
+        host = bl.OpenOnlyHost(ours, os.getpid(), me[1], me[0], bl.proc_stat(me[0])[1], "0.1")
+        link.opener = host
+        return link, host, theirs
+
+    link, host, theirs = with_host()
+    try:
+        while True:
+            host.conn.send(b" " * 4096, socket.MSG_DONTWAIT)
+    except BlockingIOError:
+        pass
+    t0 = time.monotonic()
+    out = asked_directly(link, bl)
+    check("person-open: a host that does not read: HOST_STALLED, nothing left waiting",
+          out == {"ok": False, "error": "HOST_STALLED"} and time.monotonic() - t0 < bl.HOST_SEND_WAIT + 2
+          and link.opening == 0 and not host.waiting, out)
+    host.close()
+    theirs.close()
+
+    for label, answer in (("broken JSON", b'{"id":1,"answer":{oops\n'),
+                          ("not UTF-8", b'{"id":1,"answer":"\xff"}\n')):
+        link, host, theirs = with_host()
+
+        def play(theirs=theirs, answer=answer):
+            theirs.recv(65536)
+            theirs.sendall(answer)
+        reader = threading.Thread(target=host.reader, args=(link,), daemon=True)
+        reader.start()
+        threading.Thread(target=play, daemon=True).start()
+        out = asked_directly(link, bl)
+        reader.join(5)
+        check(f"person-open: {label} as the answer drops the host, nothing left waiting",
+              out == {"ok": False, "error": "HOST_GONE"} and link.opener is None and host.closed
+              and link.opening == 0 and not reader.is_alive(), out)
+        theirs.close()
+
+
+def switched_cases(world, real):
+    """A host that never answers, and the setting switched while a create waits (the setting off at the start and at
+    the end)."""
+    bl, link = world.bl, world.link
+    url = "https://a.example/"
+
+    def creates():
+        return real.seen(lambda m: m.get("tabs") == "create")
+    real.answer = False
+    link.opens = []
+    saved, bl.OPEN_WAIT = bl.OPEN_WAIT, 1
+    got = []
+    try:
+        t0 = time.monotonic()
+        t = threading.Thread(target=lambda: got.extend(ask_as(world, ["--open", url], [url])))
+        t.start()
+        wait_for(lambda: link.opening == 1, 5)
+        meanwhile = world.control({"op": "pages", "tab": "f1"}, timeout=2)
+        t.join(20)
+    finally:
+        bl.OPEN_WAIT = saved
+    check("person-open: a host that never answers: TIMEOUT after OPEN_WAIT, others answered meanwhile, nothing stuck",
+          got == [{"ok": False, "error": "TIMEOUT"}] and meanwhile == {"ok": True, "pages": []}
+          and time.monotonic() - t0 < 6 and link.opening == 0 and link.opener is not None and not link.opener.waiting
+          and (bl.tabs() or not link.busy()), (got, meanwhile))
+
+    for on in (True, False):
+        slot = "host" if on else "opener"   # (where the host is after the switch)
+        n, got = len(creates()), []
+        link.opens = []
+        t = threading.Thread(target=lambda: got.extend(ask_as(world, ["--open", url], [url])))
+        t.start()
+        sent = wait_for(lambda: len(creates()) > n, 5)
+        world.setting(on)
+        link.tend_watch()
+        t.join(10)
+        check(f"person-open: the setting switched {'on' if on else 'off'} during a create: HOST_GONE at once",
+              sent and got == [{"ok": False, "error": "HOST_GONE"}] and link.opening == 0, got)
+        check(f"person-open: ... and the host connects again in the other mode ({slot})",
+              wait_for(lambda: getattr(link, slot) is not None and getattr(link, slot).pid == real.host_pid, 8))
+    real.answer = True
+    real.tab_answer = None
+    check("person-open: served again after the switches", ask_as(world, ["--open", url], [url]) == [{"ok": True}])
+
+
+def said_once_cases(world):
+    """A host refused again and again is logged once for each reason, until one is accepted."""
+    bl, link = world.bl, world.link
+
+    def knock():
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(3)
+        s.connect(world.engine_path)
+        try:
+            while s.recv(100):
+                pass
+        except ConnectionResetError:
+            pass
+        s.close()
+
+    link.said.clear()
+    k = len(world.events("engine_refused"))
+    saved = bl.host_peer
+    try:
+        bl.host_peer = lambda pid, uid: ("parent_program_replaced", None)
+        for _ in range(3):
+            knock()
+        bl.host_peer = lambda pid, uid: ("parent_arguments", None)
+        knock()
+        bl.host_peer = lambda pid, uid: ("parent_program_replaced", None)
+        knock()
+    finally:
+        bl.host_peer = saved
+    wait_for(lambda: len(world.events("engine_refused")) >= k + 2, 3)
+    time.sleep(0.2)
+    got = [e.get("why") for e in world.events("engine_refused")[k:]]
+    check("a refusal is logged once for each reason", got == ["parent_program_replaced", "parent_arguments"], got)
+
+
+# A link as it runs (browser_link.main), its paths pointed at this tree and the made-up installation
+LINK_WRAPPER = """import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("browser_link_run", {link!r})
+bl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bl)
+bl.HOST_FILE, bl.FIREFOX_BASE, bl.ENGINE_CONF, bl.LAUNCHER_FILE = {host!r}, {base!r}, {conf!r}, {launcher!r}
+bl.firefox_uid = os.getuid
+bl.firefox_profile = lambda: {profile!r}
+bl.IDLE_END = 2
+sys.exit(bl.main())
+"""
+
+
+def idle_end_cases(world):
+    """The setting off, the host connected open-only, no tab and no page: the link ends as with no Firefox; the
+    launcher starts it again, the host connects again, and the address is opened (its own runtime folder)."""
+    run = os.path.join(world.tmp, "run-idle")
+    state = os.path.join(world.tmp, "state-idle")
+    os.mkdir(run, 0o700)
+    kept = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "FALKEN_STATE", "SWAYSOCK")}
+    os.environ.update(XDG_RUNTIME_DIR=run, FALKEN_STATE=state)
+    os.environ.pop("SWAYSOCK", None)
+    world.setting(False)
+    ext = None
+    try:
+        wrapper = os.path.join(world.tmp, "link_wrapper.py")
+        launcher = launcher_script(world)
+        with open(wrapper, "w") as fh:
+            fh.write(LINK_WRAPPER.format(link=os.path.join(APP, "browser_link.py"), host=HOST, base=world.base,
+                                         conf=world.engine_conf, launcher=launcher, profile=world.profile))
+
+        def events():
+            try:
+                with open(os.path.join(state, "browser-link.log")) as fh:
+                    return [json.loads(x) for x in fh]
+            except OSError:
+                return []
+        os.mkdir(os.path.join(run, "falken"), 0o700)
+        first = subprocess.Popen([PYTHON, "-I", "-B", wrapper])
+        CHILDREN.append(first)
+        wait_for(lambda: os.path.exists(os.path.join(run, "falken", "browser", "link.pid")), 5)
+        ext = Ext(world)
+        linked = wait_for(lambda: [e for e in events() if e.get("event") == "engine_linked"], 8)
+        check("idle: the host connects open-only", linked and linked[0].get("why") == "open_only", events())
+        try:
+            code = first.wait(8)
+        except subprocess.TimeoutExpired:
+            code = None
+        check("idle: with an open-only host, no tab and no page, the link ends", code == 0
+              and events()[-1] == dict(events()[-1], event="end", why="idle"), (code, events()))
+        ext.tab_answer = {"ok": True, "tab": 3}
+        k, t0 = len(events()), time.monotonic()
+        old, world.bl.LAUNCHER_FILE = world.bl.LAUNCHER_FILE, launcher
+        try:
+            out = ask_as(world, ["--open", "https://a.example/"], env={"FAKE_REAL": "1", "FAKE_LINK": wrapper})
+        finally:
+            world.bl.LAUNCHER_FILE = old
+        took = time.monotonic() - t0
+        check("idle: a person-open afterwards starts the link, and is served within HAND_WAIT", out == [True]
+              and took < 8 and [e.get("event") for e in events()[k:]][:2] == ["start", "engine_linked"]
+              and len(ext.seen(lambda m: m.get("tabs") == "create")) == 1, (out, took, events()[k:]))
+        check("idle: the link started by the launcher ends too",
+              wait_for(lambda: [e.get("event") for e in events()[k:]][-1:] == ["end"], 8), events()[k:])
+    finally:
+        if ext:
+            ext.close()
+            ext.kill_fox()
+            ext.kill_host()
+        world.setting(True)
+        for n, v in kept.items():
+            if v is None:
+                os.environ.pop(n, None)
+            else:
+                os.environ[n] = v
 
 
 def opening_busy_cases(world):
@@ -1422,7 +1678,7 @@ def hello_deadline_cases(world):
     saved = bl.host_peer, bl.HELLO_WAIT
     bl.host_peer = lambda pid, uid: (None, (bl.proc_stat(os.getpid())[1], os.getpid(), bl.proc_stat(os.getpid())[1]))
     bl.HELLO_WAIT = 1.5
-    k = len(world.events("engine_refused"))
+    k = world.refusals()
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(world.engine_path)
     t0 = time.monotonic()
@@ -2548,6 +2804,7 @@ def main():
         hello_deadline_cases(world)
         opening_busy_cases(world)
         link_cases(world)
+        idle_end_cases(world)
         jsc = find_jsc()
         if jsc:
             js_rule_cases(jsc, tmp)
