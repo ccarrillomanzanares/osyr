@@ -1603,7 +1603,7 @@ class Agent:
         # who answered on every answer (memory.held_remote reads it in the saved conversation):
         # not for an OpenAI-compatible server, which may reject fields it does not know
         own = ("anthropic_content", "provider", "falken", "falken_parts", "sent", "ran", "listing", "kept_for",
-               "kept_what")
+               "kept_what", "fx")
         messages = [{k: v for k, v in m.items() if k not in own} if any(k in m for k in own) else m
                     for m in messages]
         body = {"messages": messages, "stream": stream, "max_tokens": sess.ctx.reply_tokens()}
@@ -2046,7 +2046,8 @@ class Agent:
             return None
         if said is not None and data.get("will"):
             said.append(" ".join(str(data["will"]).split()))
-        return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend") else "unknown"
+        return data.get("risk") if data.get("risk") in ("read", "create", "modify", "delete", "send", "spend", "grant",
+                                                       "stop") else "unknown"
 
     @staticmethod
     def origin_of(url):
@@ -2072,6 +2073,15 @@ class Agent:
         sites = now[1] if now else [""]
         if sites:
             sess.fx_sites = getattr(sess, "fx_sites", set()) | set(sites)
+
+    @staticmethod
+    def resumed_sites(messages):
+        """sess.fx_sites for a saved conversation taken up again: what its messages recorded ("fx"); one with tool
+        calls and no record (saved before there was one) may have read any page: the doubt is on ("")."""
+        marked = [m["fx"] for m in messages if isinstance(m.get("fx"), list)]
+        if marked:
+            return {str(s) for sites in marked for s in sites}
+        return {""} if any(m.get("tool_calls") for m in messages) else set()
 
     def leaves_firefox(self, url, sess):
         """Once a page was read from a Firefox tab (the person's own logins): can this address carry it away? It has
@@ -2130,7 +2140,8 @@ class Agent:
         if failure is not None:
             self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
             return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
-        if data and app == "browser" and capability in ("open", "follow") \
+        if data and app == "browser" and capability in ("open", "follow", "download") \
+                and not (capability == "open" and data.get("start")) \
                 and self.leaves_firefox(str(data.get("url") or ""), sess):
             # (before every exception below: a search, the page's own site, a site typed or agreed to earlier)
             url = str(data.get("url") or "")
@@ -2149,7 +2160,7 @@ class Agent:
         """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
         it at the end of the turn).
         - read, and hide: nothing changes, nothing is asked.
-        - delete, send, spend, a risk not declared, and a capability that always asks (falken/confirm):
+        - delete, send, spend, grant, stop, a risk not declared, and a capability that always asks (falken/confirm):
           the host asks every time, with its own preview, and the chat never offers "always" for it.
         - create and modify that can be undone (declared by the application, or learnt from the log): they run, and the person is told at the end of the turn.
         - create and modify that cannot, and undo (an undo is not undone in turn): asked here, with the
@@ -2169,7 +2180,7 @@ class Agent:
             if meta and meta.get("falken/risk_by_preview"):
                 now = self.risk_now(app, capability, args or [], meta, sess, will)
                 if now not in ("read", "create", "modify"):
-                    return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
+                    return None, False  # (this call deletes, sends, spends, grants or stops: the host asks, with its preview)
                 if declared == "read":
                     declared = now  # (the preview may raise it: the browser's tabs switch and close on Firefox)
             if meta is not None and (declared not in ("create", "modify") or meta.get(ASKS) is True):
@@ -3226,9 +3237,11 @@ class Agent:
         sess.turn_opened = list(dict.fromkeys(list(getattr(sess, "turn_opened", [])) + sorted(named_now)))
         for app in sorted(named_now - getattr(sess, "listed", set())):
             cid = f"open_{app}"
-            messages.append({"role": "assistant", "content": "", "provider": sess.provider["name"], "tool_calls": [
+            messages.append({"role": "assistant", "content": "", "provider": sess.provider["name"],
+                             "fx": sorted(getattr(sess, "fx_sites", ())), "tool_calls": [
                 {"id": cid, "type": "function", "function": {"name": f"use_{app}", "arguments": "{}"}}]})
             messages.append({"role": "tool", "tool_call_id": cid, "listing": True,
+                             "fx": sorted(getattr(sess, "fx_sites", ())),
                              "content": self.to_model(self.open_listing(app, sess), None, None)})
             sess.open_apps = getattr(sess, "open_apps", set()) | {app}
             self.trace("tool", tool=f"use_{app}", ok=True, code="OPEN", named=True)
@@ -3552,6 +3565,9 @@ class Agent:
                 self.own_line(fixed)
                 content = f"{said}\n\n{fixed}" if said else fixed
             msg = {"role": "assistant", "content": content, "provider": sess.provider["name"]}
+            if calls or getattr(sess, "fx_sites", None):
+                # (kept with the conversation, on every message once something was read: resumed_sites)
+                msg["fx"] = sorted(getattr(sess, "fx_sites", ()))
             if calls:
                 msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
                                       "function": {"name": c["name"], "arguments": c["arguments"]}}
@@ -3568,6 +3584,7 @@ class Agent:
                 while pending:
                     c, tc = pending[0]
                     m = {"role": "tool", "tool_call_id": tc["id"], "content": self.run_tool(c, sess)}
+                    m["fx"] = sorted(getattr(sess, "fx_sites", ()))
                     if getattr(sess, "ran", ...) is not ...:
                         m["ran"] = sess.ran  # (app_call: the tool it ran, None if refused; the checker reads it)
                     if getattr(sess, "listing", False):
@@ -3586,7 +3603,8 @@ class Agent:
                 # Ctrl+C while a tool runs: that call and the ones after it get a result that says so (every
                 # call has its result), and what was done before stays
                 for _, tc in pending:
-                    messages.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(
+                    messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                     "fx": sorted(getattr(sess, "fx_sites", ())), "content": json.dumps(
                         {"ok": False, "code": "INTERRUPTED", "data": {},
                          "hint": "The user pressed Ctrl+C: this step was stopped or not run."})})
                 interrupted()

@@ -3491,7 +3491,7 @@ def load_chat(name):
     return old
 
 
-def resume(arg, messages):
+def resume(arg, messages, sess=None):
     chats = saved_chats()
     try:
         name = chats[int(arg or 1) - 1]
@@ -3501,6 +3501,8 @@ def resume(arg, messages):
     if old is None:
         print("No such conversation. See /history.")
         return messages
+    if sess is not None:
+        sess.fx_sites = getattr(sess, "fx_sites", set()) | AGENT.resumed_sites(old)
     read_digest(False)  # the conversation itself is here now
     print(f"Resumed: {first_question(name)} ({sum(1 for m in old if m['role'] == 'user')} questions)")
     return messages[:1] + old
@@ -4513,7 +4515,7 @@ def main():
             permissions(text.split()[1:])
             continue
         if text.startswith("/resume"):
-            messages = resume(text[7:].strip(), messages)
+            messages = resume(text[7:].strip(), messages, sess)
             MESSAGES[:] = [messages]
             sess.applications, sess.withheld = set(), set()  # another conversation: asked again (F.6)
             # (fixed: what this conversation had listed is not in that one, and its memory block is built again)

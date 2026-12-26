@@ -947,6 +947,11 @@ def fx_tabs(fx, action, n, stay=False):
         else:
             fx = dict(fx, tabs=[t for t in fx["tabs"] if t["tab"] != tid])
         current = fx["current"]
+    if fx["tabs"]:
+        # (a tab's title and address carry text too: a list counts as a page read, for every tab it names)
+        from falken import host as falken_host
+        for t in fx["tabs"]:
+            falken_host.note_firefox_page(site(t["url"]))
     listed = [{"tab": i, "title": shown(t["title"], 80), "site": site(t["url"]), "url": shown(t["url"], 160),
                "current": t["tab"] == current} for i, t in enumerate(fx["tabs"], 1)]
     if not listed:
@@ -1865,26 +1870,23 @@ PAY_WORDS = {
 PAY_PATH = re.compile(r"(checkout|payment|/pay\b|/buy\b|purchase|/order\b|/orders\b|billing|subscribe|donat)", re.I)
 SEND_WORDS = {
     "en": r"send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
-          r"confirm|continue|approve|agree|i agree|authori[sz]e",
+          r"confirm|continue",
     "es": r"enviar|envía|envia|envíalo|publicar|publica|responder|responde|reenviar|reenvía|compartir|comparte|"
           r"comentar|comenta|twittear|registrar\w*|regístrate|inscrib\w*|inscríbete|solicitar|solicita|confirmar|"
-          r"confirma|continuar|continúa|aprobar|aprueba|autorizar|autoriza|acepto|de acuerdo",
+          r"confirma|continuar|continúa",
     "fr": r"envoyer|envoyez|publier|publiez|poster|répondre|répondez|faire suivre|partager|partagez|commenter|"
           r"tweeter|s['’]inscrire|inscrivez-vous|postuler|soumettre|valider|confirmer|confirmez|continuer|"
-          r"continuez|approuver|autoriser|j['’]accepte|d['’]accord",
+          r"continuez",
     "ca": r"envia|enviar|publica|publicar|respon|respondre|reenvia|reenviar|comparteix|compartir|comenta|comentar|"
           r"registra['’]t|registrar(-se)?|inscriu-te|inscriure(['’]s)?|sol·licita(r)?|confirma|confirmar|continua|"
-          r"continuar|aprova|aprovar|autoritza|autoritzar|accepto|d['’]acord",
+          r"continuar",
     "de": r"senden|absenden|abschicken|einreichen|posten|veröffentlichen|antworten|weiterleiten|teilen|"
-          r"kommentieren|twittern|registrieren|bewerben|bestätigen|weiter|fortfahren|genehmigen|zustimmen|"
-          r"einverstanden|autorisieren|freigeben",
+          r"kommentieren|twittern|registrieren|bewerben|bestätigen|weiter|fortfahren",
     "it": r"invia|inviare|spedisci|pubblica|pubblicare|rispondi|rispondere|inoltra|condividi|commenta|twitta|"
-          r"registrati|iscriviti|candidati ora|conferma|confermare|continua|prosegui|procedi|approva|autorizza|"
-          r"accetto|d['’]accordo",
+          r"registrati|iscriviti|candidati ora|conferma|confermare|continua|prosegui|procedi",
     "pt": r"enviar|envie|publicar|publique|postar|responder|responda|encaminhar|reencaminhar|partilhar|"
           r"compartilhar|comentar|comente|registar(-se)?|registe-se|registre-se|cadastrar(-se)?|cadastre-se|"
-          r"inscrever-se|inscreva-se|candidatar-se|submeter|confirmar|confirme|continuar|prosseguir|avançar|"
-          r"aprovar|autorizar|aceito|concordo",
+          r"inscrever-se|inscreva-se|candidatar-se|submeter|confirmar|confirme|continuar|prosseguir|avançar",
 }
 DELETE_WORDS = {
     "en": r"delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)",
@@ -1899,9 +1901,53 @@ DELETE_WORDS = {
           r"(konto|abo|abonnement|bestellung|mitgliedschaft) (kündigen|stornieren)|kündigen",
     "it": r"elimina|eliminare|cancella|cancellare|rimuovi|rimuovere|scarta|cestina|cestino|disiscriviti|disdici|"
           r"annulla (l['’])?(account|iscrizione|abbonamento|ordine)",
-    "pt": r"eliminar|elimine|excluir|exclua|apagar|apague|remover|remova|descartar|lixeira|"
+    "pt": r"eliminar|elimine|excluir|exclua|apagar(?! (el |la |o )?(servidor|equipo|sistema|dispositivo))|apague|remover|remova|descartar|lixeira|"
           r"cancelar (a |o |minha |meu )?(conta|assinatura|subscrição|inscrição|pedido|encomenda)|"
           r"anular (a )?(subscrição|inscrição|encomenda)",
+}
+
+
+# Buttons that give a permission or approve something, and buttons that stop, restart or reset something: asked always,
+# as sending and deleting are.
+GRANT_WORDS = {
+    "en": r"allow|allow all|grant|grant access|accept|accept all|permit|merge|invite|add (a )?forwarding address|"
+          r"approve|agree|i agree|authori[sz]e|share access|make (it )?public",
+    "es": r"permitir|permite|conceder( acceso)?|dar acceso|aceptar|acepta|aceptar todo|acepto|de acuerdo|fusionar|"
+          r"invitar|invita|añadir (una )?dirección de reenvío|aprobar|aprueba|autorizar|autoriza|compartir acceso|"
+          r"hacer públic[oa]",
+    "fr": r"autoriser|autorisez|accorder( l['’]accès)?|accepter|acceptez|tout accepter|permettre|fusionner|inviter|"
+          r"invitez|ajouter une adresse de transfert|approuver|j['’]accepte|d['’]accord|partager l['’]accès|"
+          r"rendre public",
+    "ca": r"permet|permetre|concedir( accés)?|concedeix|dona accés|accepta|acceptar|accepta-ho tot|accepto|"
+          r"d['’]acord|fusiona|fusionar|convida|convidar|afegeix (una )?adreça de reenviament|aprova|aprovar|"
+          r"autoritza|autoritzar|comparteix (l['’])?accés|fes(-ho)? públic|fer públic",
+    "de": r"erlauben|zulassen|gewähren|zugriff gewähren|akzeptieren|alle akzeptieren|annehmen|zusammenführen|einladen|"
+          r"weiterleitungsadresse hinzufügen|genehmigen|zustimmen|einverstanden|autorisieren|freigeben|"
+          r"zugriff freigeben|öffentlich machen",
+    "it": r"consenti|consentire|permetti|concedi( accesso)?|accetta|accettare|accetta tutto|accetto|d['’]accordo|"
+          r"unisci|invita|invitare|aggiungi (un )?indirizzo di inoltro|approva|autorizza|condividi accesso|"
+          r"rendi pubblico",
+    "pt": r"permitir|permita|conceder( acesso)?|dar acesso|aceitar|aceite|aceitar tudo|aceito|concordo|mesclar|"
+          r"unir ramos|convidar|convide|adicionar (um )?endereço de encaminhamento|aprovar|autorizar|"
+          r"partilhar acesso|compartilhar acesso|tornar públic[oa]",
+}
+STOP_WORDS = {
+    "en": r"restart|reboot|shut ?down|power off|reset|revoke|disable|deactivate|terminate|suspend|wipe|format|"
+          r"stop (the )?(server|instance|service)|(sign|log) out (everywhere|of all( (devices|sessions))?|all devices)",
+    "es": r"reiniciar|reinicia|apagar (el |la )?(servidor|equipo|sistema|dispositivo)|apagar equipo|restablecer|"
+          r"restablece|revocar|revoca|desactivar|desactiva|deshabilitar|suspender|suspende|formatear|"
+          r"detener (el )?(servidor|servicio)|cerrar todas las sesiones|cerrar sesión en todos( los dispositivos)?",
+    "fr": r"redémarrer|redémarrez|éteindre|réinitialiser|réinitialisez|révoquer|désactiver|désactivez|suspendre|"
+          r"formater|arrêter (le )?(serveur|service)|se déconnecter partout|déconnecter tous les appareils",
+    "ca": r"reinicia|reiniciar|apaga (el |l['’])?(servidor|equip|sistema|dispositiu)|restableix|restablir|revoca|"
+          r"revocar|desactiva|desactivar|inhabilita|suspèn|suspendre|formata|formatar|atura (el )?(servidor|servei)|"
+          r"tanca (la )?sessió a tot arreu|tanca totes les sessions",
+    "de": r"neu starten|neustarten|neustart|herunterfahren|ausschalten|zurücksetzen|widerrufen|deaktivieren|"
+          r"suspendieren|formatieren|server stoppen|instanz beenden|überall abmelden|von allen geräten abmelden",
+    "it": r"riavvia|riavviare|spegni|arresta|reimposta|azzera|revoca|revocare|disattiva|disattivare|disabilita|"
+          r"sospendi|formatta|disconnetti ovunque|esci da tutti i dispositivi",
+    "pt": r"reiniciar|reinicie|desligar|redefinir|repor|revogar|revogue|desativar|desative|desactivar|suspender|"
+          r"formatar|encerrar (o )?servidor|terminar todas as sessões|sair de todos os dispositivos",
 }
 
 
@@ -1910,11 +1956,13 @@ def words_rule(table):
 
 
 PAY, SEND, DELETE = words_rule(PAY_WORDS), words_rule(SEND_WORDS), words_rule(DELETE_WORDS)
+GRANT, STOP = words_rule(GRANT_WORDS), words_rule(STOP_WORDS)
 
 
 def press_risk(p, page_url):
     """The risk of pressing what the extension described: spend when it pays, send when it sends a form or its
-    words say it sends, delete when they say it deletes, modify for any other button (pressing it may change what
+    words say it sends, delete when they say it deletes, stop when they say it stops, restarts or resets, grant
+    when they say it gives a permission or approves, modify for any other button (pressing it may change what
     the page keeps, but nothing leaves that the page did not already have)."""
     fields = [f for f in (p.get("fields") or []) if isinstance(f, dict)]
     words = " ".join(str(p.get(k) or "") for k in ("label", "title"))
@@ -1929,6 +1977,10 @@ def press_risk(p, page_url):
         return "send"
     if DELETE.search(words):
         return "delete"
+    if STOP.search(words):
+        return "stop"
+    if GRANT.search(words):
+        return "grant"
     if SEND.search(words):
         return "send"
     return "modify"
@@ -1990,6 +2042,10 @@ def press_words(p, risk, page_url):
         s += " It looks like it sends something."
     elif risk == "delete":
         s += " It looks like it deletes something."
+    elif risk == "grant":
+        s += " It looks like it gives a permission or approves something."
+    elif risk == "stop":
+        s += " It looks like it stops, restarts or resets something."
     return s
 
 
@@ -2005,8 +2061,11 @@ NEW_TAB = {"type": "boolean", "title": "in a new tab", "description": "open it i
 
 def preview_open(target=None, new_tab=False, screen=False):
     url, search = aim(target or "")
-    return ok({"url": url, "search": search, "same_site": False, "site": site(url),
-               "will": f"open {url}" + (" in a new tab" if new_tab else "")})
+    data = {"url": url, "search": search, "same_site": False, "site": site(url),
+            "will": f"open {url}" + (" in a new tab" if new_tab else "")}
+    if not (target or "").strip():
+        data["start"] = True   # (no address of anyone's: the chat's Firefox rule does not ask about it)
+    return ok(data)
 
 
 @app.capability(

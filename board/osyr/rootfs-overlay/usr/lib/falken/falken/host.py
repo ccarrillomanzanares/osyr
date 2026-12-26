@@ -43,10 +43,12 @@ from . import (META_CONFIRM, META_DRY_RUN, META_LISTED, META_POSTCONDITION, META
                META_RISK_BY_PREVIEW, META_SECRETS, META_VIEW, RISKS, mcp)
 from .result import Result, fail
 
-CONFIRM_RISKS = {"delete", "send", "spend"}
+CONFIRM_RISKS = {"delete", "send", "spend", "grant", "stop"}
+# The only risks that run unasked: any other, one this host does not know included, is asked
+UNASKED_RISKS = {"read", "create", "modify"}
 # How far each risk goes, for a risk given by a preview (falken/risk_by_preview): it may raise the declared one, never
 # lower it
-RISK_RANK = {r: i for i, r in enumerate(("read", "create", "modify", "delete", "send", "spend"))}
+RISK_RANK = {r: i for i, r in enumerate(("read", "create", "modify", "delete", "stop", "send", "grant", "spend"))}
 TOKEN_TTL = 300  # seconds
 VIEW_WAIT = 10   # seconds a view's window has to come up (it is waited for only as long as it takes)
 LIB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -689,7 +691,7 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
     risk = meta.get(META_RISK, "unknown")
     secret_names = meta.get(META_SECRETS, [])
     props = (tool.get("inputSchema") or {}).get("properties") or {}
-    needs_confirm = risk in CONFIRM_RISKS or risk == "unknown" or meta.get(META_CONFIRM) is True
+    needs_confirm = risk not in UNASKED_RISKS or meta.get(META_CONFIRM) is True
     entry = {"app": app_name, "capability": cap_name, "risk": risk,
              "args": redact(args, secret_names, props), "request": request, "session": session}
     if undoes:
@@ -707,10 +709,10 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
         said = (preview.get("data") or {}).get("risk") if isinstance(preview.get("data"), dict) else None
         if said not in RISKS:
             risk = "unknown"  # a preview that does not say: asked, as an undeclared risk is
-        elif RISK_RANK[said] > RISK_RANK.get(risk, -1):
+        elif RISK_RANK.get(said, len(RISK_RANK)) > RISK_RANK.get(risk, -1):
             risk = said
         entry["risk"] = risk
-        needs_confirm = risk in CONFIRM_RISKS or risk == "unknown" or meta.get(META_CONFIRM) is True
+        needs_confirm = risk not in UNASKED_RISKS or meta.get(META_CONFIRM) is True
         will = preview.get("data")
         if not needs_confirm and isinstance(will, dict) and isinstance(will.get("args"), dict):
             args = will["args"]

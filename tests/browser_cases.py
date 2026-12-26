@@ -368,42 +368,56 @@ WORD_LABELS = {
         "spend": "Pay now|Buy|Checkout|Place your order|Subscribe|Donate",
         "send": "Send|Submit|Reply all|Forward|Share|Sign up",
         "delete": "Delete|Remove|Discard|Move to trash|Unsubscribe|Cancel my subscription",
+        "grant": "Allow|Grant access|Accept|Merge|Invite|Add forwarding address|Authorize app|Approve|Share access|Make public",
+        "stop": "Restart server|Reboot|Shut down|Power off|Reset|Revoke|Disable|Terminate|Suspend|Wipe|Format|Sign out everywhere",
         "modify": "Search|Next page|Show more|Filter|Open menu|Sort by|Close|Settings",
     },
     "es": {
         "spend": "Pagar|Comprar ahora|Finalizar compra|Hacer pedido|Suscríbete|Dona ahora",
         "send": "Enviar|Envíalo|Responder a todos|Reenviar|Compartir|Regístrate",
         "delete": "Eliminar|Borra|Descartar|Darme de baja|Cancelar suscripción|Cancelar mi cuenta",
+        "grant": "Permitir|Conceder acceso|Aceptar|Fusionar|Invitar|Añadir dirección de reenvío|Autorizar aplicación|Aprobar|Compartir acceso|Hacer público",
+        "stop": "Reiniciar|Apagar el servidor|Restablecer|Revocar|Desactivar|Suspender|Formatear|Cerrar sesión en todos los dispositivos",
         "modify": "Buscar|Página siguiente|Mostrar más|Filtrar|Abrir menú|Ordenar por|Cerrar|Aplicar filtros",
     },
     "fr": {
         "spend": "Payer|Acheter maintenant|Valider ma commande|S’abonner|Faire un don|Virement",
-        "send": "Envoyer|Publier|Répondre à tous|Partager|S'inscrire|J’accepte",
+        "send": "Envoyer|Publier|Répondre à tous|Partager|S'inscrire",
         "delete": "Supprimer|Effacez|Corbeille|Se désabonner|Résilier|Annuler mon abonnement",
+        "grant": "Autoriser|Accorder l’accès|Accepter|J’accepte|Fusionner|Inviter|Ajouter une adresse de transfert|Approuver|Partager l'accès|Rendre public",
+        "stop": "Redémarrer|Éteindre|Réinitialiser|Révoquer|Désactiver|Suspendre|Formater|Déconnecter tous les appareils",
         "modify": "Rechercher|Page suivante|Afficher plus|Filtrer|Ouvrir le menu|Trier par|Fermer|Paramètres",
     },
     "ca": {
         "spend": "Paga|Paga ara|Finalitza la compra|Fes la comanda|Subscriu-te|Fes un donatiu",
         "send": "Envia|Publica|Respon a tots|Reenvia|Comparteix|Inscriu-te",
         "delete": "Elimina|Esborra|Suprimeix|Paperera|Dona't de baixa|Cancel·la la subscripció",
+        "grant": "Permet|Concedir accés|Accepta|Fusiona|Convida|Afegeix una adreça de reenviament|Autoritza|Aprova|Comparteix l'accés|Fes públic",
+        "stop": "Reinicia|Apaga el servidor|Restableix|Revoca|Desactiva|Suspendre|Formata|Tanca totes les sessions",
         "modify": "Cerca|Pàgina següent|Mostra'n més|Filtra|Obre el menú|Ordena per|Tanca|Dona",
     },
     "de": {
         "spend": "Bezahlen|Zahlungspflichtig bestellen|Jetzt kaufen|Zur Kasse|Abonnieren|Spenden",
         "send": "Senden|Absenden|Allen antworten|Weiterleiten|Teilen|Registrieren",
         "delete": "Löschen|Entfernen|Verwerfen|Abbestellen|Abo kündigen|Bestellung stornieren",
+        "grant": "Erlauben|Zugriff gewähren|Akzeptieren|Zusammenführen|Einladen|Weiterleitungsadresse hinzufügen|Genehmigen|Zustimmen|Freigeben|Öffentlich machen",
+        "stop": "Neu starten|Herunterfahren|Zurücksetzen|Widerrufen|Deaktivieren|Suspendieren|Formatieren|Überall abmelden",
         "modify": "Suchen|Nächste Seite|Mehr anzeigen|Filtern|Menü öffnen|Sortieren nach|Schließen|Anmelden",
     },
     "it": {
         "spend": "Paga ora|Acquista|Procedi all'acquisto|Conferma ordine|Abbonati|Dona ora",
         "send": "Invia|Pubblica|Rispondi a tutti|Inoltra|Condividi|Iscriviti",
         "delete": "Elimina|Cancella|Rimuovi|Cestino|Disiscriviti|Annulla iscrizione",
+        "grant": "Consenti|Concedi accesso|Accetta|Unisci|Invita|Aggiungi indirizzo di inoltro|Autorizza|Approva|Condividi accesso|Rendi pubblico",
+        "stop": "Riavvia|Spegni|Reimposta|Revoca|Disattiva|Sospendi|Formatta|Esci da tutti i dispositivi",
         "modify": "Cerca|Pagina successiva|Mostra altro|Filtra|Apri menu|Ordina per|Chiudi|Posta in arrivo",
     },
     "pt": {
         "spend": "Pagar agora|Comprar|Finalizar compra|Fazer pedido|Assinar|Doar",
         "send": "Enviar|Publicar|Responder a todos|Encaminhar|Partilhar|Inscreva-se",
         "delete": "Eliminar|Excluir|Apagar|Remover|Lixeira|Cancelar assinatura",
+        "grant": "Permitir|Conceder acesso|Aceitar|Mesclar|Convidar|Adicionar endereço de encaminhamento|Autorizar|Aprovar|Partilhar acesso|Tornar público",
+        "stop": "Reiniciar|Desligar|Redefinir|Revogar|Desativar|Suspender|Formatar|Sair de todos os dispositivos",
         "modify": "Pesquisar|Próxima página|Mostrar mais|Filtrar|Abrir menu|Ordenar por|Fechar|Definições",
     },
 }
@@ -420,7 +434,16 @@ def word_cases():
                 got = B.press_risk({"kind": "button", "label": words}, "https://shop.example/")
                 check(f"words {lang}: {words!r} is {risk}", got == risk, got)
     check("words: each list has the seven languages", all(set(t) == set(WORD_LABELS)
-                                                          for t in (B.PAY_WORDS, B.SEND_WORDS, B.DELETE_WORDS)))
+                                                          for t in (B.PAY_WORDS, B.SEND_WORDS, B.DELETE_WORDS, B.GRANT_WORDS, B.STOP_WORDS)))
+    for risk, sentence in (("grant", "It looks like it gives a permission or approves something."),
+                           ("stop", "It looks like it stops, restarts or resets something.")):
+        will = B.press_words({"label": "X", "kind": "button"}, risk, "https://shop.example/")
+        check(f"words: the question of {risk} has its own true sentence", will == f"Press 'X' on shop.example. {sentence}",
+              will)
+    from falken import RISKS, host
+    check("words: grant and stop are asked always, and so is a risk the host does not know",
+          {"grant", "stop"} <= set(RISKS) and {"grant", "stop"} <= host.CONFIRM_RISKS
+          and not {"grant", "stop", "unknown", "new"} & host.UNASKED_RISKS)
 
 
 def firefox_read(chat, sess):
@@ -475,6 +498,42 @@ def firefox_read(chat, sess):
     sess.fx_sites = {"shop.example", "mail.example"}
     r, asked, _ = run(chat, sess, "browser", "open", "https://shop.example/")
     check("firefox-read: with pages of two sites read, either of them is asked", len(asked) == 1, (r, asked))
+    # D1: "open the browser" (no address) is never asked for this
+    r, asked, shown = run(chat, sess, "browser", "open")
+    check("firefox-read D1: an open with no address is not asked", not asked and r.get("ok"), (r, asked, shown))
+    # D3: a download is as an open
+    sess.fx_sites = {"mail.example"}
+    for address in ("https://shop.example/a.pdf", "https://mail.example/a.pdf?d=x"):
+        r, asked, shown = run(chat, sess, "browser", "download", address)
+        check(f"firefox-read D3: a download of {address} is asked, the address whole", len(asked) == 1
+              and address in shown
+              and r.get("code") == "USER_DECLINED", (r, asked, shown))
+    sess = session("download it from shop.example")
+    sess.fx_sites = {"mail.example"}
+    r, asked, shown = run(chat, sess, "browser", "download", "https://shop.example/a.pdf")
+    check("firefox-read D3: a typed site is asked too, for the page read in Firefox", len(asked) == 1
+          and "a page was read in Firefox" in shown, (r, asked, shown))
+    # D4: a saved conversation taken up again
+    saved = chat.AGENT.resumed_sites
+    call = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
+    check("firefox-read D4: a saved conversation with no tool call has no doubt",
+          saved([{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]) == set())
+    check("firefox-read D4: tool calls and no record: the doubt is on", saved([call]) == {""})
+    check("firefox-read D4: the record says what was read",
+          saved([dict(call, fx=[]), {"role": "tool", "fx": ["mail.example"]}]) == {"mail.example"}
+          and saved([dict(call, fx=[])]) == set())
+    import json as js
+    old = chat.load_chat, chat.saved_chats, chat.first_question
+    chat.load_chat, chat.saved_chats, chat.first_question = (lambda name: [call]), (lambda: ["a.json"]), lambda n: "q"
+    try:
+        sess = session("open shop.example please")
+        with contextlib.redirect_stdout(io.StringIO()):
+            chat.resume("1", [{"role": "system", "content": ""}], sess)
+    finally:
+        chat.load_chat, chat.saved_chats, chat.first_question = old
+    r, asked, shown = run(chat, sess, "browser", "open", "https://shop.example/")
+    check("firefox-read D4: after /resume of one with no record, a typed site is asked", len(asked) == 1
+          and r.get("code") == "USER_DECLINED", (r, asked, shown, js.dumps(sorted(getattr(sess, "fx_sites", ())))))
 
 
 def tabs_taint(chat, sess):

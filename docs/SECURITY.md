@@ -1870,29 +1870,32 @@ nothing for 5 seconds, and when the echo canceller stops; the recorder of the ca
 the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
 
 **What the browser's actions ask, and on which browser** (26 Dec 2026). The risk of a button comes from its words
-in OSYR's seven languages (`PAY_WORDS`, `SEND_WORDS`, `DELETE_WORDS` of the browser application): paying, sending and
-deleting ask. A word in no list makes a plain button, which asks only in a turn that read outside text. The lists are
+in OSYR's seven languages (`PAY_WORDS`, `SEND_WORDS`, `DELETE_WORDS`, `GRANT_WORDS`, `STOP_WORDS` of the browser
+application): paying, sending, deleting, giving a permission or approving (`grant`) and stopping, restarting or
+resetting (`stop`) ask, each with its own sentence; a risk the host does not know is asked too. A button that sends a
+form is judged as a form (a same-site GET form is a plain one, whatever its words). "Apagar" alone reads as delete
+(Portuguese). A word in no list makes a plain button, which asks only in a turn that read outside text. The lists are
 words, not understanding: a button named otherwise, or drawn as a picture, is a plain button.
 
 | Action | Falken browser | Firefox (the person's own logins; setting `browser.engine.firefox` on) |
 |---|---|---|
-| press a button that pays, sends, deletes, or sends a form elsewhere | asks | asks |
+| press a button that pays, sends, deletes, grants, stops, or sends a form elsewhere | asks | asks |
 | press any other button | asks in a turn that read outside text | **asks, always** |
 | tick a box, choose a radio button or an option | does not ask (in a turn that read outside text it is told at the end: it has an undo) | **asks, always** |
 | write a text the person did not type | asks | asks |
 | switch or close a tab | does not ask | asks in a turn that read outside text |
 | list the tabs, read | does not ask | does not ask |
-| open or follow, after a page was read from a Firefox tab in this conversation | asks if the address has a query or fragment, or is on another site than the pages read | the same |
+| open, follow or download, after a page or a tab list was read from Firefox in this conversation | asks if the address has a query or fragment, or is on another site than the pages read | the same |
 
 The last row lasts for the rest of the conversation (until a new one): a site the person typed or agreed to before,
 a search and a link of the page itself do not pass it, and the yes is not remembered. The question shows the whole
-address. With pages of two or more sites read, every address is on another site than one of them, so all are asked.
+address. An open with no address (the start page) is not asked. With pages of two or more sites read, every address is on another site than one of them, so all are asked.
 The record is the chat's own (`Session.fx_sites`), filled from a file of the session that the browser application
 writes at each read; nothing of it is in what the model reads.
 
 Known limits that stay: for the Falken browser the mark of outside text still ends with the person's next message, so
-a site they typed earlier opens with a query without a question. `download` is not under the Firefox rule above. The
-tab titles a list gives are not counted as a page read. A conversation resumed from a saved one starts with no record.
+a site they typed earlier opens with a query without a question. A saved conversation taken up again keeps its record;
+one saved without a record and with tool calls is taken as having read an unknown page (every address asks).
 
 ### 11b. The camera (8 Dec 2026, [CAMERA-PLAN.md](CAMERA-PLAN.md))
 
