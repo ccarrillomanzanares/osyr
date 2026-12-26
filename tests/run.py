@@ -93,7 +93,7 @@ def cases_detail(p):
     out = p.stdout.strip()
     if p.returncode != 0 and not re.search(r"(cases pass|passed|failed)\s*$", out):
         out += f"\n[exit {p.returncode}] " + p.stderr.strip()[-600:]
-    return out[-900:]
+    return out.strip()[-900:]   # (nothing printed before a crash: no empty first line)
 
 
 def want(part):
