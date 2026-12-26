@@ -3,7 +3,7 @@ id: osyr-cli
 title: La orden osyr y sus respuestas en JSON
 short: La orden osyr
 summary: Una sola orden para la persona y para el asistente: cómo cli.py reparte el trabajo a cada espacio, la forma del resultado que devuelve toda orden, la ayuda para el modelo y la traza que deja cada ejecución.
-commit: b85fb4f5
+commit: 6316145f
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -74,7 +74,7 @@ Las instrucciones fijas del asistente nombran las órdenes pero no pueden conten
 
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#validate}} dice si una orden existe y se analiza, y devuelve el error en caso contrario. El chat la llama antes de pedirle a la persona que apruebe una orden, para que a nadie se le pregunte por una orden que no existe, y el modelo recibe el error para corregirse. Para una aplicación Falken acepta la orden: la aplicación comprueba sus propios argumentos.
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_request}} dice si las palabras son una petición de ayuda (`screen record --help`). Cuenta solo cuando cada palabra antes de `--help` es el nombre de una orden: en `box run du -h x` el `-h` pertenece a `du`.
-- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} escribe esa ayuda: una línea de uso, las subórdenes y las opciones, cada una con el texto de ayuda del analizador, cortado a 1500 caracteres. Oculta lo que el modelo no debe ver: las opciones cuyo nombre coincide con `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`) y los pasos que el sistema ejecuta por sí mismo (un texto de ayuda que empieza por `(at boot)`, `(emergency` o `(desktop start)`, o suprimido). Las órdenes propias del mantenedor (un texto de ayuda que empieza por `(maintainer)`) tampoco aparecen.
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} escribe esa ayuda: una línea de uso, las subórdenes y las opciones, cada una con el texto de ayuda del analizador, cortado a 1500 caracteres. Oculta lo que el modelo no debe ver: las opciones cuyo nombre coincide con `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`) y los pasos que el sistema ejecuta por sí mismo (un texto de ayuda que empieza por `(at boot)`, `(emergency` o `(desktop start)`, o suprimido). La orden propia del mantenedor (`release`, en `UNLISTED` de `cli.py`) no está en ninguna línea de uso, lista de opciones ni ayuda, para nadie: solo se llega a ella escribiéndola. El completado del shell sí la ofrece.
 
 El chat usa estas tres en `osyr-chat` (las llamadas `osyr_cli`, mira [[assistant]]); el nombre de la herramienta en la traza lo construye `command_words`, que conserva solo nombres de subórdenes, nunca un argumento.
 

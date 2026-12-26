@@ -32,7 +32,9 @@ def sign(args):
 
 
 def register(sub):
-    p = sub.add_parser("release", help="(maintainer) sign a version, on the computer that holds the release key")
+    # (no help=: the maintainer's own command is in no list; cli.UNLISTED keeps it out of the choices too)
+    p = sub.add_parser("release", description="Sign a version, on the computer that holds the release key.")
+    p.usage_hint = "Usage: osyr release sign [VERSION COMMIT MANIFEST_SHA256]"
     s = p.add_subparsers(dest="action", required=True)
     g = s.add_parser("sign", help="sign the version that waits (no arguments), or the one named")
     g.add_argument("words", nargs="*", metavar="VERSION COMMIT MANIFEST_SHA256",

@@ -123,18 +123,28 @@ def release_cases(check):
         check(f"chat-refuses: {c}", r.get(c, {}).get("code") == "USER_ONLY", (r.get(c), p.stderr[-400:]))
 
     check("assistants-help-does-not-list-release", "release" not in cli.help_for([]) and
-          "sign" not in cli.help_for(["release", "sign"]).split("\n")[0], cli.help_for([]))
-    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "--help"], capture_output=True, text=True, env=env)
-    check("persons-help-lists-release", "(maintainer) sign a version" in " ".join(p.stdout.split()), p.stdout)
+          "release" not in cli.help_for(["release"]) and "release" not in cli.help_for(["release", "sign"]),
+          cli.help_for([]))
 
+    def osyr(*words, **extra):
+        return subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *words], capture_output=True, text=True,
+                              env=env | extra)
+
+    # in no usage line, list of choices or help, for anyone: only the one who types it knows it
+    for name, extra in (("assistants", {"OSYR_CHAT_SESSION": "x"}), ("persons", {})):
+        for words in ([], ["--help"], ["help"], ["relea"], ["releas", "sign"]):
+            p = osyr(*words, **extra)
+            said = p.stdout + p.stderr
+            check(f"{name}-never-named: {words}", ("usage" in said.lower() or "choose from" in said or "required" in said)
+                  and not re.search(r"\brelease\b", said), said)
     for words in (["relea"], ["releas", "sign"]):
         said = cli.validate(words) or ""
-        check(f"assistants-usage-error-does-not-name-release: {words}", "invalid choice" in said and not
+        check(f"validate-never-names-release: {words}", "invalid choice" in said and not
               re.search(r"\brelease\b", said), said)
-    for name, extra, named in (("assistants", {"OSYR_CHAT_SESSION": "x"}, False), ("persons", {}, True)):
-        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "relea"], capture_output=True, text=True,
-                           env=env | extra)
-        check(f"{name}-mistyped-command", bool(re.search(r"\brelease\b", p.stderr)) == named, p.stderr)
+    for words, what in ((["release"], "required: action"), (["release", "sing"], "invalid choice: 'sing'")):
+        p = osyr(*words)
+        check(f"release-own-usage: {words}", what in p.stderr and
+              "Usage: osyr release sign [VERSION COMMIT MANIFEST_SHA256]" in p.stderr, p.stderr)
 
     # the assistant's command lines never get the person's key agent (it signs with no passphrase asked)
     os.environ["SSH_AUTH_SOCK"] = os.path.join(TMP, "agent.sock")
