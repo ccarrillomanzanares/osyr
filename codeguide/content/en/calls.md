@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: b10653e7
+commit: b957c53b
 ---
 
 ## Why this piece exists {#why}
@@ -309,6 +309,7 @@ for the question that was on the screen when the key was pressed: `y` to verify,
 `r N` or `q N` (remove). When who or what is asked about changes, what was typed before is dropped as an answer (it is
 read, not flushed away, so a hang up or a mute is never lost), and while keys keep coming nothing answers the new question
 yet.
+A paste is dropped whole and never answers the window's questions or works as `h` or `m`; the window says it was not taken.
 
 ## Group calls {#group}
 
