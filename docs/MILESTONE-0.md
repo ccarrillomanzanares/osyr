@@ -4269,3 +4269,11 @@ writes its marker before it closes Firefox (the session was saved without the br
 Cases in
 `tests/restore_cases.py` (stand-ins); checks in `tests/vm-checks.sh` (not run). **Not tried on a real desktop**: that
 Firefox reopens its windows in the order the kept ones are matched, the focus while they appear, a slow first start.
+
+## Sound state after the home opens: the check (26 Dec 2026, branch `sound-after-unlock`)
+
+A v0.75.0 report showed WirePlumber's "failed to create directory ... Required key not available" at login. The first
+instance still starts with the person's user manager, before the home opens; since v0.73.0 `osyr-user-units` restarts
+it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code change. New checks in
+`tests/vm-checks.sh`: a login after the lock ends with a healthy WirePlumber (`home-sound-state-after-unlock`), and
+[sound] no longer passes on an unreadable journal. Not run in a VM; not confirmed that the report's machine restarted it.
