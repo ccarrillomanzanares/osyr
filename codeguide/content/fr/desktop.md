@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: ccd2d8a5
+commit: f709b45d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -110,6 +110,7 @@ Le fichier est traité comme non fiable : quoi qu'il dise, seules deux choses so
   répète toutes les 33 à 40 ms), et la même règle vaut pour le premier démarrage, le test du matériel, la console qu'on
   obtient en quittant l'assistant, les invites de mot de passe et la fenêtre d'appel (la façon dont les commandes `osyr`
   demandent est dans [[osyr-cli]]).
+Un collage encore en train d'arriver est écarté jusqu'à sa marque de fin, ou jusqu'à 3 s sans aucun octet.
 
 ## Les captures d'écran {#screenshots}
 

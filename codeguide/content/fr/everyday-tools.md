@@ -3,7 +3,7 @@ id: everyday-tools
 title: Les outils du quotidien : fichiers, sauvegardes, appareils et routines
 short: Outils du quotidien
 summary: Le reste de la commande osyr : fichiers et recherche de documents, sauvegardes, coffre de mots de passe, archives et formulaires PDF, réseau et Bluetooth, disques, impression, numérisation, caméra, réunions, routines, planifications, rappels, le point du matin et la traduction.
-commit: 4d608411
+commit: f709b45d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -157,6 +157,7 @@ répond rien et fait recommencer l'attente. Fermée ou sans réponse (`PROMPT_WA
 qui ne dit rien au modèle. `marker_hold` garde `prompt.up` tant qu'une fenêtre de ce genre est ouverte. `vault_id` est
 le processus du coffre ouvert (son pid et son heure de démarrage tant qu'il tient le verrou de `vault.pid`) : le chat
 garde avec lui un « oui pour ce site », qui prend donc fin quand le coffre se verrouille et que ce processus s'arrête.
+Un collage marqué, si lent soit-il, ne répond à rien.
 
 **Certificats personnels.** Certains sites (surtout des administrations publiques) identifient une personne par un certificat pendant la poignée de main TLS, au lieu d'un mot de passe. Le coffre les garde aussi, dans une liste `certificates` à côté des mots de passe, dans le même fichier chiffré, et le navigateur n'en demande un que par la fenêtre du coffre :
 

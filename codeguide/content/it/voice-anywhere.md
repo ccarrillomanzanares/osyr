@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voce ovunque: la finestra davanti e il prompt flottante
 short: Voce ovunque
 summary: Come premi per parlare, la modalità conversazione e un prompt flottante (Super+A) raggiungono l'assistente da qualsiasi finestra: la finestra davanti congelata dal sistema, lo strumento front, le domande poste dove sta la persona e i turni che lasciano il desktop com'era.
-commit: 4d608411
+commit: f709b45d
 ---
 
 ## Perché esiste questo pezzo {#why}

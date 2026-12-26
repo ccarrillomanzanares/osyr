@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: ccd2d8a5
+commit: f709b45d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -155,6 +155,7 @@ selecciona un rectángulo.
   contestan las teclas pulsadas después. Desde la v0.76.0 espera 150 ms de silencio (una tecla mantenida se repite cada 33 a
   40 ms), y la misma regla vale para el primer arranque, la prueba de hardware, la consola que aparece al salir del asistente,
   las peticiones de contraseña y la ventana de llamada (cómo preguntan las órdenes de `osyr` está en [[osyr-cli]]).
+Un pegado que aún está llegando se descarta hasta su marca de fin, o hasta que pasen 3 s sin ningún byte.
 
 ## Capturas de pantalla {#screenshots}
 

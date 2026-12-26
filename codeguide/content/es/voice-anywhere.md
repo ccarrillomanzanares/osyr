@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "La voz en cualquier parte: la ventana de delante y el prompt flotante"
 short: Voz en cualquier parte
 summary: Cómo pulsar para hablar, el modo conversación y un prompt flotante (Super+A) llegan al asistente desde cualquier ventana: la ventana de delante fijada por el sistema, la herramienta front, las preguntas hechas donde está la persona y los turnos que dejan el escritorio como estaba.
-commit: 4d608411
+commit: f709b45d
 ---
 
 ## Por qué existe esta pieza {#why}

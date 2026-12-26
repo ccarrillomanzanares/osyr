@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: ccd2d8a5
+commit: f709b45d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -151,6 +151,7 @@ das Mausrad gehen weiterhin an das Programm, Alt+Ziehen gehört dem Programm, un
   sich alle 33 bis 40 ms), und dieselbe Regel gilt für den ersten Start, den Hardwaretest, die Konsole, die man beim
   Verlassen des Assistenten bekommt, Passwortabfragen und das Anruffenster (wie die `osyr`-Befehle fragen, steht in
   [[osyr-cli]]).
+Eingefügter Text, der noch ankommt, wird bis zu seiner Endmarke verworfen, oder bis 3 s lang kein Byte kommt.
 
 ## Screenshots {#screenshots}
 

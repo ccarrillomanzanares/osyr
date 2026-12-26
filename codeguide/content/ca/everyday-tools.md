@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 4d608411
+commit: f709b45d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -159,6 +159,7 @@ o sense resposta (`PROMPT_WAIT`, 60 s) és no respondre, i això no diu res al m
 mentre hi hagi alguna finestra d'aquest tipus. `vault_id` és el procés de la caixa forta oberta (el seu pid i la seva
 hora d'inici mentre té el bloqueig de `vault.pid`): el xat hi guarda un «sí per a aquest lloc», així que el sí acaba
 quan la caixa forta es bloqueja i aquest procés acaba.
+Un enganxat marcat, per lent que arribi, no respon res.
 
 **Certificats personals.** Alguns llocs (sobretot administracions públiques) identifiquen una persona amb un certificat
 durant el handshake TLS en lloc d'una contrasenya. La caixa també els guarda, en una llista `certificates` al costat de
