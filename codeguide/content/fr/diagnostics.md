@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: ccd2d8a5
+commit: 1e038eea
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -290,7 +290,7 @@ navigateur répond `PAGE_NOT_READY` (son moteur démarre encore), la page arrive
 `read_until` la relit jusqu'à `READY_WAIT` (150 secondes) tant que les propres mots de la page ne sont pas là. Un navigateur qui
 n'est pas ouvert, une page d'erreur ou une page qui n'arrive jamais échouent toujours.
 
-Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son jusqu'à ce que la page signale le son (au plus `SOUND_WAIT` = 20 secondes après l'appui ; « AUDIO blocked » échoue aussitôt), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
+Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son demande à la personne de cliquer sur « Play sound » dans la page (le navigateur ne lance le son qu'après un vrai clic), attend ce clic au plus `CLICK_WAIT` = 90 secondes puis le son au plus `SOUND_WAIT` = 20 secondes (« AUDIO blocked » échoue aussitôt ; sans clic, ou avec `--auto`, c'est `skip`), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
 
 ## Le rapport de problème : `osyr-diag` {#diag}
 

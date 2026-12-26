@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: ccd2d8a5
+commit: 1e038eea
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -294,7 +294,7 @@ Browser mit `PAGE_NOT_READY` (seine Engine startet noch), kommt die Seite meist 
 liest `read_until` sie bis zu `READY_WAIT` (150 Sekunden) erneut, bis die eigenen Worte der Seite da sind. Ein Browser, der
 nicht geöffnet ist, eine Fehlerseite oder eine Seite, die nie kommt, fallen weiterhin durch.
 
-Die Medienprüfungen des Browsers (`web-video`, `web-audio`) warten nicht eine feste Zeit: die Videoprüfung liest die Testseite alle 2 Sekunden, bis das Video 1 Sekunde läuft (höchstens `MEDIA_WAIT` = 30 Sekunden), die Tonprüfung, bis die Seite den Ton meldet (höchstens `SOUND_WAIT` = 20 Sekunden nach dem Druck; „AUDIO blocked“ scheitert sofort), weil ein langsamer Rechner Sekunden braucht, um das Mediensystem des Browsers zu starten. Jedes Detail des Berichts steht in einer einzigen Zeile.
+Die Medienprüfungen des Browsers (`web-video`, `web-audio`) warten nicht eine feste Zeit: die Videoprüfung liest die Testseite alle 2 Sekunden, bis das Video 1 Sekunde läuft (höchstens `MEDIA_WAIT` = 30 Sekunden), die Tonprüfung bittet die Person, auf der Seite „Play sound“ anzuklicken (der Browser startet Ton nur nach einem echten Klick), wartet höchstens `CLICK_WAIT` = 90 Sekunden auf den Klick und dann höchstens `SOUND_WAIT` = 20 Sekunden auf den Ton („AUDIO blocked“ scheitert sofort; ohne Klick oder mit `--auto` ist es `skip`), weil ein langsamer Rechner Sekunden braucht, um das Mediensystem des Browsers zu starten. Jedes Detail des Berichts steht in einer einzigen Zeile.
 
 ## Der Problembericht: `osyr-diag` {#diag}
 

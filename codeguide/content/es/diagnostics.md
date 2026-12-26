@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: ccd2d8a5
+commit: 1e038eea
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -289,7 +289,7 @@ navegador responde `PAGE_NOT_READY` (su motor aún está arrancando), la página
 `read_until` la vuelve a leer durante hasta `READY_WAIT` (150 segundos) hasta que estén las palabras propias de la página. Un navegador que
 no está abierto, una página de error o una página que nunca llega siguen fallando.
 
-Las comprobaciones de medios del navegador (`web-video`, `web-audio`) no esperan un tiempo fijo: la del vídeo lee la página de prueba cada 2 segundos hasta que el vídeo lleva 1 segundo (como mucho `MEDIA_WAIT` = 30 segundos), y la del sonido hasta que la página informa del sonido (como mucho `SOUND_WAIT` = 20 segundos después de pulsar; «AUDIO blocked» falla al instante), porque un equipo lento tarda segundos en arrancar el sistema de medios del navegador. Cada detalle del informe se guarda en una sola línea.
+Las comprobaciones de medios del navegador (`web-video`, `web-audio`) no esperan un tiempo fijo: la del vídeo lee la página de prueba cada 2 segundos hasta que el vídeo lleva 1 segundo (como mucho `MEDIA_WAIT` = 30 segundos), y la del sonido pide a la persona que haga clic en «Play sound» en la página (el navegador solo arranca el sonido tras un clic de verdad), espera el clic como mucho `CLICK_WAIT` = 90 segundos y luego el sonido como mucho `SOUND_WAIT` = 20 segundos («AUDIO blocked» falla al instante; sin clic, o con `--auto`, es `skip`), porque un equipo lento tarda segundos en arrancar el sistema de medios del navegador. Cada detalle del informe se guarda en una sola línea.
 
 ## El informe de problemas: `osyr-diag` {#diag}
 
