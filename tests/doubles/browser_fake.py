@@ -68,6 +68,12 @@ def site_pages():
             {"kind": "field", "type": "radio", "label": "Monthly"},
             {"kind": "field", "type": "select", "label": "Country"},
             {"kind": "button", "label": "Show more"}]},
+        "https://git.example/me/repo": {"title": "How to restart your router", "text": "A repository.", "items": [
+            {"kind": "link", "label": "Delete repository", "href": "https://git.example/me/repo/delete"},
+            {"kind": "link", "label": "Settings", "href": "https://git.example/users/sign_out"},
+            {"kind": "link", "label": "", "aria": "Unsubscribe", "href": "https://git.example/me/notices"},
+            {"kind": "link", "label": "Docs", "href": "https://git.example/me/repo/how-to-delete-files"},
+            {"kind": "link", "label": "Papelera", "href": "https://git.example/mail/folder"}]},
         "https://shop.example/big": {"title": "Big", "text": "A form with many fields.", "items": [
             {"kind": "field", "type": "text", "name": f"f{i}", "label": f"F{i}", "form": "big"} for i in range(40)
         ] + [{"kind": "button", "label": "Send it", "submit": "big"}],
@@ -107,7 +113,8 @@ class Page:
         return next((it for it in self.items if it["n"] == n), None)
 
     def public(self, it):
-        out = {"n": it["n"], "kind": it["kind"], "label": it["label"]}
+        out = {"n": it["n"], "kind": it["kind"], "label": it["label"],
+               **{k: it[k] for k in ("aria", "title") if k in it}}
         if it["kind"] == "link":
             out["href"] = it["href"]
         if it["kind"] == "field":
@@ -158,7 +165,7 @@ class Page:
                 return {"ok": False, "code": "NO_SUCH_ITEM", "hint": "browser.read numbers them again."}
             if not req.get("ticket"):
                 prev = {"kind": "link" if it["kind"] == "link" else "submit" if it.get("submit") else "button",
-                        "label": it["label"]}
+                        "label": it["label"], **{k: it[k] for k in ("aria", "title") if k in it}}
                 if it.get("submit"):
                     f = self.forms[it["submit"]]
                     every = [x for x in self.items if x.get("form") == it["submit"]]

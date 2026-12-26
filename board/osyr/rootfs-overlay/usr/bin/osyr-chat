@@ -1756,9 +1756,11 @@ class Chat(agent.Agent):
     def tab_state(self, sess):
         # (its own `browser tabs` call must not take the place of the real call's errors in the log)
         kept = APP_STDERR[0]
+        sess.front_probe = True   # (the chat's own list: the model is not shown it, so its tab numbers stay)
         try:
             return super().tab_state(sess)
         finally:
+            sess.front_probe = False
             APP_STDERR[0] = kept
 
     def application_env(self, sess):
@@ -2944,6 +2946,9 @@ def run_look(question, sess):
     t0 = time.monotonic()
     used = {}  # the server's token counts, for 'osyr ai usage'
     res = _run_look(question, sess, used)
+    if res.get("ok") and firefox_showing():
+        # (a picture of a Firefox window is a read from it: core's Firefox rule, with no site known)
+        sess.fx_sites = getattr(sess, "fx_sites", set()) | {""}
     counts = ({"prompt_tokens": used.get("prompt_tokens"), "tokens": used["completion_tokens"], "exact": True}
               if used.get("completion_tokens") is not None else {})
     dbg("look", **pinfo(sess.provider), ok=res.get("ok"), code=res.get("code"),
@@ -2951,6 +2956,23 @@ def run_look(question, sess):
         **({"error": res["data"]["error"][:300]} if not res.get("ok") else
            {"chars": len(res["data"]["answer"])}))
     return res
+
+
+def firefox_showing():
+    """Is a Firefox window on show? True when sway cannot be asked."""
+    try:
+        out = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, text=True, timeout=5,
+                             check=True).stdout
+        nodes = [json.loads(out)]
+        while nodes:
+            n = nodes.pop()
+            app = n.get("app_id") or (n.get("window_properties") or {}).get("class")
+            if str(app or "").lower() in front.FIREFOX_APP_IDS and n.get("visible") is not False:
+                return True
+            nodes += (n.get("nodes") or []) + (n.get("floating_nodes") or [])
+        return False
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return True
 
 
 def _run_look(question, sess, used=None):
@@ -3491,6 +3513,13 @@ def load_chat(name):
     return old
 
 
+def new_session(provider, messages):
+    """The chat's session, over the messages it starts with (--continue: a conversation loaded again)."""
+    sess = Session(provider)
+    AGENT.conversation_loaded(sess, messages)
+    return sess
+
+
 def resume(arg, messages, sess=None):
     chats = saved_chats()
     try:
@@ -3502,7 +3531,7 @@ def resume(arg, messages, sess=None):
         print("No such conversation. See /history.")
         return messages
     if sess is not None:
-        sess.fx_sites = getattr(sess, "fx_sites", set()) | AGENT.resumed_sites(old)
+        AGENT.conversation_loaded(sess, old)
     read_digest(False)  # the conversation itself is here now
     print(f"Resumed: {first_question(name)} ({sum(1 for m in old if m['role'] == 'user')} questions)")
     return messages[:1] + old
@@ -4381,7 +4410,7 @@ def main():
         n = sum(1 for m in messages if m["role"] == "user")
         print(f"{DIM}[OSYR chat updated; the conversation goes on ({n} earlier questions)]{RESET}\n")
         start_extra()
-    sess = Session(provider)
+    sess = new_session(provider, messages)
     SESS[:] = [sess]
     dbg("start", **pinfo(provider), n_ctx=sess.ctx.n_ctx, app_form=APP_FORM, app_form_from=APP_FORM_FROM)
     digest_question(sess.provider)
@@ -4551,6 +4580,8 @@ def main():
                 print(answer)
                 messages += [{"role": "user", "content": f"(I showed you my screen) {question}"},
                              {"role": "assistant", "content": answer, "provider": sess.provider["name"]}]
+                if getattr(sess, "fx_sites", None):
+                    messages[-1]["fx"] = sorted(sess.fx_sites)
                 if sess.speak_always:
                     voice.speak(answer)
                 told = voice.take_failure()

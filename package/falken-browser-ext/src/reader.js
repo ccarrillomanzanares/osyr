@@ -107,6 +107,10 @@
     return clean(l, 60);
   }
 
+  // The element's own words besides its visible text: what the risk of following or pressing it is judged by (never
+  // the page's title)
+  const own = e => ({aria: clean(attr(e, 'aria-label'), 120), title: clean(attr(e, 'title'), 120)});
+
   // What policy.c decides on: the whole label (not the cut one the agent is shown), and inputmode and maxlength
   function words(e) {
     return [fieldType(e), attr(e, 'autocomplete'), attr(e, 'name'), attr(e, 'id'), attr(e, 'placeholder'),
@@ -220,7 +224,7 @@
   function item(req) {
     const [rec, err] = record(req.n);
     if (err) return err;
-    return {ok: true, n: Number(req.n), kind: rec.kind, label: label(rec.el, rec.kind), href: rec.href,
+    return {ok: true, n: Number(req.n), kind: rec.kind, label: label(rec.el, rec.kind), href: rec.href, ...own(rec.el),
             ...(rec.kind === 'field' ? {type: fieldType(rec.el)} : {}),
             ...(typable(rec.el) && sensitive(rec.el) ? {sensitive: true} : {})};
   }
@@ -279,7 +283,7 @@
   // values whole up to VALUE_SHOWN characters, longer ones by their length, and how many fields there are in all)
   function describe(e, rec, whole) {
     const href = attr(e, 'href').trim();
-    const p = {kind: 'button', label: label(e, rec.kind), title: clean(document.title, 120)};
+    const p = {kind: 'button', label: label(e, rec.kind), ...own(e)};
     if (rec.kind === 'link' && href && !/^(#|javascript:)/i.test(href)) {
       p.kind = 'link';
       p.href = rec.href || str(e.href);

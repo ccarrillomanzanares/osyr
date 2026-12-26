@@ -1329,13 +1329,13 @@ def asked_cases(env):
     res(B.read())
     res(B.find("preferences"))
     check("asked: firefox: a read and a find note the page's site",
-          host.firefox_pages(before)[1] == ["shop.example"] * 2, host.firefox_pages(before))
+          host.firefox_pages(before)[1] == ["https://shop.example:443"] * 2, host.firefox_pages(before))
     before = host.firefox_pages()[0]
     listed = res(B.tabs())
     noted = host.firefox_pages(before)[1]
     check("asked D5: firefox: a tabs list notes every tab it names",
           listed.get("ok") and listed["data"]["tabs"]
-          and noted == [t["site"] for t in listed["data"]["tabs"]], (listed, noted))
+          and [n.split("//")[1].rsplit(":", 1)[0] for n in noted] == [t["site"] for t in listed["data"]["tabs"]], (listed, noted))
     got, fx_will = risks()
     check("asked: firefox: every press, tick and option is send; tabs switch and close modify, the list read",
           got == ["send"] * 4 + ["read", "modify", "modify"], got)

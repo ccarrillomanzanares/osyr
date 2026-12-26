@@ -141,24 +141,29 @@ def note_firefox_page(site):
 
 
 def firefox_pages(since=None):
-    """(the file's size now, the sites added after `since` bytes; none when since is None), or None when it cannot be
-    told. A site may be "" (a page with no host name)."""
+    """(the mark of the file now, the sites added after the mark `since`; none when since is None), or None when it
+    cannot be told. A site is an origin, or "" (a page with none). The mark is (inode, size), the file made if it is
+    not there: a file that is gone, another one or a shorter one after `since` has lost what it held, told as a site
+    "" among those added."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_CREAT if since is None else 0)
     try:
-        fd = os.open(firefox_pages_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        fd = os.open(firefox_pages_path(), flags, 0o600)
     except FileNotFoundError:
-        return 0, []
+        return (0, 0), [""]
     except OSError:
         return None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
             return None
-        if since is None or st.st_size == since:
-            return st.st_size, []
-        os.lseek(fd, since if since < st.st_size else 0, os.SEEK_SET)
+        mark = (st.st_ino, st.st_size)
+        if since is None or mark == since:
+            return mark, []
+        lost = st.st_ino != since[0] or st.st_size < since[1]
+        os.lseek(fd, 0 if lost else since[1], os.SEEK_SET)
         with os.fdopen(os.dup(fd), "rb") as fh:
             added = fh.read().decode("utf-8", "replace")
-        return st.st_size, added.split("\n")[:-1]
+        return mark, added.split("\n")[:-1] + ([""] if lost else [])
     except OSError:
         return None
     finally:

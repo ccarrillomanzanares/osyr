@@ -4198,3 +4198,6 @@ an address with a query or fragment, or on another site, asks for the rest of th
 section 11). Tests: `browser_cases.py`, `otherbrowser_engine_cases.py`, with stand-ins. **Not tested on a real
 desktop.** Buttons that grant ("Allow") or stop ("Reboot") are asked too, each with its own sentence; downloads and tab lists
 are under the Firefox rule, and a resumed conversation keeps it.
+After an independent review: links are judged by their words and address, only the element's own words count, a word
+counts only as the label's action, the Firefox rule covers every tool call with an address, `look` at a Firefox window,
+scheme and port, and every way a conversation is loaded; a tab number is bound to the list shown.

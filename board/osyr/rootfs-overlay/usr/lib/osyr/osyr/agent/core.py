@@ -1004,6 +1004,18 @@ def browser_reached():
         return None
 
 
+WEB_ADDRESS = re.compile(r"https?://[^\s\"'<>\\^`{}|]+", re.I)
+
+
+def web_addresses(value):
+    """The http(s) addresses anywhere in a tool call's arguments."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [a for v in value for a in web_addresses(v)]
+    return [a.rstrip(".,;:!)]") for a in WEB_ADDRESS.findall(value)] if isinstance(value, str) else []
+
+
 def firefox_pages(since=None):
     """The Falken host's record of pages read from the person's own browser (host.firefox_pages), or None when it
     cannot be told."""
@@ -2068,7 +2080,7 @@ class Agent:
 
     def note_firefox(self, sess, before):
         """Keeps in the conversation (sess.fx_sites) the sites of the pages read from Firefox since `before`
-        (firefox_pages() taken before the tool call). Not known: taken as read, with no site."""
+        (firefox_pages() taken before the tool call). Not known: taken as read, with no site. It only grows."""
         now = firefox_pages(before[0]) if before else None
         sites = now[1] if now else [""]
         if sites:
@@ -2076,25 +2088,68 @@ class Agent:
 
     @staticmethod
     def resumed_sites(messages):
-        """sess.fx_sites for a saved conversation taken up again: what its messages recorded ("fx"); one with tool
-        calls and no record (saved before there was one) may have read any page: the doubt is on ("")."""
-        marked = [m["fx"] for m in messages if isinstance(m.get("fx"), list)]
-        if marked:
-            return {str(s) for sites in marked for s in sites}
-        return {""} if any(m.get("tool_calls") for m in messages) else set()
+        """sess.fx_sites for a saved conversation's messages: what they recorded ("fx"). A tool call or a result with
+        no record (saved before there was one) may have read any page: the doubt is on (""), whatever the later
+        records say."""
+        sites = set()
+        for m in messages:
+            if isinstance(m.get("fx"), list):
+                sites |= {str(s) for s in m["fx"]}
+            elif m.get("tool_calls") or m.get("role") == "tool":
+                sites.add("")
+        return sites
+
+    def conversation_loaded(self, sess, messages):
+        """Every way a saved conversation's messages are taken up (/resume, --continue) comes through here."""
+        sess.fx_sites = getattr(sess, "fx_sites", set()) | self.resumed_sites(messages)
+
+    @staticmethod
+    def place(url):
+        """(scheme, host without www, port) of a web address, or None."""
+        try:
+            u = urllib.parse.urlsplit(url)
+            scheme, host, port = u.scheme.lower(), (u.hostname or "").rstrip("."), u.port
+        except ValueError:
+            return None
+        if scheme not in ("http", "https") or not host:
+            return None
+        return scheme, host[4:] if host.startswith("www.") else host, port or (443 if scheme == "https" else 80)
 
     def leaves_firefox(self, url, sess):
         """Once a page was read from a Firefox tab (the person's own logins): can this address carry it away? It has
-        a query or a fragment, or its site is not the one of the page read (with pages of several sites read, any
-        address is another site than one of them)."""
+        a query or a fragment, or its scheme, host or port is not that of the page read (with pages of several sites
+        read, any address is another site than one of them)."""
         sites = getattr(sess, "fx_sites", None)
         if not sites:
             return False
-        try:
-            host = urllib.parse.urlsplit(url).hostname or ""
-        except ValueError:
-            host = ""
-        return not self.plain_page(url) or not all(same_site(host, s) for s in sites)
+        here = self.place(url)
+        return not self.plain_page(url) or here is None or any(self.place(s) != here for s in sites)
+
+    def other_addresses(self, name, args, sess):
+        """After a Firefox read, every tool call that holds a web address which could carry it away is asked, the
+        address whole (a feed to add, a command, a note's text). browser open, follow and download have their own
+        question (address_asked). None, or the refusal."""
+        if not getattr(sess, "fx_sites", None):
+            return None
+        tool = (getattr(self.apps, "tools", None) or {}).get(name)
+        words = []
+        if tool:
+            words = [tool[0], tool[1]]
+        elif name == "browser" and isinstance(args, dict):
+            words = [name, args.get("action")]
+        elif name == "osyr" and isinstance(args, dict):
+            words = [w for w in str(args.get("command") or "").split() if w != "osyr"][:2]
+        if words[:1] == ["browser"] and words[1:2] and words[1] in ("open", "follow", "download"):
+            return None
+        for url in dict.fromkeys(web_addresses(args)):
+            if not self.leaves_firefox(url, sess):
+                continue
+            self.ui.say("  The assistant wrote this address; a page was read in Firefox in this conversation:"
+                        f"\n  {url}")
+            answer, said = self.ui.ask("Let it be used?")
+            if answer == "no":
+                return declined("opening this address", said)
+        return None
 
     def ask_address(self, url, why, sess=None, remember=True):
         """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
@@ -2659,6 +2714,8 @@ class Agent:
         early = self.give_up_before(call["name"], args, sess)
         if early is not None:
             return early
+        if refusal is None:
+            refusal = self.other_addresses(call["name"], args, sess)
         sess.result = None  # (the result as a whole, kept by to_model)
         app = (self.apps.tools.get(call["name"]) or (None,))[0] if getattr(self.apps, "tools", None) else None
         self.voice("tool_starts", app or call["name"])  # (a status line: "Using Notes...")
@@ -2667,7 +2724,7 @@ class Agent:
                 if refusal is None:
                     out = self._run_tool(call, args, sess)
                 else:
-                    self.trace("tool", tool=APP_CALL, ok=False, code=refusal["code"])
+                    self.trace("tool", tool=call["name"], ok=False, code=refusal["code"])
                     out = self.to_model(refusal, sess)
         finally:
             self.tool_finished()
