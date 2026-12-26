@@ -24,7 +24,7 @@ import stat
 
 # --- HIDDEN -------------------------------------------------------------------------------
 # Folders of the home that are hidden whole. The box covers each with an empty one.
-# (osyr-keys: where the publishing docs say the release key may be kept, sign-release.sh)
+# (osyr-keys: where a release key was kept before, sign-release.sh; the box does not cover it, box.HIDDEN)
 KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings", "osyr-keys")
 OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations

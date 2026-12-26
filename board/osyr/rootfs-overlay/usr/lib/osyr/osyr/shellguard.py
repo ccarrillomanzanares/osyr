@@ -6731,7 +6731,7 @@ SUBCOMMANDS = {"git", "npm", "pnpm", "yarn", "pip", "pip3", "cargo", "go", "make
 
 
 # Programs that never get a rule: they run, write or send through their own arguments
-NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh", "ssh-keygen", "scp", "sftp", "rsync", "nc",
+NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh", "ssh-keygen", "ssh-add", "gpg", "gpg2", "scp", "sftp", "rsync", "nc",
            "ncat", "socat", "ftp", "tftp", "env", "nice", "nohup", "timeout", "watch", "busybox", "perl", "ruby",
            "node", "php", "dd"}
 

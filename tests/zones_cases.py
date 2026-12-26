@@ -130,7 +130,8 @@ PATHS = [
 # file this test says so.
 BOX_SEES = ("~/.netrc", "~/.git-credentials", "~/.aws/credentials", "~/.bash_history", "~/.python_history",
             "~/.lesshst", "~/Documents/passwords.kdbx", "~/.mozilla/firefox/abc.default/logins.json",
-            "~/.cache/mozilla/firefox/abcd1234.profile/cache2/entries/0A1B2C", "~/.cache/mozilla/firefox/x/config")
+            "~/.cache/mozilla/firefox/abcd1234.profile/cache2/entries/0A1B2C", "~/.cache/mozilla/firefox/x/config",
+            "~/osyr-keys/osyr-release-2026", "~/osyr-keys/notes.txt")   # (osyr-keys: box.HIDDEN says why)
 
 FAILED, COUNT = [], [0]
 

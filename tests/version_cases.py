@@ -146,6 +146,34 @@ def release_cases(check):
     check("a-line-sees-no-key-agent", "agent=none" in json.dumps(res), res)
     del os.environ["SSH_AUTH_SOCK"], os.environ["SSH_AGENT_PID"]
 
+    # the real script, where it looks for the key (a made-up file; git, ssh, scp, ssh-keygen are shims that stop)
+    fake, shims = os.path.join(TMP, "signer"), os.path.join(TMP, "shims")
+    os.makedirs(os.path.join(fake, "osyr-keys"))
+    os.makedirs(shims)
+    for tool in ("git", "ssh", "scp", "ssh-keygen"):
+        put(os.path.join(shims, tool), f'#!/bin/sh\necho {tool} >> "{TMP}/called"\nexit 1\n')
+        os.chmod(os.path.join(shims, tool), 0o755)
+    put(os.path.join(fake, "osyr-keys", "osyr-release-2026"), "not a key\n")
+    signer = {"HOME": fake, "PATH": shims + ":/usr/bin:/bin"}
+
+    def sign_script(extra=None):
+        p = subprocess.run(["sh", os.path.join(ROOT, "scripts", "sign-release.sh")], capture_output=True, text=True,
+                           env=signer | (extra or {}), stdin=subprocess.DEVNULL, timeout=60)
+        called = os.path.exists(os.path.join(TMP, "called"))
+        if called:
+            os.remove(os.path.join(TMP, "called"))
+        return p, called
+
+    p, called = sign_script()
+    check("key-in-the-old-folder-stops", p.returncode == 1 and not called and "programs in the box can read it" in p.stderr
+          and "mv -n ~/osyr-keys/osyr-release-2026 ~/.ssh/" in p.stderr and "OSYR_KEY" in p.stderr, p.stderr)
+    p, called = sign_script({"OSYR_KEY": os.path.join(fake, "osyr-keys", "osyr-release-2026")})
+    check("osyr-key-still-chooses-it", called and "programs in the box" not in p.stderr, p.stderr)
+    os.makedirs(os.path.join(fake, ".ssh"))
+    put(os.path.join(fake, ".ssh", "osyr-release-2026"), "not a key\n")
+    p, called = sign_script()
+    check("key-in-ssh-is-used", called and "programs in the box" not in p.stderr, p.stderr)
+
     # the image's script: post-build.sh's own line, run on a scratch target; no other copy in the tree it builds from
     source = os.path.join(ROOT, "scripts", "sign-release.sh")
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()

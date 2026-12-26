@@ -17,7 +17,7 @@ import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at e
 
 import re
 PKGNAME = re.compile(r"[a-z0-9][a-z0-9+.-]{1,80}")
-LAYOUT = "5"   # osyr/box.py LAYOUT: what a box made now is labelled with
+LAYOUT = "4"   # osyr/box.py LAYOUT: what a box made now is labelled with
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIB = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")

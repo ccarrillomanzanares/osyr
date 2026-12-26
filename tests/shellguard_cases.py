@@ -1948,6 +1948,11 @@ SITES = [
 # What a "yes, always" would save: (command, folder it runs in, rule text or None)
 RULES = [
     ("git commit -m 'x'", "~/proj", "'git commit' in ~/proj"),
+    # (signing and the key agent: no "always", a later line would sign under it)
+    ("ssh-keygen -lf k.pub", "~/proj", None),
+    ("ssh-add -l", "~/proj", None),
+    ("gpg --list-keys", "~/proj", None),
+    ("gpg2 --detach-sign a.txt", "~/proj", None),
     # (a name sent to the network is asked about each time)
     ("ping -c 1 other.example", "~/proj", None),
     ("resolvectl query other.example", "~/proj", None),

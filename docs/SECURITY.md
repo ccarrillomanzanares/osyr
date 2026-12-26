@@ -972,10 +972,13 @@ ways to use a key ask the person (a copy of the script under another name, `gpg`
 interpreter), so this is not a guarantee that nothing is ever signed. **What protects the release key is its
 passphrase**: it must have one, and it must not be loaded into an agent that the assistant's programs can reach. The
 assistant's command lines are started without `SSH_AUTH_SOCK` and `SSH_AGENT_PID` (`shell.line_env`), which does not
-stop a program the person said yes to from finding an agent's socket. `~/osyr-keys` is a folder of keys like `~/.ssh`
-(`zones.KEY_DIRS`: not read by the shell or the file tools, covered in the box), and the file tools (`files`, the
-write and edit tools, the document index, `share`, mail attachments) refuse a file that begins as a private key
-wherever it is; a shell command that reads such a file elsewhere is not refused. The server can still try
+stop a program the person said yes to from finding an agent's socket. No "always" is saved for
+`ssh-keygen`, `ssh-add` or `gpg`. The key belongs in `~/.ssh`, the only place the script looks by itself. The shell
+and the file tools also refuse `~/osyr-keys`, where it could be before (`zones.KEY_DIRS`), but **the box does not
+cover that folder**: its programs can read a key left there. The file tools (`files`, the write and edit tools, the
+document index, `share`, mail attachments) refuse a file that begins as a private key wherever it is.
+**Known limit:** a shell command that reads a private key kept outside the folders of keys (`cat` of a copy in
+`~/Documents`) is not refused: the guard judges names, not contents. The server can still try
 to slip a bad image into a version the owner signs (he signs a hash, not what is inside); a second build that
 gives the same hash would close that, and is not done.
 

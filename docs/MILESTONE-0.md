@@ -4240,8 +4240,9 @@ and environment (`OSYR_KEY`). For the person at a terminal: `USER_ONLY` otherwis
 command or the script however it is written (`shellguard.signing_run`, in the account reader) and `ssh-keygen -Y sign`
 (no "always" for `ssh-keygen`); reading the script is free; other ways to sign ask. So the key's passphrase is what
 protects it (docs/SECURITY.md). The assistant's help, tool description and usage errors do not list the command
-(`cli.MAINTAINER`). Also from the review: `~/osyr-keys` is a folder of keys (`zones.KEY_DIRS`, box layout 5: the box
-makes the folder if it is missing, to cover it), the file tools refuse a private key by its first line wherever it is,
-and command lines get no `SSH_AUTH_SOCK`. Open: `ssh-add` and `gpg` ask, but an "always" for them in a folder covers
-their later signing. Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`, `tests/zones_cases.py`. Not verified
+(`cli.MAINTAINER`). Also from the review: the key is looked for only in `~/.ssh` (one in `~/osyr-keys` stops the
+script with the command that moves it). The shell and file tools still refuse `~/osyr-keys`; the box does not cover it:
+that would make the folder in every home and remake every box. The file tools refuse a private key by its first line
+wherever it is (the shell does not: names, not contents), command lines get no `SSH_AUTH_SOCK`, and no "always" is saved
+for `ssh-keygen`, `ssh-add` or `gpg`. Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`, `tests/zones_cases.py`. Not verified
 on an image or with a real key.

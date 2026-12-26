@@ -91,7 +91,8 @@ SEARCH_WORD = re.compile(r"[\w+.][\w+.-]{1,39}")       # the whole word, and nev
 # the assistant's own configuration, conversations and logs, Falken's records and the
 # box itself. The list is the whole system's (osyr/zones.py); the last three of the
 # session's folder are the container engine's own.
-HIDDEN = zones.HIDDEN_DIRS
+# (not ~/osyr-keys, which hardly anyone has: covering it would make it in every home, check_folders)
+HIDDEN = tuple(d for d in zones.HIDDEN_DIRS if d != "osyr-keys")
 # What the session runs or loads from the home (zones.SESSION_FILES, SESSION_DIRS): read-only in the box, each mounted
 # onto itself. A missing one is made first (the mount's place), empty, or with these contents where an empty file
 # would not read as a missing one: bash reads ~/.bash_login or ~/.profile only when there is no ~/.bash_profile, and
@@ -153,8 +154,7 @@ PULSE_BOX_CONF = {True: "osyr-box-pulse-mic.conf", False: "osyr-box-pulse.conf"}
 #      layout 2 or lower is made again by itself and gets both; memory_place_ok() then only catches a box of layout 3
 #      made by a build that had the folders and not the value (osyr box upgrade, by hand)
 #   4  the session's folder: the box's own (VIEW), not the whole of it with a few folders covered
-#   5  ~/osyr-keys hidden too (a folder of keys: zones.KEY_DIRS)
-LAYOUT = 5
+LAYOUT = 4
 LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)

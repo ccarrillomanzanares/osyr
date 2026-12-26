@@ -22,16 +22,12 @@
 # Asking the server which version waits takes nothing away: those three values were always the server's
 # (it printed them). What does not come from it stays: the commit must be on main on GitHub, you see it and
 # its last changes before your yes, and both signatures are checked against that commit's update-signers.
-#   OSYR_KEY   the private key (default: ~/.ssh/osyr-release-2026, then ~/osyr-keys/osyr-release-2026)
+#   OSYR_KEY   the private key (default: ~/.ssh/osyr-release-2026)
 #   OSYR_HOST  the build server (default ccmai@31.220.80.78, the account you log in with)
 set -eu
 export GIT_PAGER=cat PAGER=cat
 KEY="${OSYR_KEY:-}"
-if [ -z "$KEY" ]; then
-    for k in "$HOME/.ssh/osyr-release-2026" "$HOME/osyr-keys/osyr-release-2026"; do
-        if [ -f "$k" ]; then KEY="$k"; break; fi
-    done
-fi
+if [ -z "$KEY" ] && [ -f "$HOME/.ssh/osyr-release-2026" ]; then KEY="$HOME/.ssh/osyr-release-2026"; fi
 HOST="${OSYR_HOST:-ccmai@31.220.80.78}"
 REPO="${OSYR_REPO:-https://github.com/ccarrillomanzanares/osyr}"
 SIGNERS_PATH="board/osyr/rootfs-overlay/etc/osyr/update-signers"
@@ -46,7 +42,12 @@ yes_or_stop() {
     case "$answer" in y|Y|yes|s|S|si|sí) ;; *) die "you said no" ;; esac
 }
 
-[ -n "$KEY" ] || die "no key at $HOME/.ssh/osyr-release-2026 nor at $HOME/osyr-keys/osyr-release-2026 (OSYR_KEY=path to choose another)"
+if [ -z "$KEY" ] && [ -f "$HOME/osyr-keys/osyr-release-2026" ]; then
+    die "the key is in ~/osyr-keys, where programs in the box can read it: move it to ~/.ssh with
+    mkdir -p -m 700 ~/.ssh && mv -n ~/osyr-keys/osyr-release-2026 ~/.ssh/
+or set OSYR_KEY to its path"
+fi
+[ -n "$KEY" ] || die "no key at $HOME/.ssh/osyr-release-2026 (OSYR_KEY=path to choose another)"
 [ -f "$KEY" ] || die "no key at $KEY (OSYR_KEY=path to choose another)"
 for c in git ssh scp ssh-keygen; do command -v "$c" >/dev/null 2>&1 || die "$c is missing"; done
 
