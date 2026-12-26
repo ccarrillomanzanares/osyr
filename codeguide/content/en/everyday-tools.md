@@ -65,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: acf38471
+commit: 14ceb0eb
 ---
 
 ## Why this piece exists {#why}
@@ -259,6 +259,7 @@ Closed or unanswered (`PROMPT_WAIT`, 60 s) is no answer, which tells the model n
 `prompt.up` while any window of this kind is up. `vault_id` is the unlocked vault's process (its pid and start time
 while it holds `vault.pid`'s lock): the chat keeps a "yes for this site" with it, so the yes ends when the vault locks
 and that process ends.
+A marked paste, however slow, answers nothing.
 
 **Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
 TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the
