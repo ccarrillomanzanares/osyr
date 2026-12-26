@@ -2183,9 +2183,9 @@ def call_deadline_acts():
             return e.code
         return getattr(r, "code", r)
 
-    check("a call's time, the margin to the host's 30 s, and the longest act inside it", app.CALL_WAIT == 25
-          and max(app.FX_LINK_WAIT + app.FX_BUSY_WAIT, app.WINDOW_WAIT, app.ASK_WAIT + 2 + app.PRESS_SETTLE)
-          <= app.CALL_WAIT - 10)
+    check("the two limits of a call under the host's 30 s, and every act inside them", app.CALL_WAIT == 25
+          and app.HARD_WAIT == 28 and max(app.FX_LINK_WAIT + app.FX_BUSY_WAIT, app.WINDOW_WAIT, app.SHOW_WAIT,
+                                         app.ENGINE_END, app.ASK_WAIT + 2 + app.PRESS_SETTLE) <= 16)
 
     close_all()
     log = os.path.join(HOME, "requests.jsonl")
@@ -2199,21 +2199,21 @@ def call_deadline_acts():
     page = app.on_show(tab)[0]
     before = lines(log)
     cogctls = lines(os.environ["FAKE_COGCTL"])
-    with used(app.CALL_WAIT - 8):   # (8 s left: under a press's 10)
+    with used(app.HARD_WAIT - 8):   # (8 s to the hard limit: under a press's 10)
         r = code(app.ask, page, {"op": "press", "n": 6, "ticket": "x"})
-    check("press with too little time left: not ready, and nothing reaches the page", r == "PAGE_NOT_READY"
+    check("press with too little time left: not answering, and nothing reaches the page", r == "PAGE_NOT_ANSWERING"
           and '"press!"' not in lines(log)[len(before):], (r, lines(log)[len(before):]))
-    with used(app.CALL_WAIT - 4):
+    with used(app.HARD_WAIT - 4):
         got = [code(app.ask, page, {"op": "fill", "n": 4, "text": "a"}),
                code(app.remote, tab, "open", "https://shop.example/login"),
                code(app.cog_tabs, "close", 1, False), code(app.cog_tabs, "switch", 1, False),
                code(app.fx_control, "close", tab="f1")]
         kept = len(app.load_tabs()["tabs"])
         check("fill, navigation, closing and switching a tab: none done with 4 s left",
-              got == ["PAGE_NOT_READY"] * 5 and kept == 1 and '"fill"' not in lines(log)[len(before):]
+              got == ["PAGE_NOT_ANSWERING"] * 5 and kept == 1 and '"fill"' not in lines(log)[len(before):]
               and lines(os.environ["FAKE_COGCTL"]) == cogctls, (got, kept, lines(log)[len(before):]))
         r = code(app.start_tab, "https://shop.example/")
-        check("and no new engine is started", r == "PAGE_NOT_READY" and len(app.load_tabs()["tabs"]) == 1, r)
+        check("and no new engine is started", r == "BROWSER_NOT_OPEN" and len(app.load_tabs()["tabs"]) == 1, r)
     sent = []
     real_control = app.control
     app.control = lambda req, timeout=5, cut=True: sent.append((timeout, cut)) or {"ok": True, "answer": {"ok": True}}
@@ -2276,11 +2276,14 @@ def call_deadline_acts():
           and app.load_tabs().get("fx_behind") == "f2", (r.code, r.hint, ran))
 
     def refused(url):
-        raise app.not_ready()
+        e = app.not_answering("BUSY")
+        e.refused = True
+        raise e
     app.fx_create = refused
     ran.clear()
     r = app.open_("https://shop.example/")
-    check("no time for the new tab: Firefox looked at, and the next open makes a new one", r.code == "PAGE_NOT_READY"
+    check("no time for the new tab: Firefox looked at, and the next open makes a new one",
+          r.code == "PAGE_NOT_ANSWERING"
           and ran == ["[pid=4242] focus"] and app.load_tabs().get("fx_fresh") is True, (r.code, ran))
     for name, fn in saved.items():
         setattr(app, name, fn)
@@ -2298,6 +2301,101 @@ def call_deadline_acts():
     check("a running link that does not answer in the call's time: not answering, not 'not installed'",
           r == "PAGE_NOT_ANSWERING", r)
     app.control, app.left = real_control, real_left
+    close_all()
+
+
+def call_deadline_refusals():
+    """What is refused for lack of time is said as not done, never as a page coming: after each kind of refusal the
+    page, the tabs and what reached the engine are as they were, and the next read is the page from before. And the two
+    limits: a Firefox that took long to start still gets its new tab."""
+    spec = importlib.util.spec_from_file_location(
+        "browser_app_refusals", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    close_all()
+    log = os.path.join(HOME, "refusals.jsonl")
+    os.environ["FAKE_REQUESTS"] = log
+    try:
+        app.open_("https://shop.example/", new_tab=True)
+        app.open_("https://shop.example/login", new_tab=True)
+    finally:
+        del os.environ["FAKE_REQUESTS"]
+    before = app.read()
+    ids = [t["id"] for t in app.load_tabs()["tabs"]]
+    cogctls = lines(os.environ["FAKE_COGCTL"])
+    full = app.HARD_WAIT
+    check("(two tabs, the sign-in page on show)", before.ok and len(ids) == 2, (before.code, ids))
+
+    for what, code, fn in (
+            ("a fill", "PAGE_NOT_ANSWERING", lambda: app.fill(1, "a@b.example")),
+            ("a press", "PAGE_NOT_ANSWERING", lambda: app.press(4, ticket="x")),
+            ("an address in the same tab", "PAGE_NOT_ANSWERING", lambda: app.open_("https://shop.example/")),
+            ("a new tab", "BROWSER_NOT_OPEN", lambda: app.open_("https://shop.example/", new_tab=True)),
+            ("closing a tab", "PAGE_NOT_ANSWERING", lambda: app.tabs(close=2)),
+            ("switching tabs", "PAGE_NOT_ANSWERING", lambda: app.tabs(switch=1))):
+        app.HARD_WAIT = 4
+        r = fn()
+        app.HARD_WAIT = full
+        after = app.read()
+        state = app.load_tabs()
+        check(f"no time for {what}: said as not done, and everything is as before", r.code == code
+              and [t["id"] for t in state["tabs"]] == ids and state["current"] == ids[1] and after.ok
+              and after.data["url"] == before.data["url"] and lines(os.environ["FAKE_COGCTL"]) == cogctls
+              and not [x for x in lines(log) if x in ('"fill"', '"press!"')], (r.code, r.hint, after.code, state))
+
+    real = dict(control=app.control, show_tab=app.show_tab)
+    saved_at_show = []
+    app.show_tab = lambda tab, switch=True: saved_at_show.append([t["id"] for t in app.load_tabs()["tabs"]])
+    app.tabs(close=2)
+    check("a closed tab leaves the list as soon as its engine ends, before the next one is shown",
+          saved_at_show[:1] == [ids[:1]], saved_at_show)
+    app.show_tab = real["show_tab"]
+
+    busy = []
+    app.control = lambda req, timeout=5, cut=True: busy.append(time.monotonic()) or {"ok": False, "error": "BUSY"}
+    t0 = time.monotonic()
+    app.fx_request({"op": "firefox", "tabs": "close"})
+    check("a busy Firefox is asked again only within FX_BUSY_WAIT of the first request",
+          len(busy) > 1 and busy[-1] - t0 <= app.FX_BUSY_WAIT + 0.3, [t - t0 for t in busy])
+
+    view = {"pid": 4242, "current": "f1", "tabs": []}
+    made = []
+
+    def link(req, timeout=5, cut=True):
+        made.append((req.get("tabs"), timeout))
+        return {"ok": True, "answer": {"ok": True, "tab": "f2", "active": True}}
+
+    def slow_start(stay=False):
+        app._CALL[0]["until"] -= 14   # (14 s used by Firefox starting)
+        return view, True
+    page = {"ok": True, "url": "https://shop.example/", "title": "Shop", "text": "Welcome", "items": []}
+    app.control = link
+    app.firefox_on = app.firefox_is_browser = app.by_assistant = lambda: True
+    app.keep_falken = lambda: False
+    app.fx_started = slow_start
+    app.settled = lambda tab, before=None, wait=20, keep=5: ("p", page)
+    app.read_page = lambda tab=None, more=False: page
+    app.sway_ready = lambda: False
+    app.desktop_fields = lambda pid, settle=None: {}
+    r = app.open_("https://shop.example/")
+    check("a Firefox that took 14 s to start still gets its new tab, waited for whole (14 + 12 is under 28)",
+          r.ok and r.data["url"] == "https://shop.example/" and made == [("create", app.FX_LINK_WAIT)],
+          (r.code, r.hint, made))
+
+    st = app.load_tabs()
+    st["fx_behind"] = "f9"
+    app.save_tabs(st)
+    made.clear()
+    app.fx_started = lambda stay=False: (view, False)
+    app.on_show = lambda tab=None: ("p", page)
+    app.HARD_WAIT = 4
+    r = app.open_("https://shop.example/cart")
+    check("a refused go in Firefox: said as not done, nothing sent, the warning about the tab behind kept",
+          r.code == "PAGE_NOT_ANSWERING" and made == [] and app.load_tabs().get("fx_behind") == "f9",
+          (r.code, made, app.load_tabs()))
+    st = app.load_tabs()
+    st.pop("fx_behind", None)
+    app.save_tabs(st)
     close_all()
 
 
@@ -2335,7 +2433,15 @@ def hwtest_first_start():
         got = [r for r in hw.results if r["test"] == test]
         return (got[0]["state"], got[0]["detail"]) if got else (None, ""), calls
 
-    page = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system"}}
+    page = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system", "url": hw.WEB_URL}}
+    before_it = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system", "url": "https://old.example/"}}
+    (state, detail), calls = run([before_it])
+    check("hwtest web-open: the words of another address do not count", state == "fail", (state, detail))
+    want_url = hw.WEB_URL
+    check("hwtest: the page's address is the one opened (host and the start of the path)",
+          hw.there(page, want_url) and not hw.there(before_it, want_url) and not hw.there({"data": {}}, want_url)
+          and not hw.there({"data": {"url": "https://ccmai.org/other"}}, "https://ccmai.org/osyr/")
+          and hw.there({"data": {"url": "http://localhost:1/x.html?s=3"}}, "http://127.0.0.1:1/x.html?s=1"))
     late = {"ok": False, "code": "PAGE_NOT_READY", "data": {}}
     (state, detail), calls = run([late, {"ok": False, "code": "PAGE_NOT_ANSWERING", "data": {}}, page])
     check("hwtest web-open: a page not answering yet is read again too",
@@ -2351,7 +2457,8 @@ def hwtest_first_start():
     (state, detail), calls = run([late, gone, page])
     check("hwtest web-open: an engine that ended fails at once (not waited for)",
           state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))
-    error_page = {"ok": True, "code": "OK", "data": {"text": "Could not connect: the network is unreachable"}}
+    error_page = {"ok": True, "code": "OK", "data": {"text": "Could not connect: the network is unreachable",
+                                                    "url": hw.WEB_URL}}
     (state, detail), calls = run([late, error_page], ready_wait=0)
     check("hwtest web-open: an error page after the wait still fails, with its words",
           state == "fail" and "network is unreachable" in detail, (state, detail, calls))
@@ -2359,31 +2466,32 @@ def hwtest_first_start():
     check("hwtest web-open: a page that never comes fails, with the time it was given",
           state == "fail" and "PAGE_NOT_READY" in detail and "PAGE_NOT_READY after" in detail, (state, detail, calls))
 
-    def said(text, items=()):
-        return {"ok": True, "code": "OK", "data": {"text": text, "items": list(items)}}
+    def said(text, items=(), page="media.html"):
+        return {"ok": True, "code": "OK", "data": {"text": text, "items": list(items),
+                                                   "url": f"http://127.0.0.1:1/{page}"}}
     xsite = lambda: hw.t_web_cross_site("http://127.0.0.1:1/xsite.html?s=1")  # noqa: E731
     cut = "wl_display#1: error 0: invalid object 12"
     hw.engine_display_errors = lambda: []
-    (state, detail), calls = run([said("XSITE-STEP-1"), said("XSITE-STEP-2"), said("XSITE-DONE")], step=xsite,
+    (state, detail), calls = run([said("XSITE-STEP-1", page="xsite.html?s=1"), said("XSITE-STEP-2", page="xsite.html?s=1"), said("XSITE-DONE", page="xsite.html?s=1")], step=xsite,
                                  test="web-cross-site")
     check("hwtest web-cross-site: the page's own trip across sites is read until its last page",
           state == "ok" and [c[1] for c in calls] == ["open", "read", "read"], (state, detail, calls))
     logs = [[cut], [cut, cut]]
     hw.engine_display_errors = lambda: logs.pop(0)
-    (state, detail), calls = run([said("XSITE-STEP-1"), said("XSITE-STEP-1")], ready_wait=0, step=xsite,
+    (state, detail), calls = run([said("XSITE-STEP-1", page="xsite.html?s=1"), said("XSITE-STEP-1", page="xsite.html?s=1")], ready_wait=0, step=xsite,
                                  test="web-cross-site")
     check("hwtest web-cross-site: a tab stuck on the first page fails, with the engine's new display error",
           state == "fail" and "XSITE-STEP-1" in detail and "invalid object 12" in detail, (state, detail, calls))
     logs = [[cut], [cut]]
     hw.engine_display_errors = lambda: logs.pop(0)
-    (state, detail), calls = run([said("XSITE-DONE")], step=xsite, test="web-cross-site")
+    (state, detail), calls = run([said("XSITE-DONE", page="xsite.html?s=1")], step=xsite, test="web-cross-site")
     check("hwtest web-cross-site: a display error from before the test does not count", state == "ok", (state, detail))
     page = hw.XSITE_HTML
     check("hwtest web-cross-site: the page goes to the other site (localhost), back, and there again",
           "'http://localhost:' + location.port" in page and "history.back()" in page
           and "e.persisted || nav === 'back_forward'" in page and "XSITE-DONE" in page)
     cookie = lambda: hw.t_web_cookie("http://127.0.0.1:1/cookie.html", 0)  # noqa: E731
-    (state, detail), calls = run([late, late, said("COOKIE-SET"), late, said("COOKIE-KEPT")], step=cookie,
+    (state, detail), calls = run([late, late, said("COOKIE-SET", page="cookie.html"), late, said("COOKIE-KEPT", page="cookie.html")], step=cookie,
                                  test="web-cookie")
     check("hwtest web-cookie: both openings of the test page are read again until its script has run",
           state == "ok" and [c[1] for c in calls] == ["open", "read", "read", "open", "read"], (state, detail, calls))
@@ -2553,6 +2661,7 @@ def main():
         late_answers()
         call_deadline()
         call_deadline_acts()
+        call_deadline_refusals()
         image()
         file_pick()
     finally:

@@ -26,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 # A yes and a no in the seven languages (osyr/yesno.py; this script also runs where OSYR's library is not)
@@ -508,7 +509,18 @@ def page_text(r):
     return " ".join((((r.get("data") or {}).get("title") or "") + " " + ((r.get("data") or {}).get("text") or "")).split())
 
 
-def read_until(want, deadline):
+def there(r, url):
+    """Whether the answer is about the page that was opened: the same host (the test's own server has two local names:
+    the cross-site test goes from one to the other) and a path that starts as the opened one's. The words alone would
+    let the page before it pass."""
+    got = urllib.parse.urlsplit(str((r.get("data") or {}).get("url") or ""))
+    asked = urllib.parse.urlsplit(url)
+    local = ("127.0.0.1", "localhost")
+    same = got.hostname == asked.hostname or (got.hostname in local and asked.hostname in local)
+    return bool(got.hostname) and same and (got.path or "/").startswith(asked.path.rstrip("/") or "/")
+
+
+def read_until(want, url, deadline):
     """The page on show, read again until it says `want` (or until the deadline: the last answer). Only a page still
     coming, or not answering yet, is waited for: any other refusal (BROWSER_NOT_OPEN: the engine ended) is the answer
     at once."""
@@ -517,7 +529,8 @@ def read_until(want, deadline):
         r = osyr_json("browser", "read", timeout=60)
         text = (r.get("data") or {}).get("text") or ""
         coming = r.get("code") in ("PAGE_NOT_READY", "PAGE_NOT_ANSWERING")
-        if (r.get("ok") and text and want in text) or (not r.get("ok") and not coming) or time.time() >= deadline:
+        if (r.get("ok") and text and want in text and there(r, url)) or (not r.get("ok") and not coming) \
+                or time.time() >= deadline:
             return r
 
 
@@ -532,9 +545,9 @@ def open_page(url, want, timeout=120):
     first = ""
     if r.get("code") == "PAGE_NOT_READY":
         first = f"; the open said PAGE_NOT_READY after {time.time() - t0:.0f} s, the tab's engine still starting"
-        r = read_until(want, time.time() + READY_WAIT)
+        r = read_until(want, url, time.time() + READY_WAIT)
     text = (r.get("data") or {}).get("text") or ""
-    return r, bool(r.get("ok") and text and want in text), f"{time.time() - t0:.0f} s{first}"
+    return r, bool(r.get("ok") and text and want in text and there(r, url)), f"{time.time() - t0:.0f} s{first}"
 
 
 def t_web():
@@ -666,7 +679,7 @@ def t_web_cross_site(url):
     try:
         r, came, took = open_page(url, "XSITE-DONE")
         if not came:
-            r = read_until("XSITE-DONE", time.time() + READY_WAIT)
+            r = read_until("XSITE-DONE", url, time.time() + READY_WAIT)
         text = page_text(r)
         new = engine_display_errors()[before:]
         good = "XSITE-DONE" in text and not new
