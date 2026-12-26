@@ -31,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: a28f6915
+commit: 10fe41b3
 ---
 
 ## Why this piece exists {#why}
@@ -313,8 +313,7 @@ send it through `osyr-diag --no-screenshots --quick`.
 
 One test shows how it deals with slow machines. The browser test opens each page through `open_page`. If the
 browser answers `PAGE_NOT_READY` (its engine is still starting), the page usually still comes, so
-`read_until` reads it again for up to `READY_WAIT` (150 seconds) until the page's own words are there. A browser that
-is not open, an error page or a page that never comes still fail.
+`read_until` reads it again for up to `READY_WAIT` (150 seconds); a reader that does not answer yet (`PAGE_NOT_ANSWERING`) is waited for too. A page counts only when its words are there and its address is the one opened (`there`: the same host and a path that starts the same), so the page shown before cannot pass for it. A browser that is not open, an error page or a page that never comes still fail, and a `web-open` failure also records the answer's hint, the only place where some errors give their reason.
 
 The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check asks the person to click "Play sound" on the page (the browser starts sound only after a real click), waits at most `CLICK_WAIT` = 90 seconds for it and then at most `SOUND_WAIT` = 20 seconds for the sound ("AUDIO blocked" fails at once; no click, or `--auto`, is `skip`), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
 
