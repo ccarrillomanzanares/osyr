@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: 96c1efda
+commit: 6e83cfb1
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -244,7 +244,7 @@ Nichts wird heruntergeladen, bis eine Person ihn zum ersten Mal öffnet; danach 
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} täglich. Jeder Lauf schreibt
 `state.json`, das der Starter, `osyr sys status` und der Problembericht lesen. Es behält die Zeit, zu der Mozilla jede installierte Version signiert hat: eine, die vor mehr als `STALE_DAYS` (56) Tagen signiert wurde, gilt als veraltet, auch wenn jede Prüfung sie für die neueste hält, denn ein Netz, das an Mozillas Stelle antwortet, könnte sie sonst einfrieren.
 
-**Ohne Netz.** Der Timer holt seinen Lauf nach, sobald der Rechner startet oder aufwacht, oft bevor Namen aufgelöst werden können. Eine Prüfung, die nur daran scheitert (`network_down`: Namen, Route, Zeitüberschreitung, abgelehnte oder abgebrochene Verbindung; nie ein Zertifikat, eine Signatur oder ein Hash), wird vom selben Lauf wiederholt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): der des Timers nach 20, 40, 80, 160 und 300 Sekunden, der einer Person einmal nach 5. Der Fehler wird festgehalten und von `status` und `osyr sys status` gezeigt, aber die Benachrichtigung auf dem Bildschirm wartet, bis die letzte gelungene Prüfung mehr als `QUIET_HOURS` (48) Stunden alt ist, außer es gab seitdem einen anderen Fehler oder der Browser ist zugleich veraltet oder alt. Eine bei der Anmeldung oder beim Öffnen gezeigte Benachrichtigung wird geschlossen, sobald eine spätere Prüfung gelingt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
+**Ohne Netz.** Der Timer holt seinen Lauf nach, sobald der Rechner startet oder aufwacht, oft bevor Namen aufgelöst werden können. Eine Prüfung, die nur daran scheitert (`network_down`: Namen, Route, Zeitüberschreitung, abgelehnte oder abgebrochene Verbindung; nie ein Zertifikat, eine Signatur oder ein Hash), wird vom selben Lauf wiederholt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): der des Timers nach 20, 40, 80, 160 und 300 Sekunden, der einer Person einmal nach 5. Bis zum letzten Versuch wird kein Fehlschlag festgehalten. Dann wird der Fehler festgehalten und von `status` und `osyr sys status` gezeigt, aber die Benachrichtigung auf dem Bildschirm bleibt still, solange die letzte gelungene Prüfung weniger als `QUIET_HOURS` (48) Stunden alt ist und weniger als `QUIET_RUNS` (3) tägliche Läufe hintereinander ohne Netz endeten, außer es gab seitdem einen anderen Fehler oder der Browser ist zugleich veraltet oder alt. Nur diese Netz-Benachrichtigung wird geschlossen, sobald eine spätere Prüfung gelingt ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}); jede andere bleibt, bis die Person sie wegklickt.
 
 **Der Starter**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Umschalt+B oder
 `osyr app run "Other browser"`, weil er eine `.desktop`-Datei mitbringt), startet ihn in

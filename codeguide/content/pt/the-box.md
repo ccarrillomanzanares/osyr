@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: 96c1efda
+commit: 6e83cfb1
 ---
 
 ## Porque existe esta peça {#why}
@@ -409,7 +409,7 @@ Nada é descarregado até uma pessoa o abrir pela primeira vez; depois
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} verifica todos os dias. Cada execução escreve
 `state.json`, que o lançador, o `osyr sys status` e o relatório de problemas leem. Guarda a hora em que a Mozilla assinou cada versão instalada: uma assinada há mais de `STALE_DAYS` (56) dias é dada como atrasada mesmo que todas as verificações digam que é a última, porque uma rede que respondesse pela Mozilla poderia, de outro modo, congelá-la.
 
-**Sem rede.** O temporizador põe-se em dia assim que o computador arranca ou acorda, muitas vezes antes de os nomes se poderem resolver. Uma verificação que falha só por isso (`network_down`: nomes, rota, tempo esgotado, ligação recusada ou cortada; nunca um certificado, uma assinatura ou um hash) é repetida pela mesma execução ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): a do temporizador passados 20, 40, 80, 160 e 300 segundos, a de uma pessoa uma vez passados 5. O erro fica registado e é mostrado por `status` e `osyr sys status`, mas a notificação no ecrã espera até a última verificação bem-sucedida ter mais de `QUIET_HOURS` (48) horas, salvo se desde então houve outra falha ou se o navegador também está atrasado ou velho. Uma notificação mostrada ao entrar ou ao abri-lo é fechada quando uma verificação posterior tem êxito ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
+**Sem rede.** O temporizador põe-se em dia assim que o computador arranca ou acorda, muitas vezes antes de os nomes se poderem resolver. Uma verificação que falha só por isso (`network_down`: nomes, rota, tempo esgotado, ligação recusada ou cortada; nunca um certificado, uma assinatura ou um hash) é repetida pela mesma execução ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): a do temporizador passados 20, 40, 80, 160 e 300 segundos, a de uma pessoa uma vez passados 5. Até à última tentativa não fica registada nenhuma falha. Depois o erro fica registado e é mostrado por `status` e `osyr sys status`, mas a notificação no ecrã fica calada enquanto a última verificação bem-sucedida tiver menos de `QUIET_HOURS` (48) horas e menos de `QUIET_RUNS` (3) execuções diárias seguidas tiverem terminado sem rede, salvo se desde então houve outra falha ou se o navegador também está atrasado ou velho. Só essa notificação de rede é fechada quando uma verificação posterior tem êxito ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}); qualquer outra fica até a pessoa a dispensar.
 
 **O lançador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, ou
 `osyr app run "Other browser"`, porque traz um ficheiro `.desktop`), inicia-o em
