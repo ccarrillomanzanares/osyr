@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 1adcdd5e
+commit: 4f4cca08
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -71,7 +71,7 @@ Dos baterías crecieron con el final de una sesión. `tests/homekey_cases.py` re
 La guarda de la shell tiene sus propias baterías: `tests/shellguard_cases.py` (el lector y la red de seguridad, con las listas de cuentas y de envoltorios comprobadas enteras contra los archivos de la imagen) y `tests/security_cases.py`, que abre un pty propio para comprobar que la valla del kernel rechaza de verdad todos los caminos al terminal del chat y que lo que deja una línea de administrador se termina.
 
 La versión v0.76.0 amplía baterías en vez de añadirlas. `tests/editkeys_cases.py` prueba ahora también las preguntas del
-primer arranque, la consola, las peticiones de contraseña, las teclas mantenidas y la ventana de llamada. `tests/otherbrowser_cases.py`,
+primer arranque, la consola, las peticiones de contraseña, las teclas mantenidas y la ventana de llamada (allí también el texto pegado). `tests/otherbrowser_cases.py`,
 `tests/otherbrowser_b_cases.py` y `tests/otherbrowser_engine_cases.py` cubren Firefox como el navegador: los modos del
 lanzador, el anfitrión de solo abrir y quién puede pedir «person-open», y adónde va cada apertura. {{file:tests/nolock.py}} da a una
 batería su propia respuesta a «¿está bloqueada la pantalla?», y se cambiaron unas pocas baterías para que su resultado ya no dependa de

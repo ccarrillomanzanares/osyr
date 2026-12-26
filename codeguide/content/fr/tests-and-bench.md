@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 1adcdd5e
+commit: 4f4cca08
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -71,7 +71,7 @@ Deux suites ont grandi avec la fin d'une session. `tests/homekey_cases.py` passe
 La garde du shell a ses propres suites : `tests/shellguard_cases.py` (le lecteur et le filet, avec les listes de comptes et d'enveloppes vérifiées en entier contre les fichiers de l'image) et `tests/security_cases.py`, qui ouvre un pty à lui pour vérifier que la clôture du noyau refuse vraiment toutes les voies vers le terminal du chat et que ce qu'une ligne d'administrateur laisse est terminé.
 
 La version v0.76.0 agrandit des suites au lieu d'en ajouter. `tests/editkeys_cases.py` essaie désormais aussi les
-questions du premier démarrage, la console, les invites de mot de passe, les touches maintenues et la fenêtre d'appel.
+questions du premier démarrage, la console, les invites de mot de passe, les touches maintenues et la fenêtre d'appel (là aussi le texte collé).
 `tests/otherbrowser_cases.py`, `tests/otherbrowser_b_cases.py` et `tests/otherbrowser_engine_cases.py` couvrent Firefox
 comme navigateur : les modes du lanceur, l'hôte d'ouverture seule et qui peut demander « person-open », et où va chaque
 ouverture. {{file:tests/nolock.py}} donne à une suite sa propre réponse à « l'écran est-il verrouillé ? », et quelques

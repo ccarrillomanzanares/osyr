@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 1adcdd5e
+commit: 4f4cca08
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -86,7 +86,7 @@ prima di sway, e `tests/browser_icon_cases.py` ora può girare con un Python che
 La guardia della shell ha le proprie suite: `tests/shellguard_cases.py` (il lettore e la rete di sicurezza, con gli elenchi di account e di involucri controllati interi contro i file dell'immagine) e `tests/security_cases.py`, che apre un pty proprio per verificare che la recinzione del kernel rifiuti davvero ogni via verso il terminale della chat e che i residui di una riga da amministratore vengano terminati.
 
 La versione v0.76.0 amplia le suite invece di aggiungerne. `tests/editkeys_cases.py` ora prova anche le domande del primo
-avvio, la console, le richieste di password, i tasti tenuti premuti e la finestra della chiamata. `tests/otherbrowser_cases.py`,
+avvio, la console, le richieste di password, i tasti tenuti premuti e la finestra della chiamata (lì anche il testo incollato). `tests/otherbrowser_cases.py`,
 `tests/otherbrowser_b_cases.py` e `tests/otherbrowser_engine_cases.py` coprono Firefox come il browser: le modalità del
 lanciatore, l'host di sola apertura e chi può chiedere "person-open", e dove va ogni apertura. {{file:tests/nolock.py}} dà a
 una suite la propria risposta a «lo schermo è bloccato?», e alcune suite sono state cambiate perché il loro risultato non

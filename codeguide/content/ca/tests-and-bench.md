@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 1adcdd5e
+commit: 4f4cca08
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -71,7 +71,7 @@ Dues bateries han crescut amb el final d'una sessió. `tests/homekey_cases.py` r
 La guarda de la shell té les seves pròpies bateries: `tests/shellguard_cases.py` (el lector i la xarxa de seguretat, amb les llistes de comptes i d'envolcalls comprovades senceres contra els fitxers de la imatge) i `tests/security_cases.py`, que obre un pty propi per comprovar que la tanca del nucli rebutja de debò tots els camins al terminal del xat i que el que deixa una línia d'administrador s'acaba.
 
 La versió v0.76.0 amplia bateries en lloc d'afegir-ne. `tests/editkeys_cases.py` prova ara també les preguntes de la
-primera arrencada, la consola, les peticions de contrasenya, les tecles mantingudes i la finestra de trucada. `tests/otherbrowser_cases.py`,
+primera arrencada, la consola, les peticions de contrasenya, les tecles mantingudes i la finestra de trucada (allà també el text enganxat). `tests/otherbrowser_cases.py`,
 `tests/otherbrowser_b_cases.py` i `tests/otherbrowser_engine_cases.py` cobreixen el Firefox com a navegador: els modes del
 llançador, l'amfitrió de només obrir i qui pot demanar «person-open», i on va cada obertura. {{file:tests/nolock.py}} dona a una
 bateria la seva pròpia resposta a «la pantalla és blocada?», i s'han canviat unes quantes bateries perquè el seu resultat ja no depengui de
