@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 35548abd
+commit: 1adcdd5e
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -59,7 +59,7 @@ sostituire un'applicazione di sistema.
 
 In {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} una capacità è una funzione Python con un decoratore. Il decoratore accetta:
 
-- `risk`: uno tra `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` in `falken/__init__.py`);
+- `risk`: uno tra `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (dare un permesso, approvare), `stop` (fermare, riavviare, reimpostare) (`RISKS` in `falken/__init__.py`);
 - `params` e `required`: gli argomenti, come schema JSON;
 - `postcondition`: come controllare dopo che ha funzionato;
 - `preview`: una funzione che dice che cosa *farebbe*, senza farlo;
@@ -82,8 +82,7 @@ Maildir).
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} e l'interna `_call` fanno questo, in ordine:
 
 1. **Avviare** l'applicazione e leggere le sue capacità.
-2. **Guardare il rischio.** Si chiede prima all'utente quando il rischio è in `CONFIRM_RISKS` (`delete`, `send`, `spend`), quando
-   la capacità non dichiara alcun rischio (`unknown`), o quando porta `falken/confirm`. Ancora non viene eseguito nulla. L'host
+2. **Guardare il rischio.** Solo `read`, `create` e `modify` vengono eseguiti senza chiedere (`UNASKED_RISKS`). Per ogni altro si chiede prima all'utente (`delete`, `send`, `spend`, `grant`, `stop`, una capacità che non dichiara alcun rischio, `unknown`, o un rischio che questo host non conosce), e anche quando la capacità porta `falken/confirm`. Ancora non viene eseguito nulla. L'host
    chiede all'applicazione la sua **anteprima**, crea un **token** casuale monouso, conserva *solo un hash di esso*
    (`_key`) in `pending.json` nella cartella di stato, e risponde `CONFIRM_REQUIRED` con il token. Il token vale
    per `TOKEN_TTL` (300 s).
@@ -102,7 +101,7 @@ Maildir).
 7. **Mostrare** una vista se la risposta ne ha una (sezione successiva).
 
 Vale la pena conoscere due casi speciali. Una capacità marcata `risk_by_preview` (il "premi un pulsante" del browser) ha il
-rischio che la sua anteprima segnala: un semplice pulsante modifica, un modulo che invia dati è `send`, un pagamento è `spend`; l'
+rischio che la sua anteprima segnala (ciò che il browser segnala è in [[falken-apps#browser-asks]]); l'
 anteprima viene chiesta per prima a ogni chiamata che non porta un token, e può alzare il rischio ma mai abbassarlo. E ogni chiamata
 che raggiunge il browser attraverso la `call` dell'host (anche quella che un'altra applicazione fa dentro la propria chiamata, come fa Notizie
 per aprire un articolo) aggiunge un byte a un file della sessione (`note_browser_reached`). La chat confronta la sua dimensione prima
@@ -285,6 +284,19 @@ pagina solo file normali. Il registro del motore dice cos'è successo con parole
 Il mondo isolato dell'estensione è in ogni frame, quindi ciò che si incolla va al frame che ha il focus, di qualunque
 sito sia; un tasto tenuto incolla una volta. Una casella spuntata, una scelta fatta o un file dato segnano la scheda
 come "typed", così non viene addormentata ([[falken-apps#tabbar]]).
+
+### Che cosa chiede il browser {#browser-asks}
+
+Il browser decide il rischio di una pressione o di un link da ciò che l'elemento della pagina dice di sé ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Solo le parole dell'elemento stesso**: il suo testo, `aria-label`, `aria-labelledby`, `title` e l'`alt` di un'immagine al suo interno (`own` in `reader.js`), mai il titolo della pagina. `words_risk` le confronta con elenchi di parole nelle sette lingue di OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), senza badare a maiuscole, accenti, caratteri invisibili e lettere dall'aspetto simile. `judged_words` aggiunge alla domanda le parole che hanno deciso quando non sono quelle in vista.
+- **Pulsanti e link sono diversi.** Su un pulsante una parola conta ovunque sia. Un link è per lo più navigazione, quindi lì conta solo come azione dell'etichetta (all'inizio, o all'inizio di una sua parte; in tedesco anche alla fine). Alcune etichette intere sono innocue, come «continue reading» (continua a leggere) o l'«accept all» di un avviso sui cookie (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Moduli.** Un campo carta o un indirizzo di pagamento è `spend`. Ogni altro modulo che invia è `send`, tranne un `get` allo stesso sito senza campi sensibili, che si giudica dalle parole del suo pulsante. Un pulsante senza nessuna di queste parole è `modify`.
+- **I link anche dal loro indirizzo.** `path_risk` cerca parole come delete, logout, confirm o subscribe nel percorso, in una rotta dopo `#` e in valori come `action=` (`PATH_WORDS`). Allora `follow` chiede, mostrando l'indirizzo.
+- **In Firefox si chiede di più**, perché lì gli account della persona hanno l'accesso fatto ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): ogni pressione, ogni casella o scelta di un modulo, e ogni cambio o chiusura di scheda ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **I numeri delle schede** sono quelli dell'ultimo elenco mostrato all'assistente: se le schede sono cambiate, `switch` e `close` rispondono `TABS_CHANGED` e non si fa nulla.
+
+Gli elenchi di parole sono parole, non comprensione: un pulsante chiamato in altro modo è un semplice pulsante. Ciò che la chat chiede sugli indirizzi web dopo la lettura di una pagina in Firefox è in [[assistant#after-firefox]].
 
 ## L'altro browser, Firefox {#firefox}
 

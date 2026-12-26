@@ -3,7 +3,7 @@ id: falken-apps
 title: As aplicações Falken
 short: Aplicações Falken
 summary: Notas, Agenda, Correio, o navegador e o resto: como uma aplicação declara capacidades, como estas se tornam comandos e ferramentas, a quem se pergunta, as vistas e a anulação.
-commit: 35548abd
+commit: 1adcdd5e
 ---
 
 ## Porque existe esta peça {#why}
@@ -62,7 +62,7 @@ substituir uma aplicação do sistema.
 Em {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} uma capacidade é uma função Python com um
 decorador. O decorador recebe:
 
-- `risk`: um de `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` em `falken/__init__.py`);
+- `risk`: um de `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (dar uma permissão, aprovar), `stop` (parar, reiniciar, repor) (`RISKS` em `falken/__init__.py`);
 - `params` e `required`: os argumentos, como um esquema JSON;
 - `postcondition`: como verificar depois que funcionou;
 - `preview`: uma função que diz o que *faria*, sem o fazer;
@@ -85,8 +85,7 @@ aplicações guardam os seus dados da mesma maneira, em formatos comuns (um cale
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} e o `_call` interior fazem isto, por ordem:
 
 1. **Arrancar** a aplicação e ler as suas capacidades.
-2. **Olhar para o risco.** O utilizador é questionado primeiro quando o risco está em `CONFIRM_RISKS` (`delete`, `send`,
-   `spend`), quando a capacidade não declara risco nenhum (`unknown`), ou quando leva `falken/confirm`. Nada corre
+2. **Olhar para o risco.** Só `read`, `create` e `modify` correm sem perguntar (`UNASKED_RISKS`). O utilizador é questionado primeiro com qualquer outro (`delete`, `send`, `spend`, `grant`, `stop`, uma capacidade que não declara risco nenhum, `unknown`, ou um risco que este anfitrião não conhece), e quando a capacidade leva `falken/confirm`. Nada corre
    ainda. O anfitrião pede à aplicação a sua **pré-visualização**, faz um **token** aleatório de uso único, guarda
    *apenas um hash dele* (`_key`) em `pending.json` na pasta de estado, e responde `CONFIRM_REQUIRED` com o token. O
    token é válido durante `TOKEN_TTL` (300 s).
@@ -105,8 +104,7 @@ aplicações guardam os seus dados da mesma maneira, em formatos comuns (um cale
 7. **Mostrar** uma vista se a resposta tiver uma (secção seguinte).
 
 Há dois casos especiais que vale a pena conhecer. Uma capacidade marcada `risk_by_preview` (o "premir um botão" do
-navegador) tem o risco que a sua pré-visualização indica: um botão simples modifica, um formulário que envia dados é
-`send`, um pagamento é `spend`; a pré-visualização é pedida primeiro em cada chamada que não leve token, e pode subir o
+navegador) tem o risco que a sua pré-visualização indica (o que o navegador indica está em [[falken-apps#browser-asks]]); a pré-visualização é pedida primeiro em cada chamada que não leve token, e pode subir o
 risco mas nunca baixá-lo. E cada chamada que chega ao navegador através do `call` do anfitrião (também a que outra
 aplicação faz dentro da sua própria chamada, como as Notícias fazem para abrir uma história) acrescenta um byte a um
 ficheiro da sessão (`note_browser_reached`). O chat compara o seu tamanho antes e depois de uma chamada, para saber
@@ -292,6 +290,19 @@ caminhos escolhidos, e o cog dá à página apenas ficheiros normais. O registo 
 fixas, nunca conteúdo nem nomes. O mundo isolado da extensão está em cada frame, por isso o que se cola vai para o
 frame que tem o foco, seja de que site for; uma tecla mantida cola uma vez. Uma caixa marcada, uma escolha feita ou
 um ficheiro entregue marcam o separador como "typed", e assim não é posto a dormir ([[falken-apps#tabbar]]).
+
+### O que o navegador pergunta {#browser-asks}
+
+O navegador decide o risco de um premir ou de uma ligação pelo que o elemento da página diz de si próprio ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Só as palavras do próprio elemento**: o seu texto, `aria-label`, `aria-labelledby`, `title` e o `alt` de uma imagem dentro dele (`own` em `reader.js`), nunca o título da página. `words_risk` compara-as com listas de palavras nas sete línguas do OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), sem ligar a maiúsculas, acentos, caracteres invisíveis nem letras de aspeto parecido. `judged_words` acrescenta à pergunta as palavras que decidiram quando não são as que estão à vista.
+- **Botões e ligações são diferentes.** Num botão uma palavra conta esteja onde estiver. Uma ligação é quase sempre navegação, por isso ali só conta como a ação do rótulo (no início, ou no início de uma parte; em alemão também no fim). Alguns rótulos inteiros são inofensivos, como «continue reading» (continuar a ler) ou o «accept all» de um aviso de cookies (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Formulários.** Um campo de cartão ou um endereço de pagamento é `spend`. Qualquer outro formulário que envia é `send`, exceto um `get` para o mesmo sítio sem campos sensíveis, julgado pelas palavras do seu botão. Um botão sem nenhuma dessas palavras é `modify`.
+- **As ligações também pelo endereço.** `path_risk` procura palavras como delete, logout, confirm ou subscribe no caminho, numa rota depois de `#` e em valores como `action=` (`PATH_WORDS`). Então `follow` pergunta, mostrando o endereço.
+- **No Firefox pergunta-se mais**, porque ali as contas da pessoa têm sessão iniciada ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): cada premir, cada caixa ou escolha de um formulário, e cada troca ou fecho de separador ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **Os números dos separadores** são os da última lista mostrada ao assistente: se os separadores mudaram, `switch` e `close` respondem `TABS_CHANGED` e nada se faz.
+
+As listas de palavras são palavras, não compreensão: um botão com outro nome é um botão simples. O que o chat pergunta sobre endereços web depois de ler uma página no Firefox está em [[assistant#after-firefox]].
 
 ## O outro navegador, Firefox {#firefox}
 

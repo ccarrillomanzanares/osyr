@@ -3,7 +3,7 @@ id: falken-apps
 title: Les applications Falken
 short: Applications Falken
 summary: Notes, Agenda, Mail, le navigateur et les autres : comment une application déclare ses capacités, comment elles deviennent des commandes et des outils, qui est interrogé, les vues et l'annulation.
-commit: 35548abd
+commit: 1adcdd5e
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -43,7 +43,7 @@ Une application est installée par un **manifeste**, par exemple {{file:board/os
 
 Dans {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}}, une capacité est une fonction Python avec un décorateur. Le décorateur prend :
 
-- `risk` : l'un de `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` dans `falken/__init__.py`) ;
+- `risk` : l'un de `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (donner une autorisation, approuver), `stop` (arrêter, redémarrer, réinitialiser) (`RISKS` dans `falken/__init__.py`) ;
 - `params` et `required` : les arguments, sous forme de schéma JSON ;
 - `postcondition` : comment vérifier après coup que cela a marché ;
 - `preview` : une fonction qui dit ce qu'elle *ferait*, sans le faire ;
@@ -58,14 +58,14 @@ Un coup d'œil à {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/notes/not
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} et le `_call` interne font ceci, dans l'ordre :
 
 1. **Démarrer** l'application et lire ses capacités.
-2. **Regarder le risque.** L'utilisateur est interrogé d'abord quand le risque est dans `CONFIRM_RISKS` (`delete`, `send`, `spend`), quand la capacité ne déclare aucun risque (`unknown`), ou quand elle porte `falken/confirm`. Rien ne s'exécute encore. L'hôte demande à l'application son **aperçu**, fabrique un **jeton** aléatoire à usage unique, ne stocke que *son empreinte* (`_key`) dans `pending.json` dans le dossier d'état, et répond `CONFIRM_REQUIRED` avec le jeton. Le jeton est valable `TOKEN_TTL` (300 s).
+2. **Regarder le risque.** Seuls `read`, `create` et `modify` s'exécutent sans demander (`UNASKED_RISKS`). L'utilisateur est interrogé d'abord pour tout autre risque (`delete`, `send`, `spend`, `grant`, `stop`, une capacité qui ne déclare aucun risque, `unknown`, ou un risque que cet hôte ne connaît pas), et quand la capacité porte `falken/confirm`. Rien ne s'exécute encore. L'hôte demande à l'application son **aperçu**, fabrique un **jeton** aléatoire à usage unique, ne stocke que *son empreinte* (`_key`) dans `pending.json` dans le dossier d'état, et répond `CONFIRM_REQUIRED` avec le jeton. Le jeton est valable `TOKEN_TTL` (300 s).
 3. L'appel est **répété avec `--confirm JETON`**. Le jeton doit être le même, non expiré et pour les mêmes arguments, sinon la réponse est `CONFIRM_INVALID`. L'assistant ne peut passer le jeton qu'après le oui de la personne (comment le chat demande est dans [[assistant]]).
 4. **Exécuter.**
 5. **Vérifier** : si la capacité a une `postcondition`, l'hôte appelle une capacité *read* et compare (`verify`, `matches`) ; seule une capacité `read` peut faire la vérification. Si la vérification échoue, la réponse devient `NOT_VERIFIED`. Si la vérification n'a même pas pu s'exécuter, l'action est annoncée faite mais « non confirmée », et l'indice dit de *ne pas la répéter* (un mail probablement envoyé ne doit jamais être envoyé deux fois).
 6. **Journaliser**, dans le journal d'audit de la personne `~/.local/share/falken/audit.jsonl` (`audit`). Les arguments secrets sont remplacés par `[secret]`, et le texte libre de la capacité (le paramètre marqué `contentMediaType`) ne garde que ses 60 premiers caractères et sa longueur (`redact`, `LOG_TEXT`). Une requête qui attend un oui, et un jeton refusé, sont aussi journalisés.
 7. **Montrer** une vue si la réponse en a une (section suivante).
 
-Deux cas particuliers valent d'être connus. Une capacité marquée `risk_by_preview` (le « appuyer sur un bouton » du navigateur) a le risque que son aperçu rapporte : un simple bouton modifie, un formulaire qui envoie des données est `send`, un paiement est `spend` ; l'aperçu est demandé d'abord à chaque appel qui ne porte pas de jeton, et peut relever le risque mais jamais l'abaisser. Et tout appel qui atteint le navigateur par le `call` de l'hôte (aussi un appel qu'une autre application fait à l'intérieur du sien, comme Actualités pour ouvrir un article) ajoute un octet à un fichier de la session (`note_browser_reached`). Le chat compare sa taille avant et après un appel, si bien qu'il sait quand un résultat peut porter le texte d'une page web.
+Deux cas particuliers valent d'être connus. Une capacité marquée `risk_by_preview` (le « appuyer sur un bouton » du navigateur) a le risque que son aperçu rapporte (ce que le navigateur rapporte est dans [[falken-apps#browser-asks]]) ; l'aperçu est demandé d'abord à chaque appel qui ne porte pas de jeton, et peut relever le risque mais jamais l'abaisser. Et tout appel qui atteint le navigateur par le `call` de l'hôte (aussi un appel qu'une autre application fait à l'intérieur du sien, comme Actualités pour ouvrir un article) ajoute un octet à un fichier de la session (`note_browser_reached`). Le chat compare sa taille avant et après un appel, si bien qu'il sait quand un résultat peut porter le texte d'une page web.
 
 Il existe une entrée de plus, pour les programmes d'OSYR et jamais pour l'assistant : `request_meta` de `_call` (l'argument `meta` de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/falkencli.py#run}}). Une autre commande d'OSYR du même processus peut ajouter des clés au `_meta` de l'appel réel ; elles voyagent sur l'entrée standard de l'application, ne sont pas écrites dans le journal d'audit, et l'application les lit comme `app.meta`. Le mode sonnerie s'en sert pour que Mail ajoute des en-têtes `X-OSYR-Ring` à une invitation d'appel ([[calls#ring-mode]]) : l'application Mail ne les accepte que depuis `_meta`, que sous la forme stricte et que pour un mail à un seul destinataire.
 
@@ -164,6 +164,19 @@ chemins choisis, et cog ne donne à la page que des fichiers ordinaires. Le jour
 mots fixes, jamais de contenu ni de noms. Le monde isolé de l'extension est dans chaque cadre, donc un collage va au
 cadre qui a le focus, quel que soit son site ; une touche tenue colle une seule fois. Une case cochée, un choix fait
 ou un fichier donné marquent l'onglet « typed », qui n'est donc pas mis en veille ([[falken-apps#tabbar]]).
+
+### Ce que le navigateur demande {#browser-asks}
+
+Le navigateur décide du risque d'un appui ou d'un lien d'après ce que l'élément de la page dit de lui-même ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Seulement les mots de l'élément lui-même** : son texte, `aria-label`, `aria-labelledby`, `title` et le `alt` d'une image qu'il contient (`own` dans `reader.js`), jamais le titre de la page. `words_risk` les compare à des listes de mots dans les sept langues d'OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), sans tenir compte des majuscules, des accents, des caractères invisibles ni des lettres d'aspect semblable. `judged_words` ajoute à la question les mots qui ont décidé quand ce ne sont pas ceux qu'on voit.
+- **Boutons et liens diffèrent.** Sur un bouton, un mot compte où qu'il soit. Un lien sert surtout à naviguer : là, il ne compte que comme l'action du libellé (au début, ou au début d'une de ses parties ; en allemand aussi à la fin). Certains libellés entiers sont anodins, comme « continue reading » (continuer la lecture) ou le « accept all » d'une bannière de cookies (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Formulaires.** Un champ de carte ou une adresse de paiement est `spend`. Tout autre formulaire qui envoie est `send`, sauf un `get` vers le même site sans champ sensible, jugé par les mots de son bouton. Un bouton sans aucun de ces mots est `modify`.
+- **Les liens aussi par leur adresse.** `path_risk` cherche des mots comme delete, logout, confirm ou subscribe dans le chemin, dans une route après `#` et dans des valeurs comme `action=` (`PATH_WORDS`). `follow` demande alors, en montrant l'adresse.
+- **Dans Firefox on demande davantage**, parce que les comptes de la personne y sont connectés ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}) : chaque appui, chaque case ou choix d'un formulaire, et chaque changement ou fermeture d'onglet ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **Les numéros d'onglet** sont ceux de la dernière liste montrée à l'assistant : si les onglets ont changé, `switch` et `close` répondent `TABS_CHANGED` et rien n'est fait.
+
+Des listes de mots restent des mots, pas de la compréhension : un bouton nommé autrement est un simple bouton. Ce que le chat demande sur les adresses web après la lecture d'une page dans Firefox est dans [[assistant#after-firefox]].
 
 ## L'autre navigateur, Firefox {#firefox}
 

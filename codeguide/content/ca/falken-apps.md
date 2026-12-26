@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 35548abd
+commit: 1adcdd5e
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -60,7 +60,7 @@ aplicació del sistema.
 
 A {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} una capacitat és una funció Python amb un decorador. El decorador pren:
 
-- `risk`: un de `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` a `falken/__init__.py`);
+- `risk`: un de `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (donar un permís, aprovar), `stop` (aturar, reiniciar, restablir) (`RISKS` a `falken/__init__.py`);
 - `params` i `required`: els arguments, com un esquema JSON;
 - `postcondition`: com comprovar després que ha funcionat;
 - `preview`: una funció que diu què *faria*, sense fer-ho;
@@ -83,8 +83,7 @@ Maildir).
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} i el `_call` de dins fan això, per ordre:
 
 1. **Arrencar** l'aplicació i llegir les seves capacitats.
-2. **Mirar el risc.** Es pregunta primer a l'usuari quan el risc és a `CONFIRM_RISKS` (`delete`, `send`, `spend`), quan
-   la capacitat no declara cap risc (`unknown`), o quan porta `falken/confirm`. Encara no s'executa res. L'amfitrió
+2. **Mirar el risc.** Només `read`, `create` i `modify` s'executen sense preguntar (`UNASKED_RISKS`). Es pregunta primer a l'usuari amb qualsevol altre (`delete`, `send`, `spend`, `grant`, `stop`, una capacitat que no declara cap risc, `unknown`, o un risc que aquest amfitrió no coneix), i quan la capacitat porta `falken/confirm`. Encara no s'executa res. L'amfitrió
    demana a l'aplicació la seva **vista prèvia**, fa un **testimoni** aleatori d'un sol ús, en desa *només un hash*
    (`_key`) a `pending.json` a la carpeta d'estat, i respon `CONFIRM_REQUIRED` amb el testimoni. El testimoni és vàlid
    durant `TOKEN_TTL` (300 s).
@@ -104,7 +103,7 @@ Maildir).
 7. **Mostrar** una vista si la resposta en té una (secció següent).
 
 Val la pena conèixer dos casos especials. Una capacitat marcada `risk_by_preview` (el «prémer un botó» del navegador) té el
-risc que informa la seva vista prèvia: un botó simple modifica, un formulari que envia dades és `send`, un pagament és `spend`; la
+risc que informa la seva vista prèvia (el que informa el navegador és a [[falken-apps#browser-asks]]); la
 vista prèvia es demana primer a cada crida que no porti testimoni, i pot pujar el risc però mai baixar-lo. I cada crida
 que arriba al navegador mitjançant el `call` de l'amfitrió (també una que una altra aplicació fa dins de la seva pròpia crida, com fa News
 per obrir una notícia) afegeix un byte a un fitxer de la sessió (`note_browser_reached`). El xat compara la seva mida abans i
@@ -291,6 +290,19 @@ els camins triats, i cog dona a la pàgina només fitxers normals. El registre d
 paraules fixes, mai contingut ni noms. El món aïllat de l'extensió és a cada marc, així que el que s'enganxa va al
 marc que té el focus, sigui del lloc que sigui; una tecla mantinguda enganxa una vegada. Una casella marcada, una
 opció triada o un fitxer donat marquen la pestanya com a "typed", de manera que no s'adorm ([[falken-apps#tabbar]]).
+
+### Què pregunta el navegador {#browser-asks}
+
+El navegador decideix el risc d'una pulsació o d'un enllaç a partir del que l'element de la pàgina diu d'ell mateix ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Només les paraules del mateix element**: el seu text, `aria-label`, `aria-labelledby`, `title` i l'`alt` d'una imatge que contingui (`own` a `reader.js`), mai el títol de la pàgina. `words_risk` les compara amb llistes de paraules en els set idiomes d'OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), sense tenir en compte majúscules, accents, caràcters invisibles ni lletres d'aspecte semblant. `judged_words` afegeix a la pregunta les paraules que han decidit quan no són les que es veuen.
+- **Botons i enllaços són diferents.** En un botó una paraula compta sigui on sigui. Un enllaç gairebé sempre és navegació, així que allà només compta com l'acció de l'etiqueta (al començament, o al començament d'una part; en alemany també al final). Algunes etiquetes senceres són innòcues, com «continue reading» (continuar llegint) o l'«accept all» d'un avís de galetes (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Formularis.** Un camp de targeta o una adreça de pagament és `spend`. Qualsevol altre formulari que envia és `send`, tret d'un `get` al mateix lloc sense cap camp sensible, que es jutja per les paraules del seu botó. Un botó sense cap d'aquestes paraules és `modify`.
+- **Els enllaços també per l'adreça.** `path_risk` busca paraules com delete, logout, confirm o subscribe al camí, en una ruta després de `#` i en valors com `action=` (`PATH_WORDS`). Llavors `follow` pregunta, mostrant l'adreça.
+- **Al Firefox es pregunta més**, perquè allà els comptes de la persona tenen la sessió iniciada ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): cada pulsació, cada casella o opció d'un formulari, i cada canvi o tancament de pestanya ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **Els números de pestanya** són els de l'última llista que s'ha mostrat a l'assistent: si les pestanyes han canviat, `switch` i `close` responen `TABS_CHANGED` i no es fa res.
+
+Les llistes de paraules són paraules, no comprensió: un botó amb un altre nom és un botó simple. El que el xat pregunta sobre adreces web després de llegir una pàgina al Firefox és a [[assistant#after-firefox]].
 
 ## L'altre navegador, Firefox {#firefox}
 

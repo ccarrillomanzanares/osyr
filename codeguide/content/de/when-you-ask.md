@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Was passiert, wenn man den Assistenten bittet, etwas zu tun
 summary: Eine Bitte von der Tastatur bis zum Ergebnis: osyr-chat, das Modell, ein Werkzeugaufruf, die Wächter, der osyr-Befehl und die zurückgelesene Antwort.
-commit: d6437925
+commit: 1adcdd5e
 ---
 
 Dieser Ablauf folgt einer Bitte: Man tippt **„Mach den Bildschirm dunkler, 30 Prozent“** in das Fenster des Assistenten. Der
@@ -46,11 +46,13 @@ Schritte fragen nach, bevor etwas, das auf diesem Computer liegt, gesendet wird:
 
 ## Ein Werkzeugaufruf läuft {#tool}
 
-6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) prüft zuerst
+6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) gibt den
+   Aufruf an `Agent.checked_tool` weiter und vermerkt danach, was er im Firefox der Person gelesen hat
+   ([[assistant#after-firefox]]). `checked_tool` prüft zuerst
    den Aufruf gegen die Runde: Hat man schon zu genau diesem Aufruf in dieser Runde Nein gesagt, geht er sofort als
    `USER_DECLINED` zurück („nicht erneut fragen“). Wenn nach dem Lauf derselbe Aufruf zuvor dasselbe Ergebnis lieferte, bekommt das Modell
    `REPEATED` statt des Ergebnisses. Nach `MAX_REPEATS` (2) davon endet die Runde. Seit v0.73.0 bekommt auch ein stilles Lesen einer Anwendung, das dasselbe Ergebnis liefert wie früher im Gespräch, ein kurzes „same as before“ ([[assistant#same-as-before]]), und das Öffnen einer weiteren Anwendung, solange eine andere für diese Nachricht geöffnete noch unbenutzt ist, wird mit `APP_NOT_OPENED` abgelehnt ([[assistant#hops]]). So hindert der feste Code ein kleines Modell daran, sich im
-   Kreis zu drehen.
+   Kreis zu drehen. Ist einmal eine Seite in Firefox gelesen worden, wird ein Aufruf mit einer Webadresse, die sie forttragen könnte, vorher erfragt (`Agent.other_addresses`).
 7. `Agent._run_tool` findet den Handler für den Werkzeugnamen. Für `osyr` ist das `tool_osyr` in `osyr-chat`, das
    `run_osyr` und dann `run_osyr_args` aufruft ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
 8. Bevor etwas läuft, wendet `_run_osyr_args` Ablehnungen in fester Reihenfolge an. Die, auf die es hier ankommt:
