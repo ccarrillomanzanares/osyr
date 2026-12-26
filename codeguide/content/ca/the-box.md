@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -488,7 +488,7 @@ finestra fins que no n'arriba cap durant 4 segons (`SETTLE`), 20 segons en total
 l'àrea de treball del navegador. Una finestra que la persona després porta a un altre lloc s'hi queda.
 
 OSYR no activa mai l'ajust: és una elecció de la persona, i cap política de la imatge no el toca. Les altres finestres
-de l'escriptori, les pròpies d'OSYR, tenen la seva manera de tornar ([[desktop#restore]]). Des de la v0.76.0, `osyr ui restore` també engega Firefox en iniciar la sessió si era obert; en mode silenciós i sense adreça, un llançador que no troba cap còpia instal·lada no diu res ni baixa res.
+de l'escriptori, les pròpies d'OSYR, tenen la seva manera de tornar ([[desktop#restore]]). Des de la v0.76.0, `osyr ui restore` també engega Firefox en iniciar la sessió si era obert; un llançador engegat per la restauració (`OSYR_OTHER_BROWSER_RESTORE`) sense adreça no mostra cap avís ni baixa res.
 
 ## El que això no fa {#limits}
 

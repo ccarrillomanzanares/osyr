@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -108,7 +108,7 @@ Restaura tres menes de finestra: els **terminals** amb el shell de la persona (c
 **aplicacions Falken** que tenen una vista (Notes, Agenda, Correu, Fotos, Documents, Fulls, Diapositives, Diagrames, Contactes,
 Música, Vídeos; [[falken-apps]]).
 
-**La tercera mena: Firefox** (nou a la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox torna a obrir les seves finestres i pestanyes si la persona ho té configurat així; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si ja no està instal·lat, les seves finestres es descarten sense cap avís.
+**La tercera mena: Firefox** (nou a la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox torna a obrir les seves finestres i pestanyes si la persona ho té configurat així; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si ja no està instal·lat, les seves finestres es descarten sense cap avís. Primer s'acaben els terminals i les vistes, també el focus; tota la fase del navegador dura com a màxim 40 segons (`BROWSER_WAIT`). Firefox mai no és una finestra que no s'ha pogut obrir: ni avís ni res guardat a part, i una finestra que arriba tard es porta igualment a la seva àrea de treball. Aquesta engegada no mostra cap avís (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **El que no torna:** el que s'havia escrit o s'executava en un terminal, el text sense desar, les trucades, les gravacions, els programes de
 la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. El navegador integrat no s'obre des d'aquí (recupera les seves pròpies pestanyes) i el xat s'obre sol.

@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Porque existe esta peça {#why}
@@ -504,7 +504,7 @@ janela até não chegar nenhuma durante 4 segundos (`SETTLE`), no máximo 20 seg
 para a área de trabalho do navegador. Uma janela que a pessoa depois leve para outro lado fica lá.
 
 O OSYR nunca liga a definição: essa é a escolha da pessoa, e nenhuma política da imagem lhe toca. As outras janelas da
-área de trabalho, as do próprio OSYR, têm a sua maneira de voltar ([[desktop#restore]]). Desde a v0.76.0, o `osyr ui restore` também arranca o Firefox no início de sessão se estava aberto; no modo silencioso e sem endereço, um lançador que não encontre nenhuma cópia instalada não diz nada nem descarrega nada.
+área de trabalho, as do próprio OSYR, têm a sua maneira de voltar ([[desktop#restore]]). Desde a v0.76.0, o `osyr ui restore` também arranca o Firefox no início de sessão se estava aberto; um lançador arrancado pela reposição (`OSYR_OTHER_BROWSER_RESTORE`) sem endereço não mostra aviso nenhum nem descarrega nada.
 
 ## O que isto não faz {#limits}
 

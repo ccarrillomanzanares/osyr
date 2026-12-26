@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Porque existe esta peça {#why}
@@ -116,7 +116,7 @@ Repõe três tipos de janela: os **terminais** com a shell da pessoa (cada um na
 **aplicações Falken** que têm uma vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
-**O terceiro tipo: o Firefox** (novo na v0.76.0). Dele só se guarda que estava aberto e, de cada uma das suas janelas, o espaço de trabalho, a ordem, flutuante, ecrã inteiro e foco; nem ecrã, nem título, nem endereço, nem perfil. Vem depois dos terminais e das vistas: o seu lançador ([[the-box#other-browser]]) é arrancado uma só vez, sem endereço, no modo silencioso, e é-lhe dito o espaço de trabalho da primeira janela quando é um número (`OSYR_OTHER_BROWSER_DESKTOP`). O Firefox volta a abrir as suas janelas e separadores se a pessoa o tiver configurado assim; depois de o lançador terminar, as janelas novas são levadas para os espaços de trabalho guardados pela ordem em que chegaram, enquanto houver de ambos. Não é arrancado se já estiver a correr. Se já não estiver instalado, as suas janelas são retiradas sem aviso.
+**O terceiro tipo: o Firefox** (novo na v0.76.0). Dele só se guarda que estava aberto e, de cada uma das suas janelas, o espaço de trabalho, a ordem, flutuante, ecrã inteiro e foco; nem ecrã, nem título, nem endereço, nem perfil. Vem depois dos terminais e das vistas: o seu lançador ([[the-box#other-browser]]) é arrancado uma só vez, sem endereço, no modo silencioso, e é-lhe dito o espaço de trabalho da primeira janela quando é um número (`OSYR_OTHER_BROWSER_DESKTOP`). O Firefox volta a abrir as suas janelas e separadores se a pessoa o tiver configurado assim; depois de o lançador terminar, as janelas novas são levadas para os espaços de trabalho guardados pela ordem em que chegaram, enquanto houver de ambos. Não é arrancado se já estiver a correr. Se já não estiver instalado, as suas janelas são retiradas sem aviso. Primeiro terminam-se os terminais e as vistas, também o foco; toda a fase do navegador demora no máximo 40 segundos (`BROWSER_WAIT`). O Firefox nunca é uma janela que não pôde ser aberta: nem aviso nem nada guardado à parte, e uma janela que chega tarde é levada na mesma para o seu espaço de trabalho. Este arranque não mostra aviso nenhum (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **O que não volta:** o que estava escrito ou a correr num terminal, texto por guardar, chamadas, gravações, programas da
 caixa e outros programas, e uma fotografia ou um correio escolhido pelo número numa lista. O navegador integrado não é aberto a partir daqui (repõe os seus próprios separadores) e o chat abre sozinho.

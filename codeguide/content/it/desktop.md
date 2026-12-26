@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -109,7 +109,7 @@ Ripristina tre tipi di finestra: i **terminali** con la shell della persona (cia
 delle **applicazioni Falken** che hanno una vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams,
 Contacts, Music, Videos; [[falken-apps]]).
 
-**Il terzo tipo: Firefox** (novità della v0.76.0). Di lui si conserva solo che era aperto e, per ciascuna sua finestra, il desktop, l'ordine, se è flottante, a schermo intero e con il focus; né schermo, né titolo, né indirizzo, né profilo. Viene dopo i terminali e le viste: il suo programma di avvio ([[the-box#other-browser]]) è avviato una sola volta, senza indirizzo, in modalità silenziosa, e gli si indica il desktop della prima finestra quando è un numero (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox riapre da sé finestre e schede se la persona lo ha impostato così; quando il programma di avvio è terminato, le finestre nuove vengono spostate sui desktop conservati nell'ordine in cui sono arrivate, finché ce ne sono di entrambi. Non viene avviato se è già in esecuzione. Se non è più installato, le sue finestre vengono scartate senza avvisi.
+**Il terzo tipo: Firefox** (novità della v0.76.0). Di lui si conserva solo che era aperto e, per ciascuna sua finestra, il desktop, l'ordine, se è flottante, a schermo intero e con il focus; né schermo, né titolo, né indirizzo, né profilo. Viene dopo i terminali e le viste: il suo programma di avvio ([[the-box#other-browser]]) è avviato una sola volta, senza indirizzo, in modalità silenziosa, e gli si indica il desktop della prima finestra quando è un numero (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox riapre da sé finestre e schede se la persona lo ha impostato così; quando il programma di avvio è terminato, le finestre nuove vengono spostate sui desktop conservati nell'ordine in cui sono arrivate, finché ce ne sono di entrambi. Non viene avviato se è già in esecuzione. Se non è più installato, le sue finestre vengono scartate senza avvisi. Prima si completano i terminali e le viste, anche il focus; l'intera fase del browser dura al massimo 40 secondi (`BROWSER_WAIT`). Firefox non è mai una finestra che non si è potuta aprire: nessun avviso e nulla conservato a parte, e una finestra che arriva tardi viene comunque portata sul suo desktop. Questo avvio non mostra alcun avviso (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **Che cosa non torna:** ciò che era scritto o in esecuzione in un terminale, il testo non salvato, le chiamate, le
 registrazioni, i programmi del box e gli altri programmi, e una foto o una email scelta con il suo numero in un elenco. Il browser integrato non viene aperto da qui (ripristina da sé le proprie schede) e la chat si apre da sola.

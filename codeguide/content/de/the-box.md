@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -334,7 +334,7 @@ Sekunden lang keines mehr kam (`SETTLE`), insgesamt höchstens 20 Sekunden, und 
 Ein Fenster, das die Person dann woandershin bringt, bleibt dort.
 
 OSYR schaltet die Einstellung nie ein: Das ist die Wahl der Person, und keine Richtlinie des Images rührt sie an. Die anderen Fenster
-des Desktops, die von OSYR selbst, haben ihren eigenen Weg zurückzukommen ([[desktop#restore]]). Seit v0.76.0 startet `osyr ui restore` bei der Anmeldung auch Firefox, wenn er offen war; im stillen Modus ohne Adresse sagt ein Starter, der keine installierte Kopie findet, nichts und lädt nichts herunter.
+des Desktops, die von OSYR selbst, haben ihren eigenen Weg zurückzukommen ([[desktop#restore]]). Seit v0.76.0 startet `osyr ui restore` bei der Anmeldung auch Firefox, wenn er offen war; ein von der Wiederherstellung gestarteter Starter (`OSYR_OTHER_BROWSER_RESTORE`) ohne Adresse zeigt keinen Hinweis und lädt nichts herunter.
 
 ## Was das nicht tut {#limits}
 

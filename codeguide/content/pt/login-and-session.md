@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: ccd2d8a5
+commit: acdc79aa
 ---
 
 ## Porque existe esta peça {#why}
@@ -340,7 +340,7 @@ que `enable` funcione, e continuam desligados para todos graças a {{file:board/
 também pode ser escrito no lançador (Super+D). Pergunta primeiro, na língua da pessoa, com o menu do lançador
 (`osyr-menu`): "Cancel" é a primeira linha, depois "Log out", depois os títulos das janelas abertas (`windows()` lê a
 árvore do sway; no máximo `MAX_LISTED` = 8, depois "and N more"), porque o seu trabalho não guardado se perde. Escape
-ou "Cancel" não muda nada. Em "Log out", `close_browser()` faz primeiro com que o outro navegador (o Firefox) feche as suas janelas por ordem enquanto ainda têm um ecrã, para que possam voltar da próxima vez ([[the-box#other-browser-quit]]): espera no máximo 15 segundos, nada quando esse navegador não está a correr, e uma falha é escrita no registo (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mas nunca impede o fim da sessão. Depois, `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
+ou "Cancel" não muda nada. Em "Log out", `close_browser()` faz primeiro com que o outro navegador (o Firefox) feche as suas janelas por ordem enquanto ainda têm um ecrã, para que possam voltar da próxima vez ([[the-box#other-browser-quit]]): espera no máximo 15 segundos, nada quando esse navegador não está a correr, e uma falha é escrita no registo (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mas nunca impede o fim da sessão. Desde a v0.76.0, o ficheiro de marca nomeado a seguir já está escrito antes disso (`mark()`), para que o que se fecha não seja registado como fechado. Depois, `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
 0600, nunca através de uma ligação) e executa `swaymsg exit`; se o sway não o aceita, a marca é removida outra vez e um
 aviso diz que a sessão continua aberta. Um `exit` falhado conta na mesma como aceite se o sway já não responde logo a seguir (`sway_answers()` pergunta `swaymsg -t get_version` até três vezes): o sway muitas vezes termina antes de enviar a resposta a `exit`, e sem isto a marca seria removida mesmo com a sessão a fechar. `osyr-logout --now` salta a pergunta. Fora do ambiente de trabalho recusa
 (saída 2, `NOT_IN_DESKTOP`).

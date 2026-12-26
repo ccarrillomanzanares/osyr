@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Cosa succede quando digiti la password nella schermata di accesso
 summary: Passo per passo dall'elenco dei nomi al tuo desktop: osyr-getty, greetd, la schermata disegnata in un terminale, i controlli PAM, la chiave della tua cartella personale che va al kernel, e osyr-session che avvia sway.
-commit: ccd2d8a5
+commit: acdc79aa
 ---
 
 Questo percorso è l'accesso di ogni giorno su un OSYR **installato**: il computer è partito, il volume cifrato `/home`
@@ -106,9 +106,7 @@ greetd passa la password a [[glossary#pam|PAM]], la libreria Linux che esegue i 
 
 17. Premi Super+Shift+E (o digiti `osyr-logout` nel lanciatore). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) elenca le tue finestre aperte, dato che il loro lavoro non salvato
-    va perso, con "Cancel" per primo. Quando scegli "Log out", prima chiude in ordine l'altro browser, Firefox, se è aperto,
-    così che le sue finestre possano tornare la volta dopo (al massimo 15 secondi, [[the-box#other-browser-quit]]). Poi
-    scrive un marcatore in `$XDG_RUNTIME_DIR/osyr/` e dice a sway di uscire.
+    va perso, con "Cancel" per primo. Quando scegli "Log out", scrive un marcatore in `$XDG_RUNTIME_DIR/osyr/`, così le finestre che si chiudono da quel momento non vengono registrate come chiuse; poi chiude in ordine l'altro browser, Firefox, se è aperto, così che le sue finestre possano tornare la volta dopo (al massimo 15 secondi, [[the-box#other-browser-quit]]), e dice a sway di uscire.
 18. sway termina. **osyr-session** trova il marcatore e termina invece di lasciare una shell su tty1 (una shell resta solo
     quando sway non è partito, o dopo qualsiasi fallimento sulla chiavetta USB; su un computer installato un desktop che
     va in crash termina la sessione allo stesso modo). È stato avviato con `exec`, quindi il tuo accesso finisce con esso. Poi

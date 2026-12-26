@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -80,7 +80,7 @@ Restaura tres tipos de ventana: los **terminales** con el shell de la persona (c
 las **aplicaciones Falken** que tienen vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams,
 Contacts, Music, Videos; [[falken-apps]]).
 
-**El tercer tipo: Firefox** (novedad de la v0.76.0). De él solo se guarda que estaba abierto y, de cada una de sus ventanas, el escritorio, el orden, si era flotante, a pantalla completa y tenía el foco; ni pantalla, ni título, ni dirección, ni perfil. Va después de los terminales y las vistas: su lanzador ([[the-box#other-browser]]) se arranca una sola vez, sin dirección, en su modo silencioso, y se le dice el escritorio de la primera ventana cuando es un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox vuelve a abrir sus propias ventanas y pestañas si la persona lo tiene así configurado; cuando el lanzador ha terminado, las ventanas nuevas se mueven a los escritorios guardados en el orden en que llegaron, hasta donde haya de ambos. No se arranca si ya está en marcha. Si ya no está instalado, sus ventanas se descartan sin ningún aviso.
+**El tercer tipo: Firefox** (novedad de la v0.76.0). De él solo se guarda que estaba abierto y, de cada una de sus ventanas, el escritorio, el orden, si era flotante, a pantalla completa y tenía el foco; ni pantalla, ni título, ni dirección, ni perfil. Va después de los terminales y las vistas: su lanzador ([[the-box#other-browser]]) se arranca una sola vez, sin dirección, en su modo silencioso, y se le dice el escritorio de la primera ventana cuando es un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox vuelve a abrir sus propias ventanas y pestañas si la persona lo tiene así configurado; cuando el lanzador ha terminado, las ventanas nuevas se mueven a los escritorios guardados en el orden en que llegaron, hasta donde haya de ambos. No se arranca si ya está en marcha. Si ya no está instalado, sus ventanas se descartan sin ningún aviso. Primero se terminan los terminales y las vistas, también el foco; toda la fase del navegador dura como mucho 40 segundos (`BROWSER_WAIT`). Firefox nunca es una ventana que no se pudo abrir: ni aviso ni nada guardado aparte, y una ventana que llega tarde se lleva igualmente a su escritorio. Este arranque no muestra ningún aviso (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **Lo que no vuelve:** lo que estaba escrito o en marcha en un terminal, el texto sin guardar, las llamadas, las
 grabaciones, los programas de la caja y otros programas, y una foto o un correo elegido por su número en una lista. El navegador integrado no se abre desde aquí (recupera sus propias pestañas) y el chat se abre solo.

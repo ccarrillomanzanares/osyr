@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: b85fb4f5
+commit: acdc79aa
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -64,7 +64,7 @@ Les fenêtres du scratchpad de sway ne sont pas listées (les autres onglets du 
 
 Il restaure trois sortes de fenêtres : les **terminaux** avec le shell de la personne (chacun dans son dossier) et les fenêtres des **applications Falken** qui ont une vue (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts, Music, Videos ; [[falken-apps]]).
 
-**La troisième sorte : Firefox** (nouveau dans la v0.76.0). On n'en garde que ceci : qu'il était ouvert et, pour chacune de ses fenêtres, l'espace de travail, l'ordre, flottante, plein écran et focus ; ni écran, ni titre, ni adresse, ni profil. Il vient après les terminaux et les vues : son lanceur ([[the-box#other-browser]]) est lancé une seule fois, sans adresse, en mode silencieux, et on lui indique l'espace de travail de la première fenêtre quand c'est un numéro (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox rouvre ses propres fenêtres et onglets si la personne l'a réglé ainsi ; une fois le lanceur terminé, les nouvelles fenêtres sont déplacées vers les espaces de travail gardés dans l'ordre où elles sont arrivées, tant qu'il y a des deux. Il n'est pas lancé s'il tourne déjà. S'il n'est plus installé, ses fenêtres sont abandonnées sans avis.
+**La troisième sorte : Firefox** (nouveau dans la v0.76.0). On n'en garde que ceci : qu'il était ouvert et, pour chacune de ses fenêtres, l'espace de travail, l'ordre, flottante, plein écran et focus ; ni écran, ni titre, ni adresse, ni profil. Il vient après les terminaux et les vues : son lanceur ([[the-box#other-browser]]) est lancé une seule fois, sans adresse, en mode silencieux, et on lui indique l'espace de travail de la première fenêtre quand c'est un numéro (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox rouvre ses propres fenêtres et onglets si la personne l'a réglé ainsi ; une fois le lanceur terminé, les nouvelles fenêtres sont déplacées vers les espaces de travail gardés dans l'ordre où elles sont arrivées, tant qu'il y a des deux. Il n'est pas lancé s'il tourne déjà. S'il n'est plus installé, ses fenêtres sont abandonnées sans avis. Les terminaux et les vues sont terminés d'abord, le focus aussi ; toute la phase du navigateur prend au plus 40 secondes (`BROWSER_WAIT`). Firefox n'est jamais une fenêtre qui n'a pas pu être ouverte : ni avis ni rien de gardé à part, et une fenêtre qui arrive tard est quand même mise sur son espace de travail. Ce lancement n'affiche aucun avis (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **Ce qui ne revient pas :** ce qui était écrit ou en cours dans un terminal, le texte non enregistré, les appels, les enregistrements, les programmes de la boîte et les autres programmes, et une photo ou un courriel choisi par son numéro dans une liste. Le navigateur intégré n'est pas ouvert d'ici (il restaure ses propres onglets) et le chat s'ouvre tout seul.
 
