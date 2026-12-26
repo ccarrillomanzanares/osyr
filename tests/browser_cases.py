@@ -2168,29 +2168,52 @@ def hwtest_first_start():
     media = lambda: hw.t_web_media_page("http://127.0.0.1:1/media.html")  # noqa: E731
     playing = said('CODECS {"h264": "probably", "aac": "probably"} VIDEO t=3.0 w=640 audio not played',
                    ["3 button: Play sound"])
-    (state, detail), calls = run([late, said("video ..."), playing, playing, {"ok": True, "code": "OK"},
-                                  said("AUDIO t=1.2")], step=media, test="web-video")
-    check("hwtest web-video: the media page is read again until its script has run, then the video and the sound",
-          state == "ok" and "page " in detail and [r["state"] for r in hw.results if r["test"] == "web-audio"] == ["ok"]
-          and [c[1] for c in calls] == ["open", "read", "read", "read", "press", "read"], (state, detail, calls))
+    states = lambda test: [(r["state"], r["detail"]) for r in hw.results if r["test"] == test]  # noqa: E731
+    (state, detail), calls = run([late, said("video ..."), playing, playing], step=media, test="web-video")
+    check("hwtest web-video: the media page is read again until its script has run; with nobody there (--auto) the "
+          "sound is skipped as needing a person's click, and nothing is pressed",
+          state == "ok" and "page " in detail and states("web-audio") == [("skip", "not tested: it needs a person's click")]
+          and [c[1] for c in calls] == ["open", "read", "read", "read"], (state, detail, hw.results, calls))
     starting = said('CODECS {"h264": "probably", "aac": "probably"}\n\nVIDEO t=0.0 w=0\n\naudio not played',
                     ["3 button: Play sound"])
-    (state, detail), calls = run([playing, starting, starting, playing, {"ok": True, "code": "OK"}, said("audio not played"),
-                                  said("AUDIO t=1.2")], step=media, test="web-video")
-    check("hwtest web-video and web-audio: a media pipeline slow to start is read again until the video is 1 s in "
-          "and the sound has started",
-          state == "ok" and [r["state"] for r in hw.results if r["test"] == "web-audio"] == ["ok"]
-          and [c[1] for c in calls] == ["open", "read", "read", "read", "press", "read", "read"], (state, detail, calls))
     hw.MEDIA_WAIT = 0
-    (state, detail), calls = run([playing, starting, {"ok": True, "code": "OK"}, said("AUDIO t=1.2")], step=media,
-                                 test="web-video")
+    (state, detail), calls = run([playing, starting], step=media, test="web-video")
     check("hwtest web-video: a video that never starts fails after the wait, its page's words on one line",
           state == "fail" and "VIDEO t=0.0 w=0 audio not played" in detail and "\n" not in detail, (state, detail, calls))
     hw.MEDIA_WAIT = 30
-    (state, detail), calls = run([playing, playing, {"ok": True, "code": "OK"}, said("AUDIO blocked NotAllowedError")],
-                                 step=media, test="web-audio")
+    # a person there: they are told what to click, the click is waited for, then the usual question
+    hw.AUTO, hw.sys = False, types.SimpleNamespace(stdin=types.SimpleNamespace(isatty=lambda: True))
+    asked, real_ask, real_time = [], hw.ask, hw.time
+    hw.ask = lambda q: asked.append(q) or True
+    idle, clicked = said("audio not played"), said("AUDIO clicked")
+
+    def sound(*reads):
+        clock = [0.0]  # (the case's own clock: every look at the page is 2.5 s)
+        hw.time = types.SimpleNamespace(time=lambda: clock[0], sleep=lambda secs: clock.__setitem__(0, clock[0] + secs))
+        del asked[:]
+        out = io.StringIO()
+        real_print = hw.__dict__.get("print")
+        hw.print = lambda *a, **k: out.write(" ".join(map(str, a)) + "\n")
+        (state, detail), calls = run(list(reads), step=hw.t_web_sound, test="web-audio")
+        del hw.print
+        if real_print:
+            hw.print = real_print
+        return state, detail, calls, out.getvalue()
+    state, detail, calls, out = sound(idle, idle, clicked, said("AUDIO t=1.2"))
+    check("hwtest web-audio: the person is told to click Play sound, the click is waited for, then asked if heard",
+          state == "ok" and "click the button “Play sound”" in out and states("web-sound")[0][0] == "ok"
+          and len(asked) == 1 and all(c == ("browser", "read") for c in calls), (state, detail, out, calls))
+    hw.CLICK_WAIT = 10
+    state, detail, calls, out = sound(*[idle] * 4)
+    check("hwtest web-audio: nobody clicks in time: skipped as not clicked, not a failed sound, no question",
+          state == "skip" and "was not clicked within 10 s" in detail and not asked and len(calls) == 4, (state, detail, calls))
+    state, detail, calls, out = sound(said("AUDIO blocked NotAllowedError"))
     check("hwtest web-audio: a sound the browser blocks fails at once, with the page's reason",
-          state == "fail" and "AUDIO blocked NotAllowedError" in detail and len(calls) == 4, (state, detail, calls))
+          state == "fail" and "AUDIO blocked NotAllowedError" in detail and len(calls) == 1 and not asked, (state, detail, calls))
+    state, detail, calls, out = sound(*[clicked] * 9)
+    check("hwtest web-audio: clicked, and the sound never starts: a failure",
+          state == "fail" and "after the click" in detail and len(calls) == 9 and not asked, (state, detail, calls))
+    hw.AUTO, hw.ask, hw.time, hw.sys = True, real_ask, real_time, sys
     (state, detail), calls = run([late, gone], step=media, test="web-video")
     check("hwtest web-video: an engine that ended while the media page came fails at once",
           state == "fail" and "BROWSER_NOT_OPEN" in detail and len(calls) == 2, (state, detail, calls))

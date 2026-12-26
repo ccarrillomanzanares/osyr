@@ -1153,9 +1153,15 @@ export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) W
 t_hw=$(date +%s); osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1; t_hw=$(($(date +%s) - t_hw))
 echo "INFO hwtest web,usb took ${t_hw} s; load $(cut -d' ' -f1-3 /proc/loadavg)"
 hw() { python3 -c "import json,sys; r={x['test']:x['state'] for x in json.load(open('$HOME/.local/state/osyr/hwtest/last.json'))['results']}; print(r.get('$1'))"; }
-for t in web-open web-video web-audio diskwatch; do
+for t in web-open web-video diskwatch; do
     [ "$(hw $t)" = ok ] && pass hwtest-$t || fail hwtest-$t "$(grep -m1 " $t " /tmp/hwtest-web.out)"
 done
+# (the sound needs a person's click, and --auto has nobody: that skip passes; a fail, or any other skip, does not)
+if [ "$(hw web-audio)" = ok ] || { [ "$(hw web-audio)" = skip ] && grep -q " web-audio .*needs a person's click" /tmp/hwtest-web.out; }; then
+    pass hwtest-web-audio
+else
+    fail hwtest-web-audio "$(grep -m1 " web-audio " /tmp/hwtest-web.out)"
+fi
 # in QEMU these are only reported (they are what has to be checked on the laptop)
 # (web-open's line too: how long the page took, and whether the open's first wait ran out on the browser's first start)
 for t in web-open web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done

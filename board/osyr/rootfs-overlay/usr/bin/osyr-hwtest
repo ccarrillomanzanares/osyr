@@ -449,6 +449,9 @@ READ_EVERY = 5
 # own script reports them; a slow machine (QEMU without KVM) starts WebKit's media pipeline in seconds, not at once
 MEDIA_WAIT = 30
 SOUND_WAIT = 20
+# seconds the person has to click "Play sound" on the media page: the browser starts sound only after a real click
+# (a press made by `osyr browser press` is the page's script's, and play() answers NotAllowedError)
+CLICK_WAIT = 90
 
 
 def gui_env():
@@ -611,7 +614,7 @@ document.getElementById('r').textContent = kept ? 'COOKIE-KEPT' : 'COOKIE-SET';
 MEDIA_HTML = """<html><head><title>OSYR media test</title></head><body style="background:#222;color:#eee">
 <video id="v" src="test.webm" muted autoplay loop width="640"></video>
 <audio id="a" src="tone.wav"></audio>
-<button onclick="document.getElementById('a').play().then(() => setTimeout(() => document.getElementById('as').textContent =
+<button onclick="document.getElementById('as').textContent = 'AUDIO clicked'; document.getElementById('a').play().then(() => setTimeout(() => document.getElementById('as').textContent =
  'AUDIO t=' + document.getElementById('a').currentTime.toFixed(1), 1500),
  e => document.getElementById('as').textContent = 'AUDIO blocked ' + e.name)">Play sound</button>
 <p id="cs">codecs ...</p><p id="vs">video ...</p><p id="as">audio not played</p>
@@ -700,6 +703,37 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def t_web_sound():
+    """The sound of the media page on show: the person clicks "Play sound", and the page says what came of it."""
+    if AUTO or not sys.stdin.isatty():
+        record("web-audio", "skip", "not tested: it needs a person's click")
+        return
+    print("      Sound test: in the browser window (Super+2), click the button “Play sound” on the test page.\n"
+          f"      Waiting up to {CLICK_WAIT} s for your click.", flush=True)
+    deadline, clicked = time.time() + CLICK_WAIT, False
+    while True:  # the page writes AUDIO clicked, then AUDIO t=... 1.5 s after the sound started, or AUDIO blocked <why>
+        time.sleep(2.5)
+        r = osyr_json("browser", "read", timeout=60)
+        text = page_text(r)
+        if not r.get("ok") or re.search(r"AUDIO (t=|blocked)", text):
+            break
+        if not clicked and "AUDIO clicked" in text:
+            clicked, deadline = True, time.time() + SOUND_WAIT
+        if time.time() >= deadline:
+            break
+    m = re.search(r"AUDIO t=([\d.]+)", text)
+    if m and float(m.group(1)) > 0.3:
+        record("web-audio", "ok", f"sound playing ({m.group(1)} s)")
+        human("web-sound", "Did you hear a tone from the browser?",
+              "the user heard the browser", "the user did NOT hear the browser")
+    elif not r.get("ok"):
+        record("web-audio", "fail", f"the test page could not be read: {r.get('code')}")
+    elif not clicked and not m and "AUDIO blocked" not in text:
+        record("web-audio", "skip", f"not tested: “Play sound” was not clicked within {CLICK_WAIT} s")
+    else:
+        record("web-audio", "fail", f"sound not playing after the click: {text[-120:]}")
+
+
 def t_web_media_page(url):
     # (the page's script writes CODECS at once: the page has come and runs)
     r, came, took = open_page(url, "CODECS ")
@@ -730,26 +764,11 @@ def t_web_media_page(url):
         if good:
             human("web-video-seen", "Do you see moving colour test bars in the browser window (Super+2)?",
                   "the user saw the video", "the user did NOT see the video")
-        # the sound with a real click (the browser's own press), as a person would do it
-        button = next((i.split()[0] for i in (r.get("data") or {}).get("items") or [] if "Play sound" in i), None)
-        if button is None:
+        # the sound needs the person's own click: the browser takes no press made by a program for one
+        if not any("Play sound" in i for i in (r.get("data") or {}).get("items") or []):
             record("web-audio", "fail", "no Play sound button in the page")
             return
-        pr = osyr_json("browser", "press", button, timeout=60)
-        t0 = time.time()
-        while True:  # the page writes AUDIO t=... 1.5 s after the sound started, or AUDIO blocked <why> at once
-            time.sleep(2.5)
-            text = page_text(osyr_json("browser", "read", timeout=60))
-            if not pr.get("ok") or "AUDIO " in text or time.time() - t0 >= SOUND_WAIT:
-                break
-        m = re.search(r"AUDIO t=([\d.]+)", text)
-        good = bool(m) and float(m.group(1)) > 0.3
-        record("web-audio", "ok" if good else "fail",
-               f"sound playing ({m.group(1)} s)" if good
-               else f"sound not playing after {time.time() - t0:.0f} s: press {pr.get('code')}, {text[-120:]}")
-        if good:
-            human("web-sound", "Did you hear a tone from the browser?",
-                  "the user heard the browser", "the user did NOT hear the browser")
+        t_web_sound()
     except (OSError, ValueError, KeyError, TypeError) as e:
         record("web-video", "fail", f"{type(e).__name__}: {e}")
 
