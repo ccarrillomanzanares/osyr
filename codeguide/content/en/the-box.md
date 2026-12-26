@@ -32,7 +32,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: da29697d
+commit: edd6ba53
 ---
 
 ## Why this piece exists {#why}
