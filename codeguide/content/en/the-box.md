@@ -32,7 +32,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: d335973f
+commit: 5e7296f7
 ---
 
 ## Why this piece exists {#why}
@@ -494,7 +494,7 @@ Nothing is downloaded until a person opens it the first time; then
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} checks daily. Every run writes
 `state.json`, which the launcher, `osyr sys status` and the problem report read. It keeps the time Mozilla signed each installed release: one signed more than `STALE_DAYS` (56) days ago is reported as late even when every check calls it the latest, since a network that answers for Mozilla could otherwise freeze it.
 
-**Without a network.** The timer catches up as soon as the computer starts or wakes, often before names resolve. A check that fails only for that (`network_down`: names, route, timeout, connection refused or reset; never a certificate, a signature or a hash) is tried again by the same run ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): the timer's after 20, 40, 80, 160 and 300 seconds, a person's once after 5. The error is recorded and shown by `status` and `osyr sys status`, but the desktop notice waits until the last good check is more than `QUIET_HOURS` (48) hours old, unless another failure came since then or the browser is also late or old. A notice shown at login or on opening is closed once a later check succeeds ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
+**Without a network.** The timer catches up as soon as the computer starts or wakes, often before names resolve. A check that fails only for that (`network_down`: names, route, timeout, connection refused or reset; never a certificate, a signature or a hash) is tried again by the same run ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): the timer's after 20, 40, 80, 160 and 300 seconds, a person's once after 5. Until the last try nothing is recorded as failed. The error is then recorded and shown by `status` and `osyr sys status`, but the desktop notice stays quiet while the last good check is less than `QUIET_HOURS` (48) hours old and fewer than `QUIET_RUNS` (3) daily runs in a row ended without a network, unless another failure came since then or the browser is also late or old. Only that network notice is closed once a later check succeeds ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}); any other stays until the person dismisses it.
 
 **The launcher**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, or
 `osyr app run "Other browser"`, because it ships a `.desktop` file), starts it in
