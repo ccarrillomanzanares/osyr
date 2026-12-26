@@ -430,12 +430,15 @@ EOF
 # nothing of the kind in this boot's journal of the person's WirePlumber (osyr-user-units restarts it once if it failed)
 [ -d "${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber" ] && pass audio-wireplumber-state-folder || \
     fail audio-wireplumber-state-folder "no ${XDG_STATE_HOME:-$HOME/.local/state}/wireplumber"
-wpbad=$(journalctl --user -u wireplumber.service -b -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory' || true)
+wpbad=$(journalctl --user -u wireplumber.service -b -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory\|required key not available' || true)
+# (an unreadable journal would count nothing, and osyr-user-units could not see the failure either)
+[ -n "$(journalctl --user -u wireplumber.service -b -q -o cat --no-pager -n 1 2>/dev/null)" ] && pass audio-wireplumber-journal-readable || \
+    fail audio-wireplumber-journal-readable "$(journalctl --user -u wireplumber.service -b -n 1 --no-pager 2>&1 | head -2 | tr '\n' ' ')"
 # (a failure before the restart is in the journal too: count only what came after the last start)
 wplast=$(journalctl --user -u wireplumber.service -b -o short-unix --no-pager 2>/dev/null | awk '/Started|started/{t=$1} END{print t+0}')
-wpafter=$(journalctl --user -u wireplumber.service -b --since "@${wplast%.*}" -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory' || true)
+wpafter=$(journalctl --user -u wireplumber.service -b --since "@${wplast%.*}" -o cat --no-pager 2>/dev/null | grep -ci 'could not save\|failed to create directory\|required key not available' || true)
 [ "${wpafter:-0}" = 0 ] && pass audio-wireplumber-saves-state || \
-    fail audio-wireplumber-saves-state "$wpafter 'could not save' after its last start ($wpbad in the boot)"
+    fail audio-wireplumber-saves-state "$wpafter state folder failures after its last start ($wpbad in the boot)"
 check audio-alsa-apps aplay -q -D default /tmp/tone.wav
 check audio-test osyr audio test "sound test"
 echo "hola" | espeak -v es --stdout | pw-play - && pass voice-speaks || fail voice-speaks "espeak | pw-play -"
@@ -4481,7 +4484,34 @@ os.write(b[1], b"setsid sleep 600 >/dev/null 2>&1 &\n"); time.sleep(2)
 t = logout(*b)
 print("after", key(), len([p for p in os.listdir("/proc") if p.isdigit() and acc.uid in homekey.proc_uids(f"/proc/{p}/status")]))
 print(f"INFO home-locks-at-logout: the last log-out took {t:.1f} s")
+# A login after the lock: WirePlumber starts again while the home is locked; once it is open it must run with its state
+# folder (osyr-user-units restarts it). The wait is past logind's UserStopDelaySec, so the user manager is a new one.
+time.sleep(15)
+c = login()
+os.write(c[1], b"sh /run/hkl-wp.sh >/tmp/hkl-wp.$$ 2>&1; cat /tmp/hkl-wp.$$; rm /tmp/hkl-wp.$$; echo WP''-END\n")
+buf, end = b"", time.time() + 120
+while time.time() < end and b"WP-END" not in buf:
+    if select.select([c[1]], [], [], 1)[0]:
+        try: buf += os.read(c[1], 4096)
+        except OSError: break
+print(next((l.strip() for l in buf.decode(errors="replace").splitlines() if l.startswith("wp ")), "wp no answer"))
+logout(*c)
 PY
+# (as hkl, in that login; the failure of the instance that started before the home opened is expected, then replaced)
+hkl_wp=$(mktemp /tmp/hkl-XXXXXX.sh); cat > "$hkl_wp" <<'SH'
+d=$HOME/.local/state/wireplumber
+for i in $(seq 30); do
+    inv=$(systemctl --user show -p InvocationID --value wireplumber.service)
+    a=$(systemctl --user is-active wireplumber.service)
+    lines=$(journalctl --user -u wireplumber.service -b -q -o cat --no-pager 2>/dev/null | wc -l)
+    bad=$(journalctl --user -q -o cat --no-pager "_SYSTEMD_INVOCATION_ID=$inv" 2>/dev/null \
+        | grep -ci 'could not save\|failed to create directory\|required key not available')
+    [ -d "$d" ] && [ "$a" = active ] && [ "$lines" -gt 0 ] && [ "$bad" = 0 ] && { echo "wp ok"; exit 0; }
+    sleep 2
+done
+echo "wp folder=$([ -d "$d" ] && echo yes || echo no) unit=$a journal-lines=$lines failures=$bad"
+SH
+S install -m 644 "$hkl_wp" /run/hkl-wp.sh; rm -f "$hkl_wp"
 S install -m 600 "$hkl_py" /run/hkl.py; rm -f "$hkl_py"
 S useradd -M -G osyr-people hkl
 S sh -c "umask 077; echo 'hkl first password 1' > /run/hkl-pw; $HKL create hkl < /run/hkl-pw 3>/dev/null" >/dev/null
@@ -4490,9 +4520,10 @@ echo "$r" | grep '^INFO '
 echo "$r" | grep -qx 'open present' && echo "$r" | grep -qx 'one-left present' && pass home-open-while-a-session-lasts \
     || fail home-open-while-a-session-lasts "$r"
 echo "$r" | grep -qx 'after absent 0' && pass home-locks-at-logout || fail home-locks-at-logout "$r"
+echo "$r" | grep -qx 'wp ok' && pass home-sound-state-after-unlock || fail home-sound-state-after-unlock "$r"
 hid=$(S "$HKL" status hkl | wj "d['people'][0]['home_id']"); huid=$(id -u hkl)
 S "$HKL" lock hkl >/dev/null; S userdel hkl
-S rm -rf /home/hkl "/home/.osyr-state/homekeys/$hid.json" /run/hkl.py /run/hkl-pw "/run/osyr-homekey/tries/$huid.open"
+S rm -rf /home/hkl "/home/.osyr-state/homekeys/$hid.json" /run/hkl.py /run/hkl-wp.sh /run/hkl-pw "/run/osyr-homekey/tries/$huid.open"
 [ -n "$hkl_over" ] && S sh -c "umount '$HOME'; umount /home || umount -l /home; umount /run/hkl-old; rmdir /run/hkl-old; rm -f /var/tmp/hkl.img"
 S systemctl start osyr-homekey-sweep.timer
 

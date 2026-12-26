@@ -4281,3 +4281,10 @@ or the browser is sent only when its whole wait still fits and is then waited fo
 and an unchanged page is never given as the new one. `osyr-hwtest` records the hint of a failed web-open and `vm-checks.sh` prints the
 browser's logs. Not covered: the waits of starting Firefox, the tab's scope (20 s), autofill's wait for the vault (100 s), and a call that waits
 for the list of tabs while another holds it. Cases in `tests/browser_cases.py` (stand-ins); not yet run in a VM.
+## Sound state after the home opens: the check (26 Dec 2026, branch `sound-after-unlock`)
+
+A v0.75.0 report showed WirePlumber's "failed to create directory ... Required key not available" at login. The first
+instance still starts with the person's user manager, before the home opens; since v0.73.0 `osyr-user-units` restarts
+it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code change. New checks in
+`tests/vm-checks.sh`: a login after the lock ends with a healthy WirePlumber (`home-sound-state-after-unlock`), and
+[sound] no longer passes on an unreadable journal. Not run in a VM; not confirmed that the report's machine restarted it.
