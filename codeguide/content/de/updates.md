@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -306,8 +306,7 @@ Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nich
 3. **Signieren, auf dem Computer des Besitzers.** Auf einem Computer mit OSYR führt der Besitzer `osyr release sign` aus: Das Image enthält
    das Skript ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} führt es aus, nur für eine Person an
    einem Terminal; der Assistent kann das nicht). Anderswo ist es `sh sign-release.sh`. Ohne Argumente liest das Skript diesen Vermerk vom Server (drei Zeilen,
-   jede auf ihre genaue Form geprüft); die Werte können auch ausgeschrieben werden. Der Schlüssel wird in `~/.ssh` gesucht,
-   dann in `~/osyr-keys`. {{file:scripts/sign-release.sh}} holt dann den Commit von GitHub, zeigt ihn und
+   jede auf ihre genaue Form geprüft); die Werte können auch ausgeschrieben werden. Der Schlüssel wird in `~/.ssh` gesucht, (`OSYR_KEY` wählt einen anderen Pfad). {{file:scripts/sign-release.sh}} holt dann den Commit von GitHub, zeigt ihn und
    fragt. Es signiert das Tag `vX.Y.Z` (mit „OSYR vX.Y.Z“ und der sha256 des Images darin) und das Manifest, prüft beide
    gegen die `update-signers` genau dieses Commits und sendet sie erst dann zum Server.
 4. **Zweiter Lauf, derselbe Befehl.** (Beide Läufe von `img`, `vbox` und `hyperv` fragen zuerst `scripts/weekly-guard.py`, ob der wöchentliche Build den Build-Ordner hält, und halten an, wenn ja: [[build-and-image#weekly]]; ein Skript des Projekts, nicht im Image.) Er pusht `main` und das Tag, prüft die Signatur des Manifests und dass das Tag

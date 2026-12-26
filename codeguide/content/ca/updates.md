@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -319,8 +319,7 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
 3. **Signar, a l'ordinador del propietari.** En un ordinador amb OSYR, el propietari executa `osyr release sign`: la imatge porta
    l'script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} l'executa, només per a una persona en
    un terminal; l'assistent no pot). En els altres és `sh sign-release.sh`. Sense arguments, l'script llegeix aquesta nota del servidor (tres
-   línies, cadascuna comprovada en la seva forma exacta); els valors també es poden escriure. La clau es busca a `~/.ssh`
-   i després a `~/osyr-keys`. {{file:scripts/sign-release.sh}} baixa llavors el commit de GitHub, el mostra i
+   línies, cadascuna comprovada en la seva forma exacta); els valors també es poden escriure. La clau es busca a `~/.ssh` (`OSYR_KEY` tria un altre camí). {{file:scripts/sign-release.sh}} baixa llavors el commit de GitHub, el mostra i
    pregunta. Signa l'etiqueta `vX.Y.Z` (amb «OSYR vX.Y.Z» i el sha256 de la imatge a dins) i el manifest, verifica tots dos
    contra els `update-signers` d'aquell mateix commit, i només llavors els envia al servidor.
 4. **Segona execució, la mateixa ordre.** (Les dues execucions d'`img`, `vbox` i `hyperv` demanen primer a `scripts/weekly-guard.py`

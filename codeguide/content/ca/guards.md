@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -173,7 +173,7 @@ vegada, per a:
 
 - ordres d'administrador (`sudo`) i qualsevol cosa que no es pugui analitzar;
 - línies que canvien coses amb més d'un programa;
-- programes els arguments dels quals poden executar o enviar qualsevol cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
+- programes els arguments dels quals poden executar o enviar qualsevol cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - la carpeta personal mateixa, qualsevol cosa fora de la zona d'usuari, els llocs amagats o d'inici de sessió, i les carpetes `.git`;
 - ordres `git` sobre les quals es pregunta a causa dels ajustos del repositori.
 

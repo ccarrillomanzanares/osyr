@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -319,8 +319,7 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
 3. **Firma, sul computer del proprietario.** Su un computer con OSYR il proprietario esegue `osyr release sign`: l'immagine contiene
    lo script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} lo esegue, solo per una persona a un
    terminale; l'assistente non può). Altrove è `sh sign-release.sh`. Senza argomenti lo script legge quella nota dal server (tre
-   righe, ciascuna controllata nella sua forma esatta); i valori si possono anche scrivere. La chiave si cerca in `~/.ssh`,
-   poi in `~/osyr-keys`. {{file:scripts/sign-release.sh}} scarica quindi il commit da GitHub, lo mostra e
+   righe, ciascuna controllata nella sua forma esatta); i valori si possono anche scrivere. La chiave si cerca in `~/.ssh`, (`OSYR_KEY` sceglie un altro percorso). {{file:scripts/sign-release.sh}} scarica quindi il commit da GitHub, lo mostra e
    chiede. Firma il tag `vX.Y.Z` (con "OSYR vX.Y.Z" e lo sha256 dell'immagine all'interno) e il manifest, verifica entrambi
    rispetto agli `update-signers` di quello stesso commit, e solo allora li invia al server.
 4. **Seconda esecuzione, lo stesso comando.** (Entrambe le esecuzioni di `img`, `vbox` e `hyperv` chiedono prima a `scripts/weekly-guard.py`

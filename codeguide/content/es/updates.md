@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -305,8 +305,7 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
 3. **Firmar, en el ordenador del propietario.** En un ordenador con OSYR, el propietario ejecuta `osyr release sign`: la imagen lleva el
    script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} lo ejecuta, solo para una persona en un
    terminal; el asistente no puede). En los demás es `sh sign-release.sh`. Sin argumentos, el script lee esa nota del servidor (tres
-   líneas, cada una comprobada en su forma exacta); los valores también se pueden escribir. La clave se busca en `~/.ssh`
-   y luego en `~/osyr-keys`. {{file:scripts/sign-release.sh}} trae después el commit de GitHub, lo muestra y
+   líneas, cada una comprobada en su forma exacta); los valores también se pueden escribir. La clave se busca en `~/.ssh` (`OSYR_KEY` elige otra ruta). {{file:scripts/sign-release.sh}} trae después el commit de GitHub, lo muestra y
    pregunta. Firma la etiqueta `vX.Y.Z` (con «OSYR vX.Y.Z» y el sha256 de la imagen dentro) y el manifiesto, verifica ambos
    con los `update-signers` de ese mismo commit, y solo entonces los envía al servidor.
 4. **Segunda ejecución, la misma orden.** (Las dos ejecuciones de `img`, `vbox` y `hyperv` preguntan primero a `scripts/weekly-guard.py` si la construcción semanal tiene la carpeta de construcción, y se detienen si es así: [[build-and-image#weekly]]; un programa del proyecto, no está en la imagen.) Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta

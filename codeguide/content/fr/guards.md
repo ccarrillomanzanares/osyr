@@ -3,7 +3,7 @@ id: guards
 title: Les garde-fous : ce que l'assistant peut exécuter, et les questions qu'il pose
 short: Garde-fous et questions
 summary: Le code fixe entre le modèle et le système : le classeur de commandes shell, les endroits protégés, la question oui/toujours/non, les commandes d'administrateur et le chemin de retour des outils de fichiers.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -112,7 +112,7 @@ Un « toujours » est enregistré dans `~/.config/osyr/permissions.json` (`load`
 
 - les commandes d'administrateur (`sudo`) et tout ce qui ne peut pas être analysé ;
 - les lignes qui changent des choses avec plus d'un programme ;
-- les programmes dont les arguments peuvent tout exécuter ou tout envoyer (`NO_RULE` : `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...) ;
+- les programmes dont les arguments peuvent tout exécuter ou tout envoyer (`NO_RULE` : `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...) ;
 - le dossier personnel lui-même, tout ce qui est hors de la zone user, les endroits cachés ou de connexion, et les dossiers `.git` ;
 - les commandes `git` qui sont interrogées à cause des réglages du dépôt.
 

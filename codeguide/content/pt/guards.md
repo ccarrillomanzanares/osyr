@@ -3,7 +3,7 @@ id: guards
 title: Guardas: o que o assistente pode executar e as perguntas que faz
 short: Guardas e perguntas
 summary: O código fixo entre o modelo e o sistema: o classificador de shell, os sítios protegidos, a pergunta sim/sempre/não, os comandos de administrador e o caminho de volta das ferramentas de ficheiros.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Porque existe esta peça {#why}
@@ -185,7 +185,7 @@ para:
 
 - comandos de administrador (`sudo`) e tudo o que não possa ser analisado;
 - linhas que alteram coisas com mais de um programa;
-- programas cujos argumentos podem executar ou enviar qualquer coisa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
+- programas cujos argumentos podem executar ou enviar qualquer coisa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - a própria pasta pessoal, tudo fora da zona do utilizador, os sítios escondidos ou de início de sessão, e as pastas
   `.git`;
 - comandos `git` sobre os quais se pergunta por causa das definições do repositório.

@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -320,7 +320,7 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
    le script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} le lance, seulement pour une personne
    devant un terminal ; l'assistant ne le peut pas). Ailleurs, c'est `sh sign-release.sh`. Sans argument, le script lit cette note sur le serveur (trois
    lignes, chacune vérifiée pour sa forme exacte) ; les valeurs peuvent aussi être écrites à la main. La clé est cherchée
-   dans `~/.ssh`, puis dans `~/osyr-keys`. {{file:scripts/sign-release.sh}} récupère ensuite le commit sur GitHub, le montre et
+   dans `~/.ssh` (`OSYR_KEY` choisit un autre chemin). {{file:scripts/sign-release.sh}} récupère ensuite le commit sur GitHub, le montre et
    demande. Il signe le tag `vX.Y.Z` (avec « OSYR vX.Y.Z » et le sha256 de l'image à l'intérieur) et le manifeste, vérifie les deux
    par rapport aux `update-signers` de ce même commit, et seulement alors les envoie au serveur.
 4. **Seconde exécution, la même commande.** (Les deux exécutions de `img`, `vbox` et `hyperv` demandent d'abord à `scripts/weekly-guard.py`

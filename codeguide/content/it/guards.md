@@ -3,7 +3,7 @@ id: guards
 title: Le guardie: che cosa può eseguire l'assistente e le domande che pone
 short: Guardie e domande
 summary: Il codice fisso tra il modello e il sistema: il classificatore della shell, i luoghi protetti, la domanda sì/sempre/no, i comandi da amministratore e la strada indietro degli strumenti per i file.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -172,7 +172,7 @@ volta, per:
 
 - i comandi da amministratore (`sudo`) e qualunque cosa non si possa analizzare;
 - le righe che cambiano cose con più di un programma;
-- i programmi i cui argomenti possono eseguire o inviare qualunque cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
+- i programmi i cui argomenti possono eseguire o inviare qualunque cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - la cartella personale stessa, qualunque cosa fuori dalla zona user, i luoghi nascosti o di accesso, e le cartelle `.git`;
 - i comandi `git` su cui si chiede a causa delle impostazioni del repository.
 

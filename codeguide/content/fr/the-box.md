@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -34,7 +34,7 @@ Tous trois sont des commandes du seul programme `osyr` ([[osyr-cli]]) et répond
 - à la place du dossier d'exécution de la session (`$XDG_RUNTIME_DIR`), **un dossier à lui** (`VIEW`, section suivante) ;
 - `/etc/localtime`, en lecture seule ; `/dev/dri` (graphismes) s'il existe ; et le dossier des sockets X11 (`X11_DIR`, `/tmp/.X11-unix`) pour que les programmes qui ne parlent que X11 puissent atteindre le Xwayland de la session.
 
-Lui sont **cachés** les dossiers de la liste `HIDDEN` dans `box.py`, qui vient de `HIDDEN_DIRS` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}} : `.ssh`, `.gnupg`, `.password-store`, `~/osyr-keys`, les trousseaux de clés, les réglages, conversations et journaux d'OSYR, les enregistrements de Falken, le propre stockage de la boîte, les réglages propres de podman (`~/.config/containers`) et les dossiers où l'autre navigateur trouve des programmes à lancer ou à charger (`BROWSER_CODE_DIRS` : `~/.mozilla/native-messaging-hosts` et ses semblables, [[the-box#other-browser]]). Chacun est recouvert par un dossier vide en mémoire (`COVER`, un petit `tmpfs` monté avec `notmpcopyup`, pour que ce qui est dessous ne soit pas copié dedans).
+Lui sont **cachés** les dossiers de la liste `HIDDEN` dans `box.py`, qui vient de `HIDDEN_DIRS` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}} : `.ssh`, `.gnupg`, `.password-store`, les trousseaux de clés, les réglages, conversations et journaux d'OSYR, les enregistrements de Falken, le propre stockage de la boîte, les réglages propres de podman (`~/.config/containers`) et les dossiers où l'autre navigateur trouve des programmes à lancer ou à charger (`BROWSER_CODE_DIRS` : `~/.mozilla/native-messaging-hosts` et ses semblables, [[the-box#other-browser]]). Chacun est recouvert par un dossier vide en mémoire (`COVER`, un petit `tmpfs` monté avec `notmpcopyup`, pour que ce qui est dessous ne soit pas copié dedans). `~/osyr-keys`, dossier de clés pour le shell et les outils de fichiers, est le seul que la boîte ne couvre pas.
 
 Deux détails font tenir la couverture :
 
@@ -78,7 +78,7 @@ Sans aide, podman lit aussi des réglages dans `~/.config/containers`, où un fi
 
 ### Le numéro de disposition {#layout}
 
-Ce que la boîte cache peut changer d'une version d'OSYR à l'autre. La boîte porte une étiquette, `osyr.box.layout`, et `box.py` a `LAYOUT` (maintenant 5 : le layout 3 a ajouté les dossiers de l'autre navigateur, le layout 4 le dossier d'exécution propre à la boîte et les fichiers de session en lecture seule, le layout 5 `~/osyr-keys`). Un montage ne peut pas être ajouté à une boîte qui existe, donc lorsque l'étiquette est inférieure à `LAYOUT`, la commande suivante qui utilise la boîte la refait avec {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, en gardant ses programmes (`ensure`). Une boîte à laquelle manque seulement le dossier X11 n'est pas refaite toute seule : `osyr box status` et `osyr app run` renvoient vers `osyr box upgrade`, qui la refait à la main.
+Ce que la boîte cache peut changer d'une version d'OSYR à l'autre. La boîte porte une étiquette, `osyr.box.layout`, et `box.py` a `LAYOUT` (maintenant 4 : le layout 3 a ajouté les dossiers de l'autre navigateur, le layout 4 le dossier d'exécution propre à la boîte et les fichiers de session en lecture seule). Un montage ne peut pas être ajouté à une boîte qui existe, donc lorsque l'étiquette est inférieure à `LAYOUT`, la commande suivante qui utilise la boîte la refait avec {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, en gardant ses programmes (`ensure`). Une boîte à laquelle manque seulement le dossier X11 n'est pas refaite toute seule : `osyr box status` et `osyr app run` renvoient vers `osyr box upgrade`, qui la refait à la main.
 
 Une boîte reçoit sa place quand la mémoire manque au moment où elle est faite (`--oom-score-adj=700`, [[login-and-session#memory]]). Le layout 3 est arrivé dans la même version, donc une boîte plus ancienne refaite d'elle-même reçoit aussi cette place. Une boîte de layout 3 faite sans elle (seulement depuis une compilation entre les deux changements) n'est jamais refaite en silence : `memory_place` lit la valeur avec `podman inspect`, et le démarrage de la boîte et `osyr box status` disent que `osyr box upgrade` la refait.
 

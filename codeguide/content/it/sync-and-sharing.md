@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronizzazione tra dispositivi e condivisione di file
 short: Sync e condivisione
 summary: La sincronizzazione cifrata dei dispositivi di una persona tramite il server di sync, e l'invio di file a un telefono nella rete di casa.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Perché esiste questo pezzo {#why}

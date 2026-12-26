@@ -3,7 +3,7 @@ id: guards
 title: "Wächter: was der Assistent ausführen darf und welche Fragen er stellt"
 short: Wächter & Fragen
 summary: Der feste Code zwischen dem Modell und dem System: der Shell-Klassifizierer, die geschützten Orte, die Frage Ja/Immer/Nein, Administratorbefehle und der Weg zurück bei den Datei-Werkzeugen.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -112,7 +112,7 @@ Ein „immer“ wird in `~/.config/osyr/permissions.json` gespeichert (`load`, `
 
 - Administratorbefehlen (`sudo`) und allem, was sich nicht analysieren lässt;
 - Zeilen, die Dinge mit mehr als einem Programm ändern;
-- Programmen, deren Argumente alles ausführen oder senden können (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd` ...);
+- Programmen, deren Argumente alles ausführen oder senden können (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd` ...);
 - dem Home-Ordner selbst, allem außerhalb der Benutzerzone, versteckten oder Anmelde-Orten und `.git`-Ordnern;
 - `git`-Befehlen, bei denen wegen der Einstellungen des Repositorys gefragt wird.
 

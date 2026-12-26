@@ -3,7 +3,7 @@ id: guards
 title: "Guardias: lo que el asistente puede ejecutar y las preguntas que hace"
 short: Guardias y preguntas
 summary: El código fijo entre el modelo y el sistema: el clasificador del shell, los lugares protegidos, la pregunta sí/siempre/no, las órdenes de administrador y el camino de vuelta de las herramientas de archivos.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -112,7 +112,7 @@ Un «siempre» se guarda en `~/.config/osyr/permissions.json` (`load`, `add`, `s
 
 - las órdenes de administrador (`sudo`) y todo lo que no se pueda analizar;
 - las líneas que cambian cosas con más de un programa;
-- los programas cuyos argumentos pueden ejecutar o enviar cualquier cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
+- los programas cuyos argumentos pueden ejecutar o enviar cualquier cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - la propia carpeta personal, todo lo que esté fuera de la zona de usuario, los lugares ocultos o de inicio de sesión, y las carpetas `.git`;
 - las órdenes `git` por las que se pregunta a causa de los ajustes del repositorio.
 

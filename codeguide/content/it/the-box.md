@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -48,9 +48,9 @@ ciò che vede è l'elenco di {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/
   `/tmp/.X11-unix`) perché i programmi che parlano solo X11 possano raggiungere lo Xwayland della sessione.
 
 **Nascosto** al box è l'elenco `HIDDEN` in `box.py`, che viene da `HIDDEN_DIRS` in
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, `~/osyr-keys`, i portachiavi,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, i portachiavi,
 le impostazioni, le conversazioni e i registri di OSYR, i dati di Falken, l'archivio del box stesso, le impostazioni di podman (`~/.config/containers`) e le cartelle in cui l'altro browser trova programmi da eseguire o caricare (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e le sue simili, [[the-box#other-browser]]). Ognuna è coperta da una cartella
-vuota in memoria (`COVER`, un piccolo `tmpfs` montato con `notmpcopyup`, così ciò che sta sotto non viene copiato dentro).
+vuota in memoria (`COVER`, un piccolo `tmpfs` montato con `notmpcopyup`, così ciò che sta sotto non viene copiato dentro). `~/osyr-keys`, cartella di chiavi per la shell e gli strumenti sui file, è l'unica che il box non copre.
 
 Due dettagli fanno tenere la copertura:
 
@@ -138,8 +138,8 @@ viene annotata una volta a ogni avvio nel registro (`BOX_PODMAN_CONFIG_IGNORED`)
 ### Il numero di struttura {#layout}
 
 Ciò che il box nasconde può cambiare tra le versioni di OSYR. Il box porta un'etichetta, `osyr.box.layout`, e `box.py` ha
-`LAYOUT` (ora 5: il layout 3 ha aggiunto le cartelle dell'altro browser, il layout 4 la cartella di runtime propria del box e i
-file di sessione in sola lettura, il layout 5 `~/osyr-keys`). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
+`LAYOUT` (ora 4: il layout 3 ha aggiunto le cartelle dell'altro browser, il layout 4 la cartella di runtime propria del box e i
+file di sessione in sola lettura). A un box già esistente non si può aggiungere un mount, quindi quando l'etichetta è inferiore a `LAYOUT`, il comando successivo
 che usa il box lo rifà con {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservandone i programmi (`ensure`). Un box a cui manca soltanto la cartella X11 non viene rifatto da solo: `osyr box status`
 e `osyr app run` indicano `osyr box upgrade`, che lo rifà a mano.

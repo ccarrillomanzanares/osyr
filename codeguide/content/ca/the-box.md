@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: 0b1e62cb
+commit: 1a440695
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -48,10 +48,10 @@ el que veu és la llista de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/b
   `/tmp/.X11-unix`) perquè els programes que només parlen X11 puguin arribar a l'Xwayland de la sessió.
 
 **Amagada** n'és la llista `HIDDEN` de `box.py`, que ve de `HIDDEN_DIRS` a
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, `~/osyr-keys`, els clauers,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, els clauers,
 els ajustos, converses i registres d'OSYR, els registres de Falken, l'emmagatzematge propi de la caixa, els ajustos propis de podman
 (`~/.config/containers`) i les carpetes on l'altre navegador troba programes per executar o carregar (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` i les seves parentes, [[the-box#other-browser]]). Cadascuna es cobreix amb una carpeta
-buida a la memòria (`COVER`, un petit `tmpfs` muntat amb `notmpcopyup`, de manera que el que hi ha a sota no es copia a dins).
+buida a la memòria (`COVER`, un petit `tmpfs` muntat amb `notmpcopyup`, de manera que el que hi ha a sota no es copia a dins). `~/osyr-keys`, carpeta de claus per al shell i les eines de fitxers, és l'única que la caixa no cobreix.
 
 Dos detalls fan que la coberta aguanti:
 
@@ -143,8 +143,8 @@ es nota una vegada per arrencada al registre (`BOX_PODMAN_CONFIG_IGNORED`).
 ### El número de disposició {#layout}
 
 El que amaga la caixa pot canviar entre versions d'OSYR. La caixa porta una etiqueta, `osyr.box.layout`, i `box.py` té
-`LAYOUT` (ara 5: el layout 3 va afegir les carpetes de l'altre navegador, el layout 4 la carpeta d'execució pròpia de la caixa i els
-fitxers de sessió de només lectura, el layout 5 `~/osyr-keys`). No es pot afegir un muntatge a una caixa que ja existeix, de manera que quan l'etiqueta és inferior a `LAYOUT`, la propera
+`LAYOUT` (ara 4: el layout 3 va afegir les carpetes de l'altre navegador, el layout 4 la carpeta d'execució pròpia de la caixa i els
+fitxers de sessió de només lectura). No es pot afegir un muntatge a una caixa que ja existeix, de manera que quan l'etiqueta és inferior a `LAYOUT`, la propera
 ordre que fa servir la caixa la torna a fer amb {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 conservant-ne els programes (`ensure`). Una caixa que només no té la carpeta X11 no es torna a fer per si mateixa: `osyr box status`
 i `osyr app run` apunten a `osyr box upgrade`, que la refà a mà.
