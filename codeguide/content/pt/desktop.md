@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Porque existe esta peça {#why}
@@ -191,6 +191,7 @@ continuam a ir para o programa, Alt+arrastar é do programa e Ctrl+arrastar sele
   repete-se a cada 33 a 40 ms), e a mesma regra cobre o primeiro arranque, o teste de hardware, a consola que aparece ao
   sair do assistente, os pedidos de palavra-passe e a janela da chamada (como os comandos `osyr` perguntam está em
   [[osyr-cli]]).
+Um texto colado que ainda está a chegar é deitado fora até à sua marca de fim, até passarem 3 s sem nenhum byte, ou 6 s depois do seu início.
 
 ## Capturas de ecrã {#screenshots}
 

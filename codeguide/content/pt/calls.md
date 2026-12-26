@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Porque existe esta peça {#why}
@@ -291,6 +291,7 @@ para a pergunta que estava no ecrã quando a tecla foi premida: `y` para verific
 `r N` ou `q N` (remover). Quando muda quem ou o que é perguntado, o que se tinha escrito antes é posto de lado como resposta
 (é lido, não apagado da memória intermédia, para que um desligar ou um silenciar nunca se percam), e enquanto continuarem a chegar teclas nada
 responde ainda à nova pergunta.
+Um texto colado é posto de lado por inteiro e nunca responde às perguntas da janela nem vale como `h` ou `m`; a janela diz que não o aceitou.
 
 ## Chamadas de grupo {#group}
 

@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: b10653e7
+commit: f51e0b54
 ---
 
 ## Why this piece exists {#why}
@@ -237,6 +237,7 @@ go to the program, Alt+drag is the program's and Ctrl+drag selects a rectangle.
   pressed after it answer it. Since v0.76.0 it waits for 150 ms of silence (a held key repeats every 33 to 40 ms), and
   the same rule covers the first start, the hardware test, the console you get on leaving the assistant, password
   prompts and the call window (how the `osyr` commands ask is in [[osyr-cli]]).
+A paste that is still arriving is dropped up to its end mark, until 3 s pass with no byte, or 6 s after its start.
 
 ## Screenshots {#screenshots}
 

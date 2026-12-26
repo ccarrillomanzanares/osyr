@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: ec7a6ba9
+commit: f51e0b54
 ---
 
 ## Why this piece exists {#why}
@@ -83,7 +83,7 @@ Two suites grew with the end of a session. `tests/homekey_cases.py` goes through
 The shell guard has its own suites: `tests/shellguard_cases.py` (the reader and the backstop, with the account and wrapper lists kept whole against the image's files) and `tests/security_cases.py`, which opens a pty of its own to check that the kernel's fence really refuses every way to the chat's terminal and that an administrator line's leftovers are ended.
 
 Version v0.76.0 enlarges suites rather than adding them. `tests/editkeys_cases.py` now also tries the questions of the
-first start, the console, password prompts, held keys and the call window. `tests/otherbrowser_cases.py`,
+first start, the console, password prompts, held keys and the call window (there also pasted text). `tests/otherbrowser_cases.py`,
 `tests/otherbrowser_b_cases.py` and `tests/otherbrowser_engine_cases.py` cover Firefox as the browser: the launcher's
 modes, the open-only host and who may ask for "person-open", and where each open goes. {{file:tests/nolock.py}} gives a
 suite its own answer to "is the screen locked?", and a few suites were changed so that their result no longer depends on

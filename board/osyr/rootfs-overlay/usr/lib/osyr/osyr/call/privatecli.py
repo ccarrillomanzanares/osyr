@@ -9,11 +9,15 @@ Who is asked (docs/SECURITY.md, "Calls"):
   and the card are shown only at a terminal (and put in the clipboard, marked sensitive so the clipboard history
   does not keep them).
 """
+import codecs
 import json
 import os
-import re
+import select
+import signal
 import subprocess
 import sys
+import threading
+import time
 
 from .. import editkeys, yesno
 from ..result import Result, fail
@@ -21,6 +25,11 @@ from . import contacts as ct
 from . import private as pv
 from . import store
 from . import trust
+
+try:
+    import termios
+except ImportError:   # (a test machine without terminals)
+    termios = None
 
 NO_ROUTE = ("Ana has no email address and no OSYR call card. Tell the user: they can ask for a link with 'osyr call "
             "link' and send it themself, or add her address in Contacts.")
@@ -748,24 +757,210 @@ def window_question(state):
     return [("verify", call.get("peer"), str(state.get("code")))] if verify_asked(state) else []
 
 
-def typed_before(taken, answers):
+def typed_before(half, lines, answers):
     """Of what was typed before a question, what is not an answer to it (hang up and mute are never lost):
     (the finished lines, the unfinished one or "")."""
-    *lines, half = re.split(r"[\r\n]", taken.decode("utf-8", "replace"))
-
     def other(line):
         words = line.lower().split()
         return bool(words) and words[0] not in answers
     return [ln for ln in lines if other(ln)], half if other(half) else ""
 
 
+PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"
+ESCAPE_WAIT = 0.5   # (an escape sequence left unfinished, as Alt+[ does, is given up after this long)
+NOTE_TIME = 4.0     # (the notice of a dropped paste stays this long, also when the window is drawn again)
+
+
+class Keys:
+    """What is typed in the call window. The terminal is asked to mark what is pasted, and a paste is dropped whole:
+    it never answers a question and, the window having no text line, never works as a command. Keys are read one by one
+    (the line is edited and echoed here). A terminal that marks nothing (TERM dumb, no terminal) is read as before."""
+
+    def __init__(self, fd):
+        self.fd = fd
+        self.raw = False        # this reads key by key, and the terminal marks pastes
+        self.saved = None
+        self.line = ""          # begun, not finished with Enter
+        self.paste = editkeys.Paste()
+        self.pasted = False     # a paste was dropped: the window says so
+        self.note_until = 0.0
+        self.escape = None      # the escape sequence being read
+        self.escape_at = 0.0
+        self.tail = ""          # the end of what was pasted, to find its end mark
+        self.signals = {}
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    @property
+    def pasting(self):
+        """Between the marks of a paste."""
+        return self.paste.open
+
+    def tell_dropped(self):
+        self.pasted = True
+        self.note_until = time.monotonic() + NOTE_TIME
+
+    def late(self):
+        """A paste whose end mark did not come in time is over: what comes now is typed, and the window says so."""
+        self.paste.late = False
+        self.escape = None
+        self.tell_dropped()
+
+    def __enter__(self):
+        if termios is None or os.environ.get("TERM", "dumb") in ("dumb", ""):
+            return self
+        try:
+            self.saved = termios.tcgetattr(self.fd)
+            attrs = termios.tcgetattr(self.fd)
+        except (termios.error, OSError, ValueError):
+            return self
+        # (ISIG off: a pasted Ctrl+C is pasted text; the typed one is read below)
+        attrs[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+        attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
+
+        def gone(number, frame):
+            raise SystemExit(128 + number)
+        if threading.current_thread() is threading.main_thread():
+            for number in (signal.SIGTERM, signal.SIGHUP):
+                self.signals[number] = signal.signal(number, gone)
+        try:
+            termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
+        except (termios.error, OSError, ValueError):
+            return self
+        self.raw = True
+        self._write(PASTE_ON)
+        return self
+
+    def __exit__(self, *exc):
+        if self.raw:
+            self.raw = False
+            self._write(PASTE_OFF)
+            try:
+                termios.tcsetattr(self.fd, termios.TCSANOW, self.saved)
+            except (termios.error, OSError, ValueError):
+                pass
+        for number, handler in self.signals.items():
+            signal.signal(number, handler)
+        return False
+
+    def _write(self, text):
+        try:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+        except (OSError, ValueError):   # (the window is gone)
+            pass
+
+    def echo(self, text):
+        if self.raw:
+            self._write(text)
+
+    def feed(self, data, timed=True):
+        """Bytes of one read in -> the lines finished with Enter. timed=False: bytes read earlier (editkeys.fresh),
+        whose time has been watched already."""
+        done = []
+        now = time.monotonic()
+        if timed:
+            if self.paste.expired():
+                self.late()
+            if self.pasting and data == b"\x03":   # (pressed, not pasted: a paste does not come one such byte alone)
+                raise KeyboardInterrupt
+        self.paste.last = now
+        if self.escape is not None and now - self.escape_at > ESCAPE_WAIT:
+            self.escape = None
+        for ch in self.decoder.decode(data):
+            if self.pasting:
+                self.tail = (self.tail + ch)[-6:]
+                if self.tail == "\x1b[201~":
+                    self.paste.end()
+                continue
+            if ch == "\x1b":   # (it always starts anew: a sequence left unfinished never hides a paste's mark)
+                self.escape, self.escape_at = "", now
+                continue
+            if self.escape is not None:
+                # ESC [ ... final (arrows, the marks) or ESC O x; a lone ESC ends at the next key, which counts
+                if self.escape == "" and ch not in "[O":
+                    self.escape = None
+                elif self.escape == "O":
+                    self.escape = None
+                    continue
+                else:
+                    self.escape += ch
+                    if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
+                        if self.escape == "[200~":
+                            self.paste.begin()
+                            self.tail = ""
+                            self.tell_dropped()
+                        self.escape = None
+                    continue
+            if ch in "\r\n":
+                done.append(self.line)
+                self.line = ""
+                self.echo("\n")
+            elif ch in "\x03\x1c":
+                raise KeyboardInterrupt
+            elif ch == "\x04" and not self.line:
+                raise EOFError
+            elif ch in "\x7f\b\x15\x17":
+                kept = self.line[:-1] if ch in "\x7f\b" else ""
+                if ch == "\x17":
+                    words = self.line.rstrip()
+                    kept = words[:words.rfind(" ") + 1]
+                self.echo("\b \b" * (len(self.line) - len(kept)))
+                self.line = kept
+            elif ch >= " " or ch == "\t":
+                self.line += ch
+                self.echo(ch)
+        return done
+
+    def read(self, secs):
+        """Waits for keys -> the finished lines ([] when none), or None when nothing came."""
+        if not select.select([self.fd], [], [], min(self.paste.left(), secs) if self.pasting else secs)[0]:
+            if self.paste.expired():
+                self.late()
+            return None
+        data = os.read(self.fd, 1024)
+        return self.feed(data) if data else None
+
+    def say_dropped(self, prompt=""):
+        """The notice, on a line of its own; then the question's prompt and what was half typed, as they were."""
+        if self.pasted:
+            self.pasted = False
+            if prompt or (self.raw and self.line):
+                self.echo("\n")
+            print(pv.words("win_paste"), flush=True)
+            self.echo(prompt + self.line)
+
+    def redraw(self, text):
+        print("\033[2J\033[H" + text, flush=True)
+        if time.monotonic() < self.note_until:
+            print(pv.words("win_paste"), flush=True)
+            self.pasted = False
+        self.echo(self.line)
+
+    def ask(self, prompt):
+        """input() for a question in this window (what to share): a paste does not answer it."""
+        if not self.raw:
+            return yesno.typed(prompt)
+        self.line = ""
+        self._write(prompt)
+        while True:
+            lines = self.read(1.0)
+            self.say_dropped(prompt)
+            if lines:
+                return lines[0]
+
+
 def window_main(run=None):
     """osyr call window: shows the state until the call ends; h hangs up, m mutes."""
-    import select
-    import time
+    try:
+        with Keys(sys.stdin.fileno()) as keys:
+            return _window(keys, run)
+    except EOFError:   # (Ctrl+D)
+        return Result(True, "OK", {})
+
+
+def _window(keys, run):
     last = None
     asked = []   # the questions on the screen that a key may answer, in the order shown
-    half = ""    # a line begun before a question changed, which is not an answer to it
     while True:
         s = store.read_private(run)
         call = s.get("call") or {}
@@ -785,24 +980,33 @@ def window_main(run=None):
         early = []
         if changed:
             taken = bytearray()
-            if not question or editkeys.fresh(taken=taken):
+            paste = editkeys.Paste()   # (one wait for a paste, shared: what fresh waited out is not waited again)
+            if keys.pasting:
+                paste.open, paste.began, paste.last = True, keys.paste.began, keys.paste.last
+            if not question or editkeys.fresh(keys.fd, taken=taken, paste=paste):
                 asked = question
-            early, half = typed_before(half.encode() + bytes(taken), answers)
+            done = keys.feed(bytes(taken), timed=False)
+            if paste.late:
+                keys.paste.end()
+                keys.late()
+            early, keys.line = typed_before(keys.line, done, answers)
         if text != last or (changed and question == asked):
-            print("\033[2J\033[H" + text, flush=True)
+            keys.redraw(text)
             last = text
+        keys.say_dropped()
         for line in early:
-            window_line(line, s, question == asked and bool(question), run)
-        r, _, _ = select.select([sys.stdin], [], [], 1.0)
-        if r:
-            line, half = half + sys.stdin.readline(), ""
-            window_line(line, s, question == asked and bool(question), run)
-        elif not pv.private_pid(run):
+            window_line(line, s, question == asked and bool(question), run, keys.ask)
+        lines = keys.read(1.0)
+        keys.say_dropped()
+        if lines:
+            for line in lines:
+                window_line(line, s, question == asked and bool(question), run, keys.ask)
+        elif lines is None and not pv.private_pid(run):
             return Result(True, "OK", {})
         time.sleep(0.05)
 
 
-def window_line(line, state, asking, run=None):
+def window_line(line, state, asking, run=None, read=input):
     """One line of the person's in the call window; asking: its question is on the screen."""
     line = line.strip().lower()
     call = state.get("call") or {}
@@ -820,10 +1024,10 @@ def window_line(line, state, asking, run=None):
         pv.request("mute", run)
     elif line in ("c", "w"):     # camera / share a window: the person's own key (VIDEO-CALLS-PLAN 7.2;
         # not "s": that is yes in Spanish and Portuguese, the verify above)
-        video_key(line, call, state.get("pid"), run)
+        video_key(line, call, state.get("pid"), run, read)
 
 
-def video_key(key, call, pid, run=None):
+def video_key(key, call, pid, run=None, read=input):
     """c turns the camera on or off, w starts a share (with the picker, Cancel by default) or stops it: the key press
     in the call window is the person's yes (the assistant's keyboard tool never types into a terminal)."""
     from . import videocli
@@ -834,7 +1038,7 @@ def video_key(key, call, pid, run=None):
     if v.get("share"):
         pv.request("share", run, on=False)
         return
-    target = videocli.pick_window(pv.list_windows(), out=sys.stdout)
+    target = videocli.pick_window(pv.list_windows(), out=sys.stdout, read=read)
     if target:
         pv.request("share", run, on=True, target=target, token=pv.video_token("share", pid))
 

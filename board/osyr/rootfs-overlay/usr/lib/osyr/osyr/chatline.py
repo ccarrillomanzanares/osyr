@@ -18,6 +18,7 @@ import codecs
 import contextlib
 import os
 import select
+import signal
 import shutil
 import sys
 import threading
@@ -272,10 +273,21 @@ class TypeAhead:
         self.thread = None
         self.saved = None
         self.escape = None
-        self.pasting = False   # between the marks of a paste
+        self.paste = editkeys.Paste()
         self.burst_at = 0.0
         self.history = editkeys.History()
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    @property
+    def pasting(self):
+        """Between the marks of a paste."""
+        return self.paste.open
+
+    def _late(self):
+        """A paste whose end mark did not come in time is over: what comes now is typed."""
+        if self.paste.expired():
+            self.escape = None
+            print(editkeys.PASTE_LATE, flush=True)
 
     def _raw(self):
         if termios is None:
@@ -356,19 +368,37 @@ class TypeAhead:
     def _collect(self, enter=True):
         """What is waiting, and the rest of a paste cut in the middle, into the line; the finished lines out. The lock
         is held and the terminal is still ours."""
-        lines = []
+        lines, pressed = [], []
         end = time.monotonic() + 2
-        while self.saved is not None and time.monotonic() < end:
-            try:
-                if not select.select([self.fd], [], [], 0.3 if self.pasting else 0.03)[0]:
+        # Ctrl+C ends the wait for a paste at once, then does what it does where this was called from (nothing while a
+        # turn is cleaned up, which holds it off)
+        before = None
+        if threading.current_thread() is threading.main_thread():
+            before = signal.getsignal(signal.SIGINT)
+            if before is not None:
+                signal.signal(signal.SIGINT, lambda *_: pressed.append(1))
+        try:
+            while self.saved is not None and not pressed and (self.pasting or time.monotonic() < end):
+                self._late()
+                try:
+                    wait = min(self.paste.left(), 0.1) if self.pasting else 0.03
+                    if not select.select([self.fd], [], [], wait)[0]:
+                        if self.pasting:
+                            continue
+                        break
+                    data = os.read(self.fd, 1024)
+                except (OSError, ValueError):
                     break
-                data = os.read(self.fd, 1024)
-            except (OSError, ValueError):
-                break
-            if not data:
-                break
-            lines += self.feed(data, enter)
-        self.pasting, self.escape = False, None
+                if not data:
+                    break
+                lines += self.feed(data, enter)
+        finally:
+            if before is not None:
+                signal.signal(signal.SIGINT, before)
+        self.paste.end()
+        self.escape = None
+        if pressed and before is not None and before != signal.SIG_IGN:
+            signal.raise_signal(signal.SIGINT)
         return lines
 
     def _loop(self):
@@ -397,12 +427,17 @@ class TypeAhead:
         """Keys in (bytes, one read); the finished lines out. The line being written is in self.buf. enter=False: no
         line is finished, whatever comes."""
         done = []
+        self._late()
         chars = self.decoder.decode(data)
+        self.paste.last = time.monotonic()
         now = time.monotonic()
         alone = enter and len(chars) == 1 and now - self.burst_at >= self.BURST
         if len(chars) > 1:
             self.burst_at = now
         for ch in chars:
+            if ch == "\x1b":   # (it always starts anew: a sequence left unfinished never hides a paste's mark)
+                self.escape = ""
+                continue
             if self.escape is not None:
                 # ESC [ ... final (arrows, Home, Delete...) or ESC O x; a lone ESC ends at the next key, which counts
                 if self.escape == "" and ch not in "[O":
@@ -414,14 +449,12 @@ class TypeAhead:
                     self.escape += ch
                     if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
                         if self.escape in ("[200~", "[201~"):
-                            self.pasting = self.escape == "[200~"
+                            self.paste.begin() if self.escape == "[200~" else self.paste.end()
                             self.history.typing = False   # (a paste is one step for Ctrl+Z)
                         self.escape = None
                     continue
             was = self.buf
-            if ch == "\x1b":
-                self.escape = ""
-            elif ch in "\r\n" and (self.pasting or not alone):
+            if ch in "\r\n" and (self.pasting or not alone):
                 if self.buf and not self.buf.endswith(" "):
                     self.buf += " "
             elif self.pasting and (ch < " " or ch == "\x7f") and ch != "\t":

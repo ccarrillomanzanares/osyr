@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: acf38471
+commit: f51e0b54
 ---
 
 ## Why this piece exists {#why}

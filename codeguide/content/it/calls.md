@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -259,6 +259,7 @@ per la domanda che era sullo schermo quando il tasto è stato premuto: `y` per v
 `d` (negare), `r N` o `q N` (rimuovere). Quando cambia la persona o la cosa di cui si chiede, ciò che era stato digitato
 prima viene scartato come risposta (viene letto, non buttato via, così un riattacco o un silenziamento non si perdono mai),
 e finché continuano ad arrivare tasti nulla risponde ancora alla nuova domanda.
+Un testo incollato viene scartato per intero e non risponde mai alle domande della finestra né vale come `h` o `m`; la finestra dice che non è stato preso.
 
 ## Chiamate di gruppo {#group}
 

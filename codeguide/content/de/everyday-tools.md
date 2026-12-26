@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 4d608411
+commit: 19c7b000
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -175,6 +175,7 @@ das Warten neu beginnen. Geschlossen oder unbeantwortet (`PROMPT_WAIT`, 60 s) is
 Modell nichts. `marker_hold` hält `prompt.up`, solange ein Fenster dieser Art offen ist. `vault_id` ist der Prozess des
 offenen Tresors (seine pid und Startzeit, solange er die Sperre von `vault.pid` hält): Der Chat bewahrt ein „ja für
 diese Seite“ damit auf, also endet das Ja, wenn der Tresor sperrt und dieser Prozess endet.
+Die Fenster des Tresors bitten das Terminal, Eingefügtes zu markieren, und markiert Eingefügtes zählt nie als die Taste.
 
 **Persönliche Zertifikate.** Manche Seiten (meist Behörden) erkennen eine Person beim TLS-Handshake an einem Zertifikat statt an einem Passwort. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den Passwörtern in derselben verschlüsselten Datei, und der Browser fragt nur über das Fenster des Tresors nach einem:
 

@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -258,6 +258,7 @@ per a la pregunta que hi havia a la pantalla quan es va prémer la tecla: `y` pe
 `r N` o `q N` (treure). Quan canvia sobre qui o sobre què es pregunta, el que s'havia escrit abans es descarta com a resposta (es
 llegeix, no s'esborra de la memòria intermèdia, de manera que mai no es perd un penjar o un silenciar), i mentre continuen arribant tecles res no respon encara la
 pregunta nova.
+Un enganxat es descarta sencer i mai no respon les preguntes de la finestra ni val com a `h` o `m`; la finestra avisa que no l'ha agafat.
 
 ## Trucades de grup {#group}
 

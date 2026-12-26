@@ -4204,3 +4204,21 @@ scheme and port, and every way a conversation is loaded; a tab number is bound t
 After a second review: a tab switch or close on Firefox is always asked; the note about the last chat and `memory chat`
 bring the saved record; a button's risk word counts anywhere (links keep the action rule); addresses without a scheme,
 one question per call, an agreed address not asked again.
+
+## A paste never answers in the call window (26 Dec 2026)
+
+The call window asks the terminal to mark pastes and reads key by key (`privatecli.Keys`): a paste is dropped whole,
+also split across reads or without its end mark (3 s with no byte ends it), and the window says so. That covers admit,
+verify, remove, the share picker and h/m. The mode is put back on every way out. A terminal that marks nothing (TERM
+dumb) is read as before. Cases in `tests/editkeys_cases.py` (pty); **not tried on a real desktop or a built image.**
+After review: a paste ends at its end mark, after 3 s with no byte (`editkeys.PASTE_QUIET`; foot may wait 2 s for each
+piece) or 6 s after its start mark whatever arrives (`PASTE_MAX`); when time ends it the person is told and what comes
+next is typed. The same in `editkeys.fresh`, the typing during a turn, `osyr-ask`, the call window and the vault's
+single-key windows, which now ask the terminal to mark pastes (the master-key field does not: pasting there still works).
+An unfinished escape sequence no longer hides a paste's mark.
+
+Known, not fixed:
+- A slow paste from a terminal that sends no marks still answers `yesno.typed`.
+- Where GNU readline reads the line (the chat's prompt and questions, `yesno.typed`), a paste whose end mark never comes
+  is waited for with no bound, and Ctrl+C did nothing while it was (pty, 26 Dec 2026). `osyr-diag`'s `read -e` is bash's
+  line editor and was not tried.

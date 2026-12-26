@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -162,6 +162,7 @@ Bildschirm stand, als die Taste gedrückt wurde: `y` zum Verifizieren und in ein
 `r N` oder `q N` (entfernen). Wechselt, nach wem oder wonach gefragt wird, gilt das vorher Getippte nicht mehr als Antwort
 (es wird gelesen, nicht einfach aus dem Puffer gelöscht, damit ein Auflegen oder Stummschalten nie verloren geht), und solange weiter Tasten
 ankommen, beantwortet noch nichts die neue Frage.
+Eingefügter Text wird ganz verworfen und beantwortet nie die Fragen des Fensters und wirkt auch nicht als `h` oder `m`; das Fenster sagt, dass er nicht angenommen wurde.
 
 ## Gruppenanrufe {#group}
 

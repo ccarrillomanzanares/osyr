@@ -27,6 +27,14 @@ UNDO, REDO = "\x1a", "\x19"   # Ctrl+Z, Ctrl+Y
 # (never Exception: a signal's handler may raise its own while these run, and it must go on)
 NOT_A_TERMINAL = (OSError, ValueError, AttributeError) + ((termios.error,) if termios else ())
 KEEP = 200                    # changes kept
+PASTE_START, PASTE_END = b"\x1b[200~", b"\x1b[201~"
+# A paste ends at its end mark, or after this long with no byte at all (the mark is lost). Not shorter: foot sends the
+# start mark at once and may wait 2 s for each piece from whoever holds the clipboard (foot, selection.c).
+PASTE_QUIET = 3.0
+# ...and at most this long after its start mark, whatever arrives: every byte restarts the silence, so keys pressed
+# after a lost end mark would never count. A real paste is over well before; what comes later is typed keys.
+PASTE_MAX = 6.0
+PASTE_LATE = "[the paste did not end: it was not taken; what you type counts now]"
 _KEPT = []                    # what readline calls must stay alive
 
 
@@ -83,39 +91,95 @@ def no_suspend(fd=None):
                 pass
 
 
-def fresh(fd=None, quiet=0.15, limit=5.0, taken=None):
+class Paste:
+    """A paste being waited out: from its start mark to its end mark, or until PASTE_QUIET with no byte or PASTE_MAX
+    since the start (then `late` is set, and the person is told)."""
+
+    def __init__(self):
+        self.open, self.late = False, False
+        self.began = self.last = 0.0
+        self.tail = b""
+
+    def begin(self):
+        self.open = True
+        self.began = self.last = time.monotonic()
+
+    def end(self):
+        self.open, self.tail = False, b""
+
+    def see(self, data):
+        """Follows the marks in bytes as they were read."""
+        data = self.tail + data
+        start, end = data.rfind(PASTE_START), data.rfind(PASTE_END)
+        self.tail = data[-5:]   # (a mark cut by the read; too short to hold a whole one, which would count twice)
+        self.last = time.monotonic()
+        if start > end:
+            self.begin()
+        elif end > start:
+            self.open = False
+
+    def left(self):
+        """Seconds it is still waited for."""
+        return max(0.0, min(self.last + PASTE_QUIET, self.began + PASTE_MAX) - time.monotonic())
+
+    def expired(self):
+        """True once, when an open paste's time is over."""
+        if self.open and self.left() <= 0:
+            self.open, self.late, self.tail = False, True, b""
+            return True
+        return False
+
+
+def fresh(fd=None, quiet=0.15, limit=5.0, taken=None, paste=None):
     """Just before a question: drops the keys and the pasted text that are waiting, and what is still coming of a long
     paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no.
     quiet: a held key repeats every 33 to 40 ms, and gaps of 70 to 80 ms were measured, so 50 ms took a held key for
     released; 150 ms is not noticed before a question.
+    A paste whose start mark is among them is dropped up to its end mark, or until its time is over (Paste). paste: the
+    caller's, which may be open already; the caller then says when it ended by time (paste.late), else this does.
+    Ctrl+C stops the wait as it stops anything else.
     taken: a bytearray that gets what is dropped, for a caller that must not lose all of it (the call window)."""
     old = None
+    own = paste is None
+    paste = paste or Paste()
     try:
         fd = sys.stdin.fileno() if fd is None else fd
         old = termios.tcgetattr(fd)
         attrs = termios.tcgetattr(fd)
         attrs[3] &= ~(termios.ICANON | termios.ECHO)   # (in line mode an unfinished line is not seen waiting)
         attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
-        how = termios.TCSAFLUSH if taken is None else termios.TCSANOW
-        termios.tcsetattr(fd, how, attrs)
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)   # (nothing flushed unread: a paste's start mark is seen)
         end = time.monotonic() + limit
-        while select.select([fd], [], [], quiet)[0]:
-            if time.monotonic() > end:
+        while not paste.expired():
+            if not select.select([fd], [], [], paste.left() if paste.open else quiet)[0]:
+                if paste.open:
+                    continue
+                break
+            if time.monotonic() > end and not paste.open:
                 return False
-            if taken is None:
-                termios.tcflush(fd, termios.TCIFLUSH)
-                continue
             got = os.read(fd, 1024)
             if not got:
                 break
-            taken += got
+            if paste.open and got == b"\x03":   # (a terminal that does not make it a signal: the call window's)
+                raise KeyboardInterrupt
+            if taken is not None:
+                taken += got
+            paste.see(got)
+            if paste.open:
+                end = time.monotonic() + limit
+        if own and paste.late:
+            try:
+                os.write(fd, f"\r\n{PASTE_LATE}\r\n".encode())
+            except OSError:
+                print(PASTE_LATE, file=sys.stderr)
         return True
     except NOT_A_TERMINAL:
         return True   # (nothing typed or pasted comes this way: a pipe, a test)
     finally:
         if old is not None:
-            try:
-                termios.tcsetattr(fd, termios.TCSAFLUSH if taken is None else termios.TCSANOW, old)
+            try:   # (after a paste that ended by time, what waits is the person's: not flushed)
+                how = termios.TCSAFLUSH if taken is None and not paste.late else termios.TCSANOW
+                termios.tcsetattr(fd, how, old)
             except NOT_A_TERMINAL:
                 pass
 

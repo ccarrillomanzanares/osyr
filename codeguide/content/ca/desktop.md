@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: ccd2d8a5
+commit: 19c7b000
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -179,6 +179,7 @@ anant al programa, Alt+arrossegar és del programa i Ctrl+arrossegar selecciona 
   premudes després la responen. Des de la v0.76.0 espera 150 ms de silenci (una tecla mantinguda es repeteix cada 33 a 40 ms), i
   la mateixa regla val per a la primera arrencada, la prova de maquinari, la consola que surt en deixar l'assistent, les
   peticions de contrasenya i la finestra de trucada (com pregunten les ordres `osyr` és a [[osyr-cli]]).
+Un enganxat que encara arriba es descarta fins a la seva marca de final, fins que passin 3 s sense cap byte, o 6 s des del seu començament.
 
 ## Captures de pantalla {#screenshots}
 

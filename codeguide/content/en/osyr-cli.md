@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: d2b0ab14
+commit: b957c53b
 ---
 
 ## Why this piece exists {#why}
