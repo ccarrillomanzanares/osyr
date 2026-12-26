@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: fc5e42b8
+commit: 5847060c
 ---
 
 ## Porque existe esta peça {#why}
@@ -189,7 +189,7 @@ cada uma apanhou uma imagem real construída mal. Mais ou menos pela ordem do sc
 1. **Fins de linha e modos.** Os scripts editados no Windows podem chegar com fins de linha CRLF, e a sua primeira
    linha falha então. O script remove `\r` dos programas `osyr`, dos ficheiros Python do pacote `osyr` e do perfil da
    shell, e só depois define o bit de execução. Os programas compilados são ignorados nesta passagem: remover bytes
-   0x0d estragou um nas versões 0.54 e 0.55. As pastas `__pycache__` antigas são apagadas.
+   0x0d estragou um nas versões 0.54 e 0.55. As pastas `__pycache__` antigas são apagadas. Também instala `scripts/sign-release.sh` como `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
 2. **Os ficheiros de shell de cada pessoa.** Copia `usr/share/osyr/skel/` para `/home/osyr` (a pessoa da pen USB) e
    para `/etc/skel` (com o que começa a pasta pessoal de cada nova pessoa). Pára se faltar `/etc/skel/.bash_profile`.
    Veja [[install-and-first-start]].

@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: fc5e42b8
+commit: 5847060c
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -179,7 +179,7 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 1. **Finals de línia i modes.** Els scripts editats a Windows poden arribar amb finals de línia CRLF, i llavors la seva
    primera línia falla. L'script treu `\r` dels programes `osyr`, dels fitxers Python del paquet `osyr` i del perfil
    del shell, i només després posa el bit d'executable. Els programes compilats s'ometen en aquest pas: treure bytes 0x0d en va
-   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren.
+   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren. També instal·la `scripts/sign-release.sh` com a `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
 2. **Els fitxers de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona del llapis USB) i a
    `/etc/skel` (amb el que comença la carpeta personal de cada persona nova). S'atura si falta `/etc/skel/.bash_profile`. Vegeu
    [[install-and-first-start]].

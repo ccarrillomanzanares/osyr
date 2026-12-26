@@ -3,7 +3,7 @@ id: osyr-cli
 title: Il comando osyr e le sue risposte JSON
 short: Il comando osyr
 summary: Un solo comando per la persona e per l'assistente: come cli.py smista verso ogni spazio, la forma del risultato che ogni comando restituisce, l'aiuto per il modello e la traccia che ogni esecuzione lascia.
-commit: 1e038eea
+commit: 5847060c
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -129,7 +129,7 @@ la chat chiede aiuto a `cli.py` solo quando serve:
   sotto-comandi e le opzioni, ciascuno con il testo di aiuto del parser, tagliato a 1.500 caratteri. Nasconde ciò che
   il modello non deve vedere: le opzioni il cui nome corrisponde a `HIDDEN_OPTION` (`password`, `key`, `secret`,
   `token`, `insecure`, `yes`, `confirm`, `elevated`) e i passi che il sistema esegue da solo (un testo di aiuto che
-  inizia con `(at boot)`, `(emergency` o `(desktop start)`, oppure soppresso).
+  inizia con `(at boot)`, `(emergency` o `(desktop start)`, oppure soppresso). Anche i comandi propri del manutentore (un testo di aiuto che inizia con `(maintainer)`) sono esclusi.
 
 La chat usa questi tre in `osyr-chat` (le chiamate `osyr_cli`, vedi [[assistant]]); il nome dello strumento nella
 traccia è costruito da `command_words`, che tiene solo i nomi dei sotto-comandi, mai un argomento.

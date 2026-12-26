@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: ccd2d8a5
+commit: 5847060c
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -121,7 +121,7 @@ al loro posto (`write_file`), così uno script non è mai scritto a metà. Il co
 (`CURRENT`), viene sostituito allo stesso modo da `write_current`, scaricato sul disco insieme alla sua cartella, così un'interruzione di corrente lascia
 il vecchio commit o il nuovo, mai un file vuoto. Nulla sotto `home/` viene letto o scritto: root non lavora mai nella
 cartella di una persona (`USER_AREA`). Le modifiche che richiedono una nuova immagine (kernel, `package/`, la [[glossary#defconfig|defconfig]]) vengono solo elencate
-(`IMAGE_PATHS`).
+(`IMAGE_PATHS`; lo script di firma della versione è uno di questi).
 
 Poi `go_live` chiede a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} cosa deve succedere perché non serva
 un riavvio:
@@ -316,7 +316,9 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
    gli oggetti (`files_build`, che chiama `scripts/image-files.py`). La chiave **non** è sul server: il manifest viene
    scritto *non firmato*; lo script annota la versione in attesa (versione, commit e lo sha256 del manifest) in
    `build/pending-release`, stampa che cosa eseguire e si ferma.
-3. **Firma, sul computer del proprietario.** `sh sign-release.sh` senza argomenti legge quella nota dal server (tre
+3. **Firma, sul computer del proprietario.** Su un computer con OSYR il proprietario esegue `osyr release sign`: l'immagine contiene
+   lo script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} lo esegue, solo per una persona a un
+   terminale; l'assistente non può). Altrove è `sh sign-release.sh`. Senza argomenti lo script legge quella nota dal server (tre
    righe, ciascuna controllata nella sua forma esatta); i valori si possono anche scrivere. La chiave si cerca in `~/.ssh`,
    poi in `~/osyr-keys`. {{file:scripts/sign-release.sh}} scarica quindi il commit da GitHub, lo mostra e
    chiede. Firma il tag `vX.Y.Z` (con "OSYR vX.Y.Z" e lo sha256 dell'immagine all'interno) e il manifest, verifica entrambi

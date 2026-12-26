@@ -3,7 +3,7 @@ id: updates
 title: Actualitzacions: codi signat i imatges noves del sistema
 short: Actualitzacions
 summary: Com arriba una versió nova a un ordinador: etiquetes de git signades per al codi, un manifest signat per a la imatge, la còpia fitxer a fitxer a l'altra ranura, l'arrencada de prova i el camí de tornada.
-commit: ccd2d8a5
+commit: 5847060c
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -121,7 +121,7 @@ lloc (`write_file`), de manera que un script mai no queda mig escrit. El commit 
 (`CURRENT`), es substitueix de la mateixa manera amb `write_current`, buidat al disc amb la seva carpeta, de manera que un tall de corrent deixa
 el commit antic o el nou, mai un fitxer buit. No es llegeix ni s'escriu res de sota `home/`: root no treballa mai a
 la carpeta d'una persona (`USER_AREA`). Els canvis que necessiten una imatge nova (kernel, `package/`, el [[glossary#defconfig|defconfig]]) només es llisten
-(`IMAGE_PATHS`).
+(`IMAGE_PATHS`; l'script de signatura de la versió n'és un).
 
 Després `go_live` pregunta a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} què ha de passar perquè no calgui
 reiniciar:
@@ -316,7 +316,9 @@ Aquesta part s'executa al servidor de compilació i a l'ordinador del propietari
    els objectes (`files_build`, que crida `scripts/image-files.py`). La clau **no** és al servidor: el manifest s'escriu
    *sense signar*; l'script anota la versió que espera (versió, commit i el sha256 del manifest) a
    `build/pending-release`, imprimeix què cal executar i s'atura.
-3. **Signar, a l'ordinador del propietari.** `sh sign-release.sh` sense arguments llegeix aquesta nota del servidor (tres
+3. **Signar, a l'ordinador del propietari.** En un ordinador amb OSYR, el propietari executa `osyr release sign`: la imatge porta
+   l'script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} l'executa, només per a una persona en
+   un terminal; l'assistent no pot). En els altres és `sh sign-release.sh`. Sense arguments, l'script llegeix aquesta nota del servidor (tres
    línies, cadascuna comprovada en la seva forma exacta); els valors també es poden escriure. La clau es busca a `~/.ssh`
    i després a `~/osyr-keys`. {{file:scripts/sign-release.sh}} baixa llavors el commit de GitHub, el mostra i
    pregunta. Signa l'etiqueta `vX.Y.Z` (amb «OSYR vX.Y.Z» i el sha256 de la imatge a dins) i el manifest, verifica tots dos
