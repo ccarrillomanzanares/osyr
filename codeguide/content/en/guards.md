@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: f308ef70
+commit: 6661e780
 ---
 
 ## Why this piece exists {#why}
@@ -90,7 +90,7 @@ names it would send to the network that the person did not type (`sends`).
    peeled off (`strip_wrappers`; `sudo` sets `root`; an assignment other than a language or terminal setting makes the
    command ask). Then a long chain of checks, among them: editors and other
    programs that need a keyboard; shells with `-c` (the inner command is classified); people and sync
-   commands, `osyr-diag`, the browser's tab bar and pinned tabs (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), the browser's file chooser (`osyr-file-pick`, [[falken-apps#basics]]) and the call's camera and screen share (`USER_ONLY`); signing a release (`osyr release sign` and its script, `USER_ONLY`); `osyr` itself (it goes through the
+   commands, `osyr-diag`, the browser's tab bar and pinned tabs (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), the browser's file chooser (`osyr-file-pick`, [[falken-apps#basics]]) and the call's camera and screen share (`USER_ONLY`); running `osyr release sign` or its script, and `ssh-keygen -Y sign` (`USER_ONLY`; reading the script is not refused); `osyr` itself (it goes through the
    `osyr` tool); package managers (OSYR has no `apt`; the hint says to use `/update` and the box, [[the-box]]); the
    clipboard and the screen (each has its own tool); disks, boot and `cryptsetup`; `kill`; `systemctl`; [[glossary#setuid|setuid]] bits;
    archives, printing, scanning, PDF forms and opening a file (redirected to the `osyr` tools).
@@ -148,7 +148,7 @@ It has three sets:
 
 | Set | Examples | What happens |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]), Firefox's cache (`~/.cache/mozilla`), podman's settings (`~/.config/containers`) | never read, never changed by the assistant |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, `~/osyr-keys`, password stores, `/etc/shadow`, `/etc/ssh`, Wi-Fi keys, shell histories, OSYR's own settings and conversations (`~/.config/osyr`, `~/.local/state/osyr`), the session's `/run/user/<uid>/osyr`, the folders where the other browser finds programs to run (`~/.mozilla/native-messaging-hosts` and its kin, [[the-box#other-browser]]), Firefox's cache (`~/.cache/mozilla`), podman's settings (`~/.config/containers`) | never read, never changed by the assistant |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, sway and systemd user config, `~/.local/bin`, `~/.ssh/config`, and every file the session runs from the home (`SESSION_FILES`, `SESSION_DIRS`, also read-only in the box, [[the-box#session-files]]) | read freely; a write always asks, with a warning line |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | writes are blocked |
 
@@ -186,7 +186,7 @@ time, for:
 
 - administrator commands (`sudo`) and anything that cannot be analysed;
 - lines that change things with more than one program;
-- programs whose arguments can run or send anything (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `rsync`, `dd`...);
+- programs whose arguments can run or send anything (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
 - the home folder itself, anything outside the user zone, hidden or login places, and `.git` folders;
 - `git` commands that are asked about because of the repository's settings.
 
@@ -252,6 +252,7 @@ under `sudo` with `--elevated`.
 
 One fact caused two risks: a command of the model shares the chat's terminal with the person. A line could print a fake password question there or read the keys typed, and a job an administrator line left running could use the password sudo remembers for that terminal. Since v0.65.0 four layers answer this.
 
+- **No key agent.** A line is started without `SSH_AUTH_SOCK` and `SSH_AGENT_PID`: the person's SSH agent would sign without asking for a passphrase.
 - **A line without administrator rights is fenced by the kernel.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} builds a Landlock ruleset that allows everything except the terminal devices (`/dev/pts`, `ptmx`, `tty`, and the chat's own console or serial device, found by its device number); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} applies it, with `no_new_privs`, just before bash starts. The kernel judges the file a path ends at, so no way of spelling a path gets round it. Where Landlock is missing or the launcher fails, the line does not run unless the person is asked about that very line, with no "always". The price: programs that make a terminal of their own (`tmux`, `screen`, `script`, `ssh -t`) and setuid helpers (`swaylock` or `podman` by hand) do not work from the assistant's shell; the `osyr` tools for the lock and the box are not fenced.
 - **A line with administrator rights keeps the terminal**, because sudo needs it, so no fence is possible. `terminal_reach` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} refuses what it can read: a word that is or may be a terminal device (also built with variables, patterns, links or `$(...)`), and `sudo -S` and `-A`. This check is not complete; the person's approval of the line they are shown is the control.
 - **Each administrator line runs in a control group of its own** (`_admin_line` and `end_line` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): it is started through `systemd-run --user --scope`. When the line ends, or times out, or is interrupted, the chat makes the kernel end everything in the scope (`cgroup.kill`), sweeps the terminal's session for what the line started (`sweep`, `strays`), and runs `sudo -k`. Nothing an administrator line leaves keeps running or keeps the password, and that is why `task` and `minutes` no longer carry between two administrator shell commands. On the image, if no scope can be made the line is refused; a leftover that cannot be killed makes the next administrator line refuse. The chat itself is not dumpable (`protect_self`).
