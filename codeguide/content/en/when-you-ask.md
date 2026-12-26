@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 2abd9e81
+commit: 3e6b7716
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -55,14 +55,17 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 
 ## One tool call runs {#tool}
 
-6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) first
+6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) hands the
+   call to `Agent.checked_tool` and afterwards notes what it read in the person's Firefox
+   ([[assistant#after-firefox]]). `checked_tool` first
    checks the call against the turn: if you already said no to exactly this call in this turn, it goes back at once as
    `USER_DECLINED` ("do not ask again"). After the call runs, if the same call gave the same result before, the model
    gets `REPEATED` instead of the result. After `MAX_REPEATS` (2) of those the turn ends. Since v0.73.0 a quiet read of
    an application that gives the same result as earlier in the conversation also gets a short "same as before"
    ([[assistant#same-as-before]]), and opening one more application while another opened for this message is still
    unused is refused with `APP_NOT_OPENED` ([[assistant#hops]]). This is how the fixed code stops a small model from going round in
-   circles.
+   circles. After a page was read in Firefox, a call that holds a web address which could carry it away is asked about
+   first (`Agent.other_addresses`).
 7. `Agent._run_tool` finds the handler for the tool name. For `osyr` it is `tool_osyr` in `osyr-chat`, which calls
    `run_osyr` and then `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
 8. Before anything runs, `_run_osyr_args` applies refusals in a fixed order. The ones that matter here:

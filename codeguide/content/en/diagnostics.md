@@ -31,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: acf38471
+commit: a28f6915
 ---
 
 ## Why this piece exists {#why}
@@ -294,12 +294,14 @@ The self-test cannot check everything: whether a beep was heard, whether a USB s
 screen works. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} is a guided test for a real machine. It does by itself all it can and
 asks the person only what needs eyes or ears. The list is `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (it runs the tests of `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` and `dictation`; a reminder is checked too. The `web` test also checks that the browser's
+`battery`, `usb`, `lock` and `dictation`; a reminder is checked too. The `web` test sets `OSYR_BROWSER_KEEP=cog`: it
+tests the Falken browser even when Firefox is installed. The `web` test also checks that the browser's
 windows are one on show on workspace 2 and the others in the scratchpad, and that a page that goes to another site, back and
 there again still shows each page (`web-cross-site`; [[falken-apps#tabbar]]).
 
 Each test calls `record` with `ok`, `warn`, `fail` or `skip`. A question is asked by `ask`, which returns "nobody
-there" under `--auto` or when there is no terminal, and then the test is skipped, never failed. At the end the
+there" under `--auto` or when there is no terminal, and then the test is skipped, never failed. Since v0.76.0 only keys pressed after a question answer it, and where
+Enter would mean yes, keys that do not stop count as no. At the end the
 result goes to `~/.local/state/osyr/hwtest/` as `last.json`, `last.txt` and a dated copy, and the program offers to
 send it through `osyr-diag --no-screenshots --quick`.
 
@@ -314,7 +316,7 @@ browser answers `PAGE_NOT_READY` (its engine is still starting), the page usuall
 `read_until` reads it again for up to `READY_WAIT` (150 seconds) until the page's own words are there. A browser that
 is not open, an error page or a page that never comes still fail.
 
-The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check until the page reports the sound (at most `SOUND_WAIT` = 20 seconds after the press; "AUDIO blocked" fails at once), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
+The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check asks the person to click "Play sound" on the page (the browser starts sound only after a real click), waits at most `CLICK_WAIT` = 90 seconds for it and then at most `SOUND_WAIT` = 20 seconds for the sound ("AUDIO blocked" fails at once; no click, or `--auto`, is `skip`), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
 
 ## The problem report: `osyr-diag` {#diag}
 

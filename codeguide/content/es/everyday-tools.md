@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 4d608411
+commit: 1a440695
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -43,7 +43,7 @@ Las secciones siguientes siguen el orden de la tabla.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} es la herramienta de archivos sencilla: `osyr files find PALABRAS [--in CARPETA] [--content]`, `list`, `read [--from N]`
 y `undo`. Es **de solo lectura**. Trabaja en la carpeta personal, en los discos montados, en `/tmp` y en `/usr/share/osyr`
 (`ALLOWED`), y nunca lee los lugares ocultos que enumera `zones.py` (claves, contraseñas, el estado propio de OSYR), aunque se
-lo pidan. Una lectura devuelve unos `CHUNK` (3.000) caracteres cada vez para que un modelo pequeño pueda manejarlos, y lee los PDF
+lo pidan. También rechaza un archivo que empieza como una clave privada, esté donde esté. Una lectura devuelve unos `CHUNK` (3.000) caracteres cada vez para que un modelo pequeño pueda manejarlos, y lee los PDF
 con `pdftotext`. Con un proveedor de modelo remoto, el chat pregunta antes de enviar fuera el contenido de un archivo. `files undo`
 devuelve la versión anterior del último archivo que cambió el asistente (el código que hace esos cambios, `edits.py`,
 está en [[guards]]).
@@ -157,6 +157,7 @@ para el chat no responde nada y vuelve a empezar la espera. Cerrada o sin respue
 responder, y eso no le dice nada al modelo. `marker_hold` mantiene `prompt.up` mientras haya alguna ventana de este tipo.
 `vault_id` es el proceso de la bóveda abierta (su pid y su hora de inicio mientras tiene el cierre de `vault.pid`): el
 chat guarda con él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
+Las ventanas de la bóveda piden al terminal que marque lo pegado, y un pegado marcado nunca cuenta como la tecla.
 
 **Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
 

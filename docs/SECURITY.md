@@ -832,8 +832,17 @@ While the chat answers (`chatline.TypeAhead`), only an Enter pressed by itself s
 line breaks inside a paste, marked or not (several characters read at once), are spaces. A question that approves
 something is answered only by keys pressed after it is on the screen: the chat (`typed_answer`), the `osyr` commands
 (`yesno.typed`), `osyr-install` and `osyr-diag` drop what was waiting, and the rest of a long paste, just before they
-ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at the question waits for Enter. The
-floating prompt's questions keep the vault's rule (one letter pressed alone). What stays: text pasted while another
+ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at the question waits for Enter. So do
+`osyr-firstboot` and `osyr-hwtest`, and OSYR's password prompts with stars (`term.read_password`; `getpass`'s drop what
+was waiting themselves). The start-up window (`osyr-console`) does it before its question, where a paste waits for
+Enter, and before the shell it opens when the first start is left unfinished. The call window takes "y = verify", a
+group's admit or deny and remove only for the question and the list on the screen: when they change, answers that wait
+are dropped, and hang up and mute are kept. The quiet time is 150 ms. The floating prompt's questions keep the vault's
+rule (one letter pressed alone). Not covered: a paste made at the call window's question itself (plain lines, its own
+line break answers). A paste or a key that begins after a password prompt is on the screen answers that prompt; what
+is left of it (a second line for "Repeat it") is dropped before the next one, unless it arrives after that one. Also
+a key held from before a question whose repeat starts after the 150 ms; the
+typed-back recovery phrase (a stale line cannot know it). What stays: text pasted while another
 program runs in a terminal goes to that program, and what it leaves unread runs when the shell's prompt returns; a
 shell that is not OSYR's (a box's `sh`, a remote computer's) and a program with a question of its own follow their own
 rules; a box's bash has OSYR's keys only when it is opened with `osyr box shell`.
@@ -954,7 +963,22 @@ signatures again before it publishes (`scripts/publish.sh img`). Its public half
 offline, are in the repository (`board/osyr/rootfs-overlay/etc/osyr/update-signers`). Their fingerprints, to
 compare by another way (`ssh-keygen -lf`): `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` (osyr-release-2026) and
 `SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` (the spare). The first key, which was a file on the build server, signed up to
-v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. The server can still try
+v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. On an OSYR computer the script
+is in the image (`/usr/lib/osyr/sign-release.sh`) and run with `osyr release sign`, by the person at a terminal.
+Refused to the assistant (`USER_ONLY`): the command (without a terminal, in the assistant's session, in the chat's
+`osyr` tool and in the shell, however it is written or wrapped), running the installed script, and
+`ssh-keygen -Y sign` with any key (`shellguard.signing_run`; reading the script, which is public, is not refused). Other
+ways to use a key ask the person (a copy of the script under another name, `gpg`, `ssh-add`, `git tag -s`, code of an
+interpreter), so this is not a guarantee that nothing is ever signed. **What protects the release key is its
+passphrase**: it must have one, and it must not be loaded into an agent that the assistant's programs can reach. The
+assistant's command lines are started without `SSH_AUTH_SOCK` and `SSH_AGENT_PID` (`shell.line_env`), which does not
+stop a program the person said yes to from finding an agent's socket. No "always" is saved for
+`ssh-keygen`, `ssh-add` or `gpg`. The key belongs in `~/.ssh`, the only place the script looks by itself. The shell
+and the file tools also refuse `~/osyr-keys`, where it could be before (`zones.KEY_DIRS`), but **the box does not
+cover that folder**: its programs can read a key left there. The file tools (`files`, the write and edit tools, the
+document index, `share`, mail attachments) refuse a file that begins as a private key wherever it is.
+**Known limit:** a shell command that reads a private key kept outside the folders of keys (`cat` of a copy in
+`~/Documents`) is not refused: the guard judges names, not contents. The server can still try
 to slip a bad image into a version the owner signs (he signs a hash, not what is inside); a second build that
 gives the same hash would close that, and is not done.
 
@@ -1860,6 +1884,56 @@ why, after five minutes without speech counted on a clock (not only while sound 
 nothing for 5 seconds, and when the echo canceller stops; the recorder of the canceller's source never moves to
 the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
 
+**What the browser's actions ask, and on which browser** (26 Dec 2026). The risk of a button or a link comes from the
+element's own words (its text, `aria-label`, `aria-labelledby`, `title` and the `alt` of an image in it; never the
+page's title), judged whole, in OSYR's seven languages (`PAY_WORDS`, `SEND_WORDS`, `DELETE_WORDS`, `GRANT_WORDS`,
+`STOP_WORDS` of the browser application): paying, sending, deleting, giving a permission or approving (`grant`) and
+stopping, restarting or resetting (`stop`) ask, each with its own sentence; when the words that decided are not the
+ones on show, the question shows both. A risk the host does not know is asked too. On a **button** such a word asks
+wherever it is, except a short table of whole navigation labels and cookie banners (`PLAIN_LABELS`). Most **links**
+are navigation: there a word counts only as the label's action (its start, the start of a part of it, or its end in
+German), and some whole labels are plain (`LINK_PLAIN`). Case, accents, soft hyphens, zero-width characters,
+look-alike letters of another alphabet inside a word and a space put inside a risk word do not count; a bin, envelope,
+arrow or card drawn as a character is read. A button that sends a form elsewhere is a send; a same-site GET form asks
+only when its button has risk words. A link is also judged by its address: a whole part of the path (or of a route
+after `#`), a hyphen or camelCase piece of its last part, or the value of `action`, `mode`, `op`, `do`, `cmd` or
+`task`, that is a word such as delete, close, cancel, logout, confirm, merge, reset, checkout or subscribe
+(`PATH_WORDS`; so `/en/pay-gap` asks, known). "Add to cart", "Block" and "Report" are plain. "Apagar" alone reads as
+delete (Portuguese). The lists are words, not understanding: a button named otherwise, or drawn as another picture,
+is a plain button, and `open` of such a path on a site the person typed is not judged by it.
+
+| Action | Falken browser | Firefox (the person's own logins; setting `browser.engine.firefox` on) |
+|---|---|---|
+| press a button that pays, sends, deletes, grants, stops, or sends a form elsewhere | asks | asks |
+| press any other button | asks in a turn that read outside text | **asks, always** |
+| follow a link whose words or address path name one of those actions | asks, the address whole | the same |
+| tick a box, choose a radio button or an option | does not ask (in a turn that read outside text it is told at the end: it has an undo) | **asks, always** |
+| write a text the person did not type | asks | asks |
+| switch or close a tab (by the number of the list shown; refused if the tabs changed since) | does not ask | **asks, always** |
+| list the tabs, read | does not ask | does not ask |
+| any tool call that holds a web address (open, follow, download, a feed to add, a command, a text), after something was read from Firefox in this conversation | asks if the address has a query or fragment, or its scheme, host or port is not that of the pages read | the same |
+
+The last row lasts for the rest of the conversation (until a new one): a site the person typed or agreed to before,
+a search and a link of the page itself do not pass it. A yes is for that exact address in that application's command
+only (a yes to saving it in a note does not open it), which is not asked again in the conversation. One question per call shows every such address whole (for a risky link it carries the link's words
+too). A name or IPv4 number with a query or fragment holding `=`, written without `http://`, counts as `https://`.
+With any such doubt, `memory add` is asked too, with its text. An open with no address (the start page) is not asked. With pages of two or more sites read, every address is
+on another site than one of them, so all are asked. A picture of the screen taken while a Firefox window is on show
+counts as a read; the chat's own look at the list of tabs does not. The record is the chat's own (`Session.fx_sites`), filled from a file of the session that the
+browser application writes at each read; it only grows, and a record lost during a call counts as an unknown page read.
+Nothing of it is in what the model reads.
+
+Saved text brings its record with it: a conversation taken up again (/resume, --continue, a relaunch), the note about
+the last conversation and `osyr memory chat <n>` (`memory.saved_sites`); a tool call saved without a record is taken as
+having read an unknown page (every address asks). What the note or `memory chat` brings lasts in the conversation that
+got it and is not saved with it (only what a conversation read itself, or its own saved messages recorded, is): so the
+doubt ends once the note is drawn from another conversation, even if the later one quoted the earlier.
+
+Known limits that stay: for the Falken browser the mark of outside text still ends with the person's next message, so
+a site they typed earlier opens with a query without a question. `memory chats` shows each chat's first question
+without bringing a record, and reading the saved files themselves with a command brings none. An address without a
+scheme is seen only with a query or fragment holding `=`.
+
 ### 11b. The camera (8 Dec 2026, [CAMERA-PLAN.md](CAMERA-PLAN.md))
 
 **Who can open `/dev/video*`.** The kernel's UVC driver makes the nodes; systemd's `50-udev-default.rules` gives
@@ -2446,8 +2520,13 @@ What it changes for security:
 - **The windows of the last session** (25 Dec 2026, `osyr/restore.py`): `~/.local/state/osyr/session.json` decides what
   opens at login, so it is read as untrusted. It holds kinds from a closed list and checked values, never a program, a
   command or a window's title: code maps each kind to a fixed argument list, with no shell. A terminal's folder is resolved,
-  opened, must belong to the person (else the home), and is handed over as the working folder, not as an argument. A
-  Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
+  opened, must belong to the person (else the home), and is handed over as the working folder, not as an argument. For
+  the other browser (Firefox) the file says only that it was open and where its windows were: its launcher is started
+  once at most, with no argument and no address, in its quiet mode, with at most a desktop number of one to three
+  digits in its environment. The launcher makes all its usual checks; restore never installs or downloads it, and does
+  not start it while it runs. A start marked as a restore's (`OSYR_OTHER_BROWSER_RESTORE`) with no address shows no
+  notice and downloads nothing (what there is to say is said when the person opens it). The worst a forged session
+  file can do with it is have Firefox opened once at login. A Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
   windows and 128 KB; a file that is a link, of another owner, or open to others is ignored, and a newer format is
   neither used nor overwritten. A new window is moved only when its process descends from the one started (an app id
   proves nothing). Nothing opens with the home locked, the screen locked or a new system version on trial. The box and
@@ -2727,7 +2806,8 @@ limits below.
 A second web browser for the sites the Falken browser (cog) cannot serve: Mozilla's own **Firefox ESR, unchanged**
 (no source change, no rebuild), with OSYR's settings on top. People read the name "Other browser" in OSYR's menus,
 help, notices and commands (the owner's decision of 20 Dec 2026: our own name, no Mozilla marks); the program's own
-windows still say what it is, because they are its maker's. cog stays the default and is not changed; sites that
+windows still say what it is, because they are its maker's. Once it is installed it is "the browser" for what the
+person opens (v0.76.0); cog is not changed, is the browser without it, and sites that
 ask for the personal digital certificate stay in cog (13b). Code: `osyr/firefox_update.py` (the installer),
 `osyr/other_browser.py` (the launcher and `osyr update other-browser`); tests: `tests/otherbrowser_cases.py`,
 `tests/hardening_cases.py`, section `[other-browser]` of `tests/vm-checks.sh`.
@@ -2789,7 +2869,18 @@ personal). A failure (any step above, no network, no room) or no good check for 
 release may be missed) is told to the person: a notice at login (`osyr update other-browser notice` from the sway
 config), a notice each time it is opened, a line in `osyr sys status`, and the state and the installer's journal in
 the problem report (`osyr-diag`, `other-browser.txt`, and the launcher's own log of codes). A failed update never
-removes the version that runs. `state.json` belongs to the installer's account, but every value is checked when it
+removes the version that runs.
+
+**Without a network** (name resolution, route, timeout, connection refused or reset: `network_down`; never a
+certificate or other TLS fault, an HTTP answer, a signature or a hash) the run waits and tries again: the timer's
+after 20, 40, 80, 160 and 300 s, a person's once after 5 s, each try in the journal; until the last try nothing is
+recorded as failed (the state says `trying`). If it still fails, the error is recorded (`status`, `osyr sys status`),
+but the desktop notice (at login and on opening) stays quiet while the last good check is less than 48 hours old
+**and** fewer than 3 daily runs in a row ended without a network (`net_fails`, for a clock that stands still; missing
+or garbled is not quiet). It does not wait when any other failure happened since that check, or when the browser is
+also late or old. Only that network notice (its own tag) is closed by the session once a later check succeeds (one
+watcher, looking once a minute, at most a day); every other notice (signature, hash, files, late, old) stays until
+the person dismisses it. `state.json` belongs to the installer's account, but every value is checked when it
 is read (times are whole numbers, versions are versions); a garbled value is dropped, never trusted.
 
 **A frozen version.** Whoever can answer for `product-details.mozilla.org` (a broken TLS path, a hostile network
@@ -2847,10 +2938,35 @@ signatures again is to have Mozilla sign our extension (AMO, unlisted channel; �
 preference then goes back to its default and nothing else changes. Measured in the VM (21 Dec 2026, new empty
 profiles): without the preference the policy does not install our extension at all; with it in the profile's
 `user.js` only, it does (a per-person way, not built). While the person's setting `browser.engine.firefox`
-is off (the default) the extension is installed and starts its native host, but the browser link refuses that host on
-`engine.sock` (`setting_off`) and no tool uses Firefox; the host accepted when it is on must be Firefox's main process
+is off (the default) the extension is installed and starts its native host, and the browser link takes that host
+**open-only** (below): no tool uses Firefox. In both states the host accepted must be the child of Firefox's main process
 started as the launcher starts it (Mozilla's `firefox` stub exec's `firefox-bin` in the same process: both names of
 that one installed folder are accepted, nothing else), with the exact launcher arguments.
+
+**An address the person opens while Firefox runs ("person-open").** Firefox is started with `--no-remote`, so the only
+way to give the running copy an address is link → host → extension. The launcher asks the link for it on
+`control.sock` (`{"op": "firefox", "tabs": "person-open", "url": ...}`), whatever the setting says.
+
+- **What the open-only host may do.** It is kept apart from the full one: `pages`, `ask`, `exposed`, every tabs op and
+  the focus watcher answer as with no host and the setting off. It is sent the "linked" line every accepted host gets
+  and then nothing but the `create` of a person-open (`{url, active: true}`). Of what it sends, a line is read only when it begins as the
+  answer to a `create` still waited for, and of that answer only ok or an error code is kept: the extension's `docs`
+  events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. The codes are a fixed list
+  (`OPEN_CODES`). An open-only host does not keep the link running: it ends after the last tab as with no Firefox, and
+  the passwords the vault filled go with it. Switching the setting either way
+  drops the connected host, which connects again in the other mode.
+- **Who is served.** This person's process whose program is the system Python, whose command line is exactly
+  `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]` or `[/usr/lib/osyr/osyr-other-browser, ADDRESS]`,
+  whose address made ASCII as the launcher makes it is the one asked for, and whose environment has no
+  `OSYR_CHAT_SESSION`; the same process before and after those reads. Anything else is `NOT_THE_LAUNCHER`. Of those, at
+  most 8 are taken in any 10 seconds (`TOO_MANY`). That limit is shared by all who pass the check, so a program of
+  this user imitating the launcher can use it up and the person's own opens then show the notice. The same process
+  asking the same again after "no host yet" counts once, and keeps the time of its first ask. An address the link's own http(s) rule refuses is `BAD_ADDRESS`, never sent on. Refusals are logged
+  without the address.
+- **What stays.** A program of this user can run the launcher itself, or make a Python process that looks like it (a
+  process can rewrite its own command line and environment), and so open an address in the running Firefox, as it can
+  already when Firefox is closed. Faking the command line reaches no further than running the launcher itself: it gets
+  nothing of Firefox, no tab, no address, no page, only ok or a code.
 
 **Its cache, and Firefox's cache folder (21 Dec 2026).** Firefox keeps a folder in `$XDG_CACHE_HOME/mozilla`
 (`~/.cache/mozilla`); the VM showed the launcher's Firefox making it there, outside the hidden place, where the
@@ -2908,9 +3024,9 @@ keeps its profile there, so it goes on working; only those eight folders are emp
 fontconfig's and PulseAudio's files in `~/.config` are settings, not code; the variables that could load code
 (`LD_PRELOAD`, `GTK_MODULES`, `GTK_PATH`) are removed by the launcher.
 
-**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on the
-first free workspace from 3 on, placed by the pid of the process the launcher started (never by a window rule: any
-program can take an app id); never on workspace 2, so the Falken browser's tab bar and its pid rule are untouched.
+**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-other-browser`, on
+workspace 2 (the first free one from 3 while a Falken browser window is there), placed by the pid of the process the launcher started (never by a window rule: any
+program can take an app id); beside no window of the Falken browser, so its tab bar and its pid rule are untouched.
 
 **Not yet** (later phases, or the laptop): screen sharing (needs xdg-desktop-portal and its wlroots backend, which
 Buildroot does not package), the camera through PipeWire (Firefox's own V4L2 path may work: to be measured), web

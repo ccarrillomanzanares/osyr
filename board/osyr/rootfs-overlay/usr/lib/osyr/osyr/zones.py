@@ -20,10 +20,12 @@ answers for a folder that a program is going to walk.
 """
 import os
 import re
+import stat
 
 # --- HIDDEN -------------------------------------------------------------------------------
 # Folders of the home that are hidden whole. The box covers each with an empty one.
-KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings")
+# (osyr-keys: where a release key was kept before, sign-release.sh; the box does not cover it, box.HIDDEN)
+KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings", "osyr-keys")
 OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
             ".cache/falken/browser",                                   # (WebKit's cache, where the Falken browser kept it before 7 Dec)
@@ -135,6 +137,25 @@ SYSTEM = re.compile(
     r"^/etc/(sudoers(\.d(/.*)?)?|shadow-?|gshadow-?|passwd-?|group-?|fstab|crypttab|machine-id"
     r"|osyr/update-signers|osyr/update-revoked|osyr/testing|osyr/update\.conf|pam\.d(/.*)?|security(/.*)?|ld\.so\.(conf|preload).*)$"
     r"|^/(boot|efi)(/.*)?$|^/var/lib/osyr(/.*)?$")
+
+
+# The first line of a private key: OpenSSH, PEM (RSA, EC, encrypted or not), PGP
+PRIVATE_KEY_HEAD = re.compile(rb"(?:\xef\xbb\xbf)?\s*-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----")
+
+
+def private_key_text(data):
+    """Does this file's beginning (bytes) say it is a private key?"""
+    return bool(PRIVATE_KEY_HEAD.match(data[:512]))
+
+
+def holds_private_key(path):
+    """Is this a plain file that begins as a private key, wherever it is? (A file that cannot be read says nothing:
+    whoever goes on to read it gets the same error.)"""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
+            return stat.S_ISREG(os.fstat(f.fileno()).st_mode) and private_key_text(f.read(512))
+    except OSError:
+        return False
 
 
 def under(path, root):

@@ -1953,10 +1953,11 @@ esac
         os.environ["SWAYSOCK"] = os.path.join(run, "sway.sock")
         # the other browser is closed before sway is told to end; its failure never stops the log-out
         from osyr import other_browser
-        real_quit, order = other_browser.quit_in_order, []
+        real_quit, order, marked = other_browser.quit_in_order, [], []
 
         def quit_seen():
             order.append(os.path.exists(sm_log))
+            marked.append(os.path.exists(mark))     # (already there: what closes is not recorded as closed)
             raise RuntimeError("x")
         other_browser.quit_in_order = quit_seen
         try:
@@ -1964,6 +1965,7 @@ esac
         finally:
             other_browser.quit_in_order = real_quit
         check("logout-browser-first", ok and order == [False] and "exit" in read(sm_log), (ok, order))
+        check("logout-marked-before-the-browser-closes", marked == [True], marked)
         os.unlink(mark)
         os.unlink(sm_log)
         check("logout-now", logout.main(["--now"]) == 0 and read(sm_log).split("\n")[:2] == ["marked", "exit"]

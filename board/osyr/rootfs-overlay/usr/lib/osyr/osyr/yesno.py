@@ -32,9 +32,10 @@ def always(answer):
     return word(answer) in ALWAYS
 
 
-def typed(prompt=""):
+def typed(prompt="", stuck=""):
     """The answer to a question of an `osyr` command, instead of input(): only what is typed after the question is on
-    the screen. What was typed or pasted before is dropped (editkeys.fresh; "" when keys do not stop coming: a no), and
+    the screen. What was typed or pasted before is dropped (editkeys.fresh; `stuck` when keys do not stop coming: "",
+    a no where the default is no; a [Y/n] gives stuck="n"), and
     a paste at the question does not answer it by its own line break: it waits for Enter (readline asks the terminal
     to mark pastes). Without a terminal it is input()."""
     import os
@@ -42,7 +43,7 @@ def typed(prompt=""):
     from . import editkeys
     if not editkeys.fresh():
         print(f"{prompt}\n[keys kept coming before the question: taken as a no]", file=sys.stderr)
-        return ""
+        return stuck
     if "readline" not in sys.modules:
         was = os.environ.get("INPUTRC")
         os.environ["INPUTRC"] = "/etc/osyr/inputrc"   # (never the home's: tests/inputrc_cases.py)

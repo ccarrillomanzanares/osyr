@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 4d608411
+commit: 19c7b000
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -153,6 +153,16 @@ Tout vit en mémoire et rien n'est écrit sur le disque. Des limites d'octets et
 ## Vidéo et partage d'écran {#video}
 
 Les appels privés peuvent porter une caméra et un écran partagé, en vidéo VP8, scellés par trame comme la voix. L'aide les envoie et les reçoit mais ne **décode jamais** la vidéo de l'autre côté : elle passe les trames ouvertes, encore encodées, à `osyr-call-view`, qui les décode dans son propre bac à sable (`media.py`). `osyr-call-capture` lit la caméra ou l'écran et donne des trames brutes à l'aide par un descripteur de fichier. La caméra est verrouillée : le programme de capture n'ouvre rien tant qu'on ne lui a pas donné un mot à usage unique, et celui-ci n'est donné qu'après que la barre a dessiné « CAM call » (`CAMERA_NO_INDICATOR` sinon). Un partage d'écran entier envoie des trames noires pendant qu'une fenêtre privée (le coffre de mots de passe) est à l'écran, et la personne en est informée. Les commandes sont `osyr call camera on|off` et `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}) ; allumer une caméra est toujours un acte propre à la personne.
+
+## La fenêtre d'appel {#window}
+
+`osyr call window` montre l'appel jusqu'à sa fin ; `h` raccroche et `m` coupe le micro
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Depuis la v0.76.0, une réponse ne compte que pour la question qui
+était à l'écran quand la touche a été pressée : `y` pour vérifier, et dans un groupe `a` (admettre), `d` (refuser),
+`r N` ou `q N` (retirer). Quand la personne ou l'objet de la question change, ce qui avait été tapé avant est écarté en
+tant que réponse (c'est lu, et non purgé du tampon, si bien qu'un raccrochage ou une coupure du micro n'est jamais perdu), et tant que
+des touches continuent d'arriver, rien ne répond encore à la nouvelle question.
+Un collage est écarté en entier et ne répond jamais aux questions de la fenêtre ni ne vaut pour `h` ou `m` ; la fenêtre dit qu'il n'a pas été pris.
 
 ## Les appels de groupe {#group}
 

@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: d6437925
+commit: 3de4f73d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -74,7 +74,7 @@ Die festen Anweisungen des Assistenten nennen die Befehle, können aber nicht je
 
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#validate}} sagt, ob ein Befehl existiert und sich parsen lässt, und gibt sonst den Fehler zurück. Der Chat ruft es auf, bevor er die Person bittet, einen Befehl zu genehmigen, sodass niemand zu einem Befehl gefragt wird, der nicht existiert, und das Modell den Fehler bekommt, um sich zu korrigieren. Bei einer Falken-Anwendung akzeptiert es den Befehl: Die Anwendung prüft ihre eigenen Argumente.
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_request}} sagt, ob die Worte eine Bitte um Hilfe sind (`screen record --help`). Es zählt nur, wenn jedes Wort vor `--help` der Name eines Befehls ist: In `box run du -h x` gehört das `-h` zu `du`.
-- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} schreibt diese Hilfe: eine Usage-Zeile, die Unterbefehle und die Optionen, jeweils mit dem Hilfetext des Parsers, bei 1.500 Zeichen abgeschnitten. Es versteckt, was das Modell nicht sehen darf: Optionen, deren Name auf `HIDDEN_OPTION` passt (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`), und die Schritte, die das System von selbst ausführt (ein Hilfetext, der mit `(at boot)`, `(emergency` oder `(desktop start)` beginnt, oder unterdrückt ist).
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} schreibt diese Hilfe: eine Usage-Zeile, die Unterbefehle und die Optionen, jeweils mit dem Hilfetext des Parsers, bei 1.500 Zeichen abgeschnitten. Es versteckt, was das Modell nicht sehen darf: Optionen, deren Name auf `HIDDEN_OPTION` passt (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`), und die Schritte, die das System von selbst ausführt (ein Hilfetext, der mit `(at boot)`, `(emergency` oder `(desktop start)` beginnt, oder unterdrückt ist). Der eigene Befehl des Maintainers (`release`, in `UNLISTED` in `cli.py`) steht für niemanden in einer Usage-Zeile, Auswahlliste oder Hilfe: Man erreicht ihn nur, indem man ihn eintippt. Die Shell-Vervollständigung bietet ihn weiterhin an.
 
 Der Chat benutzt diese drei in `osyr-chat` (die `osyr_cli`-Aufrufe, siehe [[assistant]]); der Name des Werkzeugs in der Spur wird von `command_words` gebildet, das nur Namen von Unterbefehlen behält, nie ein Argument.
 
@@ -98,8 +98,8 @@ Eine Datei enthält die Benutzerdokumentation, {{file:board/osyr/rootfs-overlay/
 
 | Datei | Was sie liefert |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden. `typed()` stellt die Frage eines Befehls anstelle von `input()`: Nur Tasten, die nach der Frage gedrückt werden, zählen, und ein eingefügter Text wartet auf Enter |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | liest ein Passwort und zeigt ein `*` pro Zeichen; Rücktaste und Strg+U funktionieren |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` und `always()`: eine getippte Antwort auf eine Frage in den sieben Sprachen (`y`, `sí`, `oui`, `ja`, `sì`, `sim` ...). Eine leere Antwort ist der Standard der Frage. Geschrieben, nachdem „oui“ und „ja“ als Nein genommen wurden. `typed()` stellt die Frage eines Befehls anstelle von `input()`: Nur Tasten, die nach der Frage gedrückt werden, zählen, und ein eingefügter Text wartet auf Enter. Kommen weiter Tasten an, ist die Antwort `stuck` (leer, oder „n“, wo der Standard Ja ist) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | liest ein Passwort und zeigt ein `*` pro Zeichen; Rücktaste und Strg+U funktionieren. Was vor der Abfrage getippt oder eingefügt wurde, wird verworfen, und hören die Tasten nicht auf, wird gewartet, bis Ruhe ist (v0.76.0), sodass ein einziges Einfügen nicht ein Passwort und seine Wiederholung beantworten kann |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gibt dem Prozess in `ps`, `pgrep` und `top` einen eigenen Namen, damit `pkill python3` nie den Assistenten oder OSYRs Dienste beendet |
 
 `procname.own` schreibt den kurzen Namen des Kernels (`/proc/self/comm`, 15 Bytes) und dann die Befehlszeile in den eigenen Speicher des Prozesses (`/proc/self/mem`), ohne zusätzliches Paket. Gelingt es nicht, lässt es den Namen, wie er war: Es kann nie verhindern, dass ein Programm startet.

@@ -8,6 +8,8 @@ No root, no network, no build: Mozilla is played by a key made here (the trust c
 the archives are made here, hostile ones included. What only a booted image shows is in tests/vm-checks.sh,
 section [other-browser].
 """
+import contextlib
+import errno
 import fcntl
 import hashlib
 import io
@@ -15,12 +17,15 @@ import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 
 import tmpclean  # noqa: F401  (removes this suite's temporary folders at exit)
 
@@ -195,8 +200,9 @@ class World:
         old = fu.FLOOR_FILE
         fu.FLOOR_FILE = os.path.join(self.share, "min-version")
         try:
-            return fu.run(by, get=moz.get, base=self.base, pinned=self.pinned, key_file=self.key_file,
-                          policies=self.policies, loc=moz.loc)
+            with contextlib.redirect_stderr(io.StringIO()):     # (the journal's lines)
+                return fu.run(by, get=moz.get, base=self.base, pinned=self.pinned, key_file=self.key_file,
+                              policies=self.policies, loc=moz.loc)
         finally:
             fu.FLOOR_FILE = old
 
@@ -316,6 +322,254 @@ def updater_cases(tmp, moz_key, attacker):
     state_cases(tmp, moz_key)
     archive_cases(tmp, moz_key)
     interrupted_cases(tmp, moz_key)
+
+
+class Offline:
+    """get() with no network for the first `fails` requests: fu.fetch's own path, the opener raising as urllib does."""
+
+    def __init__(self, moz, fails, error=None):
+        self.moz, self.fails = moz, fails
+        self.error = error or urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution"))
+
+    def open(self, req, timeout=None):
+        raise self.error
+
+    def get(self, url, limit, out=None):
+        if self.fails:
+            self.fails -= 1
+            old, fu._OPENER = fu._OPENER, self
+            try:
+                return fu.fetch(url, limit, out)
+            finally:
+                fu._OPENER = old
+        return self.moz.get(url, limit, out)
+
+
+def network_cases(tmp, moz_key):
+    """No network at the moment the timer catches up (26 Dec 2026): tried again, and told late."""
+    E = urllib.error.URLError
+    for label, error, want in (
+            ("names", E(socket.gaierror(-3, "x")), True), ("no-route", E(OSError(errno.ENETUNREACH, "x")), True),
+            ("refused", E(ConnectionRefusedError(111, "x")), True), ("reset", ConnectionResetError(104, "x"), True),
+            ("timeout", TimeoutError("timed out"), True), ("tls-cut", E(ssl.SSLEOFError(8, "x")), True),
+            ("certificate", E(ssl.SSLCertVerificationError(1, "x")), False), ("tls", E(ssl.SSLError(1, "x")), False),
+            ("http-500", urllib.error.HTTPError(fu.VERSIONS_URL, 500, "x", {}, None), False),
+            ("disk-full", OSError(errno.ENOSPC, "x"), False), ("not-permitted", E(PermissionError(1, "x")), False)):
+        check(f"network-down-{label}", fu.network_down(error) is want)
+
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    slept = []
+
+    def go(get, by="timer", sleep=None):
+        old = fu.FLOOR_FILE
+        fu.FLOOR_FILE = os.path.join(w.share, "min-version")
+        slept.clear()
+        log = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(log):
+                st = fu.run(by, get=get, base=w.base, pinned=w.pinned, key_file=w.key_file, policies=w.policies,
+                            loc=m.loc, sleep=sleep or slept.append, clock=lambda: sum(slept))
+        finally:
+            fu.FLOOR_FILE = old
+        return st, log.getvalue()
+
+    def aged(hours):
+        st = fu.read_state(w.base)
+        st.pop("error", None)
+        st["last_ok"] = int(time.time() - hours * 3600)
+        st["net_fails"] = 0
+        fu.write_state(w.base, st)
+
+    aged(20)
+    st, log = go(Offline(m, 2).get)
+    check("retry-then-ok", not code(st) and slept == [20, 40] and code(fu.read_state(w.base)) is None, f"{slept} {st}")
+    check("retry-logged", "check try 1: NET_FAILED" in log and "again in 40 s" in log and "check try 3: done" in log,
+          log)
+    check("retry-then-ok-no-notice", ob.condition(fu.read_state(w.base), "153.9.0esr")["state"] == "ok")
+
+    for hours, quiet in ((20, True), (47.9, True), (48.1, False), (50, False), (-1, False)):
+        aged(hours)
+        st, log = go(Offline(m, 99).get)
+        saved = fu.read_state(w.base)
+        c = ob.condition(saved, "153.9.0esr")
+        check(f"offline-{hours}h-window", slept == [20, 40, 80, 160, 300] and code(saved) == "NET_FAILED"
+              and isinstance(saved["error"].get("at"), int) and c["state"] == "failed", f"{slept} {saved}")
+        check(f"offline-{hours}h-quiet-{quiet}", c.get("quiet", False) is quiet, str(c))
+
+    # the count of daily runs, for a clock that does not move: the timer's failed windows add, a good check empties
+    aged(1)
+    seen = []
+    for n in (1, 2, 3):
+        st, log = go(Offline(m, 99).get)
+        c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+        seen.append((st.get("net_fails"), bool(c.get("quiet"))))
+    check("three-runs-loud", seen == [(1, True), (2, True), (3, False)], str(seen))
+    st, log = go(Offline(m, 99).get, by="person")
+    check("person-run-not-counted", st.get("net_fails") == 3, str(st))
+    st, log = go(m.get)
+    check("good-check-empties-count", st.get("net_fails") == 0, str(st))
+    base_st = fu.read_state(w.base)
+    for label, value in (("missing", None), ("text", "0"), ("bool", False), ("negative", -1)):
+        s2 = dict(base_st, error={"code": "NET_FAILED", "network": True, "at": 1}, net_fails=value)
+        if value is None:
+            del s2["net_fails"]
+        fu.write_state(w.base, s2)
+        check(f"count-{label}-loud", not ob.condition(fu.read_state(w.base), "153.9.0esr").get("quiet"))
+    st, log = go(Offline(m, 99).get)
+    check("count-missing-stays-missing", "net_fails" not in fu.read_state(w.base), str(st))
+
+    # while the timer's window runs nothing is recorded as failed (a login then shows nothing)
+    aged(100)
+    during = []
+
+    def look(pause):
+        slept.append(pause)
+        s2 = fu.read_state(w.base)
+        during.append((code(s2), isinstance(s2.get("trying"), int), ob.condition(s2, "153.9.0esr")["state"]))
+
+    st, log = go(Offline(m, 99).get, sleep=look)
+    check("timer-silent-in-window", during == [(None, True, "ok")] * 5 and code(st) == "NET_FAILED"
+          and "trying" not in fu.read_state(w.base), f"{during} {st}")
+
+    aged(20)
+    st, log = go(Offline(m, 99).get, by="person")
+    check("person-one-short-retry", slept == [5] and code(st) == "NET_FAILED" and code(fu.read_state(w.base))
+          == "NET_FAILED", f"{slept} {st}")
+
+    def midway(pause):       # (a person's run records nothing until its last try)
+        slept.append(pause)
+        check("person-silent-until-last-try", code(fu.read_state(w.base)) is None)
+
+    aged(20)
+    st, log = go(Offline(m, 1).get, by="person", sleep=midway)
+    check("person-retry-ok", not code(st) and slept == [5], f"{slept} {st}")
+
+    # the lock is free while it waits, and another run's good check ends the waiting
+    w.recheck()
+
+    def other(pause):
+        slept.append(pause)
+        fu.FLOOR_FILE, old = os.path.join(w.share, "min-version"), fu.FLOOR_FILE
+        fu.run("person", get=m.get, base=w.base, pinned=w.pinned, key_file=w.key_file, policies=w.policies, loc=m.loc)
+        fu.FLOOR_FILE = old
+
+    st, log = go(Offline(m, 1).get, sleep=other)
+    check("other-run-meanwhile", slept == [20] and not code(st) and isinstance(st.get("last_ok"), int), f"{slept} {st}")
+
+    # anything but the network: one try, told at once, also after or before network failures
+    m.release("153.10.0esr", sign_with=Signer(tmp, "stranger"))
+    aged(20)
+    st, log = go(Offline(m, 0).get)
+    c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+    check("signature-at-once", slept == [] and code(st).startswith("SIG_") and not c.get("quiet"), f"{slept} {st}")
+    st, log = go(Offline(m, 99).get)
+    c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+    check("signature-not-hidden-by-network", code(st) == "NET_FAILED" and c["state"] == "failed"
+          and not c.get("quiet"), str(c))
+    aged(20)
+    st, log = go(Offline(m, 2).get)
+    check("signature-after-network", slept == [20, 40] and code(st).startswith("SIG_")
+          and "network" not in st["error"], f"{slept} {st}")
+    aged(20)
+    st, log = go(Offline(m, 99, urllib.error.URLError(ssl.SSLCertVerificationError(1, "x"))).get)
+    check("certificate-at-once", slept == [] and not ob.condition(st, "153.9.0esr").get("quiet"), f"{slept} {st}")
+
+    # quiet never covers a late or old release
+    st = {"version": "153.9.0esr", "last_ok": int(time.time()) - 3600, "signed":
+          {"153.9.0esr": int(time.time()) - (fu.STALE_DAYS + 1) * 86400},
+          "error": {"code": "NET_FAILED", "network": True, "at": 1}}
+    check("old-release-not-quiet", not ob.condition(st, "153.9.0esr").get("quiet"))
+
+def notice_cases(tmp, moz_key):
+    """The desktop notice: quiet for two days without network; only the network's own notice is ever withdrawn."""
+    from osyr import notify
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    os.chmod(w.dir, 0o755)
+    run = tempfile.mkdtemp(dir=tmp)
+    ids, sent, closed, watched = {}, [], [], []
+    real = notify.send, notify.close, notify._tag_id, ob.watch_start
+
+    def send(title, body="", **kw):
+        ids[kw["replace"]] = ids.get(kw["replace"]) or len(ids) + 1
+        sent.append((kw["replace"], body))
+        return True
+
+    notify.send, notify._tag_id = send, lambda tag: ids.get(tag, 0)
+    notify.close = lambda tag: closed.append(tag) or ids.pop(tag, None)
+    ob.watch_start = lambda: watched.append(1)
+    env = {"OSYR_FIREFOX_BASE": w.base, "OSYR_FIREFOX_UID": str(os.getuid()), "XDG_RUNTIME_DIR": run}
+    old_env = {k: os.environ.get(k) for k in list(env) + ["SWAYSOCK"]}
+    os.environ.update(env)
+    os.environ.pop("SWAYSOCK", None)
+    try:
+        ok = fu.read_state(w.base)
+
+        def failed(hours, code="NET_FAILED", network=True):
+            err = {"code": code, "at": int(time.time())}
+            if network:
+                err["network"] = True
+            fu.write_state(w.base, dict(ok, last_ok=int(time.time()) - hours * 3600, error=err))
+
+        failed(20)
+        r = ob.notice()
+        check("notice-quiet-20h", not sent and not watched and r.data == {"notice": False}, str(r.data))
+        st = ob.status()
+        check("status-truthful-while-quiet", st.code == "OTHER_BROWSER_FAILED" and not {"quiet", "network"} & set(st.data)
+              and "NET_FAILED" in st.text and "NET_FAILED" in (ob.warning() or ""), str(st.data))
+        failed(50)
+        ob.notice()
+        check("notice-shown-50h", [t for t, _ in sent] == [ob.NET_TAG] and "NET_FAILED" in sent[0][1]
+              and watched == [1], str(sent))
+        waits = []
+
+        def watch(then=None, at=3):
+            waits.clear()
+            closed.clear()
+
+            def sleep(seconds):
+                waits.append(seconds)
+                if len(waits) == at and then:
+                    then()
+
+            ob.watch_notice(sleep=sleep, clock=lambda: sum(waits))
+
+        def security():         # (the launcher's next notice, under the common tag; then a good check)
+            ob.say(ob.NAME, "was not opened: a foreign file", urgent=True)
+            fu.write_state(w.base, ok)
+
+        watch(security)
+        check("withdraws-its-own-only", closed == [ob.NET_TAG] and ids.get(ob.TAG) and len(waits) == 3,
+              f"{closed} {ids}")
+        ids[ob.NET_TAG] = 7
+        failed(50)
+        watch(lambda: failed(50, "SIG_BAD", False))
+        check("not-withdrawn-without-good-check", not closed and sum(waits) == ob.WATCH_FOR)
+        watch(lambda: ids.pop(ob.NET_TAG))
+        check("ends-when-notice-gone", not closed and len(waits) == 3, f"{closed} {len(waits)}")
+        ids[ob.NET_TAG] = 7
+        held = ob.watch_lock()
+        watch()
+        check("one-watcher", held is not None and not waits and not closed)
+        held.close()
+
+        # every other kind: the common tag, never watched
+        for label, hours, code, network in (("signature", 1, "SIG_BAD", False), ("hash", 100, "HASH_MISMATCH", False),
+                                            ("late-and-offline", (ob.LATE_DAYS + 1) * 24, "NET_FAILED", True)):
+            sent.clear()
+            watched.clear()
+            failed(hours, code, network)
+            ob.notice()
+            check(f"notice-stays-{label}", [t for t, _ in sent] == [ob.TAG] and not watched, str(sent))
+    finally:
+        notify.send, notify.close, notify._tag_id, ob.watch_start = real
+        for k, v in old_env.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
 
 
 def freeze_cases(tmp, moz_key):
@@ -1537,6 +1791,287 @@ def doc_cases():
     check("study-status", "Phase A" in study.split("\n## 1.", 1)[0], "")
 
 
+def browser_cases(tmp):
+    """"The browser" is Firefox once installed (25 Dec 2026): the one decision and what the launcher does with it."""
+    from osyr import app
+    check("ascii-url", ob.ascii_url("HTTPS://es.wikipedia.org/wiki/Espa\u00f1a?a=b%20c#\u00e9")
+          == "https://es.wikipedia.org/wiki/Espa%C3%B1a?a=b%20c#%C3%A9"
+          and ob.SITE.fullmatch(ob.ascii_url("https://b\u00fccher.example:8443/x y")), ob.ascii_url("https://b\u00fccher.example/x"))
+    state = tempfile.mkdtemp(dir=tmp)
+    world = {"browser": "cog", "on": False, "running": 0}
+    said, handed, started, sent, asked, copied = [], [], [], [], [], []
+    from osyr import falkencli
+    saved = (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+             ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway, dict(os.environ))
+    kept_module = falkencli.browser_module
+
+    class NoLink:   # (a link that does not serve it: nothing is started by these cases)
+        def ensure_link(self):
+            pass
+
+        def control(self, req, timeout=None):
+            return {"ok": False, "error": "NOT_THE_LAUNCHER"}
+
+    def run(cmd, **kw):
+        copied.append((cmd, kw.get("input")))
+        return subprocess.CompletedProcess(cmd, 0)
+    try:
+        ob.the_browser = lambda: world["browser"]
+        ob.installed = lambda: ("153.9.0esr", "/bin/false")
+        ob.profile_dir = lambda home=None: os.path.join(state, "profile")
+        ob.cache_dir = lambda home, make=True: os.path.join(state, "cache")
+        ob.foreign_files = lambda env=None: []
+        ob.say = lambda title, text, urgent=False: said.append(text)
+        ob.running = lambda program, profile, proc="/proc": world["running"]
+        ob.firefox_setting_on = lambda: world["on"]
+        falkencli.browser_module = lambda name: NoLink()
+        ob.subprocess.run = run
+        ob.subprocess.Popen = lambda *a, **k: started.append(a)
+        ob.start_install = lambda url: asked.append(url) or 75
+        app.sway = lambda *a: sent.append(" ".join(a)) or ""
+        os.environ.update(WAYLAND_DISPLAY="wayland-x", XDG_STATE_HOME=state)
+        os.environ.pop("OSYR_CHAT_SESSION", None)
+
+        rc = ob.launch(["--link", "https://example.org/"])
+        check("link-not-installed-nothing", rc == 1 and not said and not started and not asked, (rc, said))
+        world.update(browser="firefox", running=4242)
+        rc = ob.launch(["--open", "https://example.org/"])
+        check("open-running-not-served", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]
+              and not copied and said[-1].endswith("type the address in its window."), (rc, sent, copied, said))
+        rc = ob.launch(["--link", "https://example.org/b"])
+        check("link-running", rc == 0 and not started and not copied, (rc, copied))
+        for bad in ("file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"):
+            for mode in ("--open", "--link"):
+                n = len(copied)
+                check(f"refused-{mode}-{bad}", ob.launch([mode, bad]) == 1 and len(copied) == n and not started)
+        os.environ["OSYR_CHAT_SESSION"] = "x"
+        check("refused-open-from-assistant", ob.launch(["--open", "https://example.org/"]) == 1 and not started)
+        os.environ.pop("OSYR_CHAT_SESSION")
+
+        def tree(nodes):
+            return json.dumps({"type": "root", "nodes": [{"type": "workspace", "num": 2, "nodes": nodes}]})
+        app_free, app.free_workspace = app.free_workspace, lambda: 3
+        try:
+            app.sway = lambda *a: tree([{"app_id": "foot"}])
+            empty = ob.browser_desktop(app)
+            app.sway = lambda *a: tree([{"app_id": "falken-browser.t1"}])
+            taken = ob.browser_desktop(app)
+        finally:
+            app.free_workspace = app_free
+        check("browser-desktop", (empty, taken) == (2, 3), (empty, taken))
+    finally:
+        (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+         ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.start_install, app.sway) = saved[:12]
+        falkencli.browser_module = kept_module
+        os.environ.clear()
+        os.environ.update(saved[12])
+
+    saved = ob.looks_installed
+    try:
+        for there, want in ((True, "firefox"), (False, "cog")):
+            ob.looks_installed = lambda: there
+            check(f"the-browser-{want}", ob.the_browser() == want and app.firefox_is_browser() is there)
+        ob.looks_installed = lambda: True
+        from osyr import desks, front
+        classify, order = front.classify, desks.focus_order
+        try:
+            front.classify = lambda n: (n["kind"], {})
+            desks.focus_order = lambda tree: [n["id"] for n in tree]
+
+            class View:
+                def __init__(self, *kinds):
+                    self.windows = self.tree = [{"id": i, "ws": "2", "kind": k} for i, k in enumerate(kinds)]
+            for label, view in (("no-browser-window", View("terminal")), ("cog-window", View("browser")),
+                                ("no-sway", None)):
+                check(f"browser-meant-installed-{label}", app.browser_meant(view) == "other")
+                ob.looks_installed = lambda: False
+                check(f"browser-meant-not-installed-{label}", app.browser_meant(view) == "own")
+                ob.looks_installed = lambda: True
+        finally:
+            front.classify, desks.focus_order = classify, order
+    finally:
+        ob.looks_installed = saved
+    entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-link.desktop"))
+    check("link-handler", "Exec=/usr/lib/osyr/osyr-other-browser --link %u\n" in entry and "NoDisplay=true" in entry
+          and "x-scheme-handler/https=osyr-link.desktop" in read(os.path.join(OVERLAY, "etc/xdg/mimeapps.list")))
+
+
+def launcher_path_cases(tmp):
+    """The launcher as browser_app and other programs run it: hand-over, start, lock, quiet mode, refusals."""
+    import threading
+    from osyr import app, falkencli
+    state = tempfile.mkdtemp(dir=tmp)
+    world = {"pid": None, "refuse": None, "windows": {}}
+    said, started, sway, ran, made = [], [], [], [], []
+    names = ("the_browser", "installed", "profile_dir", "cache_dir", "foreign_files", "say", "running", "place",
+             "browser_desktop", "firefox_setting_on", "trace", "log_path", "remind_at_launch", "HAND_WAIT")
+    kept = [getattr(ob, n) for n in names]
+    others = ob.subprocess.run, ob.subprocess.Popen, app.sway, app.sway_windows, falkencli.browser_module, dict(os.environ)
+
+    class Child:
+        pid, returncode = 4242, 0
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("x", timeout)
+
+    def popen(cmd, **kw):
+        time.sleep(0.3)
+        started.append(cmd)
+        world["pid"] = 4242
+        return Child()
+
+    def installed():
+        if world["refuse"]:
+            raise ob.Refused(world["refuse"], "refused for a reason")
+        return "153.9.0esr", "/bin/false"
+
+    class Link:
+        """browser_app as hand_over uses it: the link's answers, one for each "person-open" (the last one again)."""
+
+        def __init__(self, *answers):
+            self.answers, self.asked, self.tabs, self.started = list(answers), [], [], 0
+
+        def ensure_link(self):
+            self.started += 1
+
+        def control(self, req, timeout=None):
+            self.asked.append(req)
+            a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+            if a == "OSError":
+                raise OSError("no link")
+            if a == "ok":
+                self.tabs.append(req["url"])
+                return {"ok": True}
+            return {"ok": False, "error": a}
+    try:
+        ob.the_browser = lambda: "firefox"
+        ob.installed = installed
+        ob.profile_dir = lambda home=None: os.path.join(state, "profile")
+        ob.cache_dir = lambda home, make=True: os.path.join(state, "cache")
+        ob.foreign_files = lambda env=None: []
+        ob.say = lambda title, text, urgent=False: said.append(text)
+        ob.running = lambda program, profile, proc="/proc": world["pid"]
+        ob.browser_desktop = lambda a: 2
+        ob.trace = lambda *a, **k: None
+        ob.log_path = lambda: os.path.join(state, "log")
+        ob.remind_at_launch = lambda: False
+        ob.firefox_setting_on = lambda: True
+        ob.subprocess.Popen = popen
+        ob.subprocess.run = lambda cmd, **kw: ran.append((cmd, kw.get("env", {}).get("OSYR_BROWSER_KEEP"))) \
+            or subprocess.CompletedProcess(cmd, 0)
+        app.sway = lambda *a: sway.append(" ".join(a)) or ""
+        os.environ.update(WAYLAND_DISPLAY="wayland-x", XDG_STATE_HOME=state, XDG_RUNTIME_DIR=state)
+        for v in ("OSYR_CHAT_SESSION", ob.STAY_ENV, ob.DESKTOP_ENV):
+            os.environ.pop(v, None)
+
+        # the running copy: the same one way with the setting on and off
+        world["pid"] = 4242
+        for on in (True, False):
+            ob.firefox_setting_on = lambda on=on: on
+            for label, link, wait, want, looks in (
+                    ("third-try", Link("HOST_GONE", "HOST_GONE", "ok"), 5.0, 0, 3),
+                    ("never", Link("HOST_GONE"), 0.7, ob.NOT_HANDED, None),
+                    ("not-the-launcher", Link("NOT_THE_LAUNCHER"), 5.0, ob.NOT_HANDED, 1),
+                    ("too-many", Link("TOO_MANY"), 5.0, ob.NOT_HANDED, 1),
+                    ("no-link", Link("OSError"), 5.0, ob.NOT_HANDED, 1)):
+                falkencli.browser_module = lambda name, link=link: link
+                ob.HAND_WAIT = wait
+                said.clear()
+                rc = ob.launch(["--open", "https://example.org/"])
+                name = f"hand-over-{label}-{'on' if on else 'off'}"
+                check(name, rc == want and link.tabs == (["https://example.org/"] if want == 0 else [])
+                      and link.started == 1 and link.asked[0] == {"op": "firefox", "tabs": "person-open",
+                                                                 "url": "https://example.org/"}
+                      and [t.endswith("type the address in its window.") for t in said].count(True) == (want != 0),
+                      (rc, link.asked, link.tabs, said))
+                check(f"{name}-tries", len(link.asked) == looks if looks else len(link.asked) >= 2, len(link.asked))
+        link = Link("ok")
+        falkencli.browser_module = lambda name: link
+        ob.launch(["--link", "https://es.wikipedia.org/wiki/Espa\u00f1a"])
+        check("link-ascii", link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"], link.tabs)
+        link = Link("ok")
+        falkencli.browser_module = lambda name: link
+        rc = ob.launch(["https://es.wikipedia.org/wiki/Espa\u00f1a"])
+        check("bare-address-handed-over-ascii", rc == 0 and link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"],
+              (rc, link.tabs))
+        # an @ after the host's end and a _ in a name are plain addresses (26 Dec 2026: they were refused, and the
+        # built-in browser opened them)
+        for url in ("https://a.example?m=x@y.z", "http://my_nas/"):
+            for mode in ("--open", "--link"):
+                link.tabs.clear()
+                check(f"plain-address-{mode}-{url}", ob.launch([mode, url]) == 0 and link.tabs == [url], link.tabs)
+        # and what is not one stays refused: a name before the host, another program's scheme, an option
+        link.tabs.clear()
+        for url in ("https://user@a.example/", "https://a.example@evil.example/", "https://a.example:pw@evil.example",
+                    "javascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "about:config", "-private-window",
+                    "https://a.example\\@evil.example/", "http://[::1]@evil.example/"):
+            for mode in ("--open", "--link"):
+                check(f"still-refused-{mode}-{url}", ob.launch([mode, url]) != 0 and not link.tabs, link.tabs)
+        check("no-wl-copy", not ran, ran)
+
+        # quiet mode, running: the person is not moved
+        os.environ[ob.STAY_ENV] = "1"
+        sway.clear()
+        ob.launch([])
+        check("stay-running-no-focus", not sway, sway)
+        os.environ.pop(ob.STAY_ENV)
+
+        # started through --open and --link, with the address
+        ob.place = lambda pid, ws, **k: made.append((ws, k.get("stay"))) or True
+        for mode in ("--open", "--link"):
+            world["pid"] = None
+            started.clear()
+            rc = ob.launch([mode, "https://example.org/x"])
+            check(f"started-{mode}", rc == 0 and len(started) == 1 and started[0][-1] == "https://example.org/x",
+                  (rc, started))
+        os.environ[ob.STAY_ENV], world["pid"] = "1", None
+        ob.launch([])
+        check("stay-start-place", made[-1] == (2, True) and ob.STAY_ENV not in ob.clean_env(os.environ), made)
+        os.environ.pop(ob.STAY_ENV)
+
+        # two links at once: one copy
+        world["pid"] = None
+        started.clear()
+        falkencli.browser_module = lambda name: Link("ok")
+        ts = [threading.Thread(target=ob.launch, args=(["--link", f"https://example.org/{i}"],)) for i in (1, 2)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join(20)
+        check("lock-one-start", len(started) == 1, started)
+
+        # a copy the launcher refuses
+        world["pid"] = None
+        started.clear()
+        for code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "NOT_INSTALLED"):
+            world["refuse"] = code
+            said.clear()
+            ran.clear()
+            rc = ob.launch(["--open", "https://example.org/"])
+            check(f"unusable-open-{code}", rc == ob.UNUSABLE and len(said) == 1 and not ran and not started, (rc, said))
+            rc = ob.launch(["--link", "https://example.org/"])
+            check(f"unusable-link-{code}", rc == 0 and ran == [(["osyr", "browser", "open",
+                  "--target=https://example.org/", "--new-tab"], "cog")] and not started, (rc, ran))
+    finally:
+        for n, v in zip(names, kept):
+            setattr(ob, n, v)
+        ob.subprocess.run, ob.subprocess.Popen, app.sway, app.sway_windows, falkencli.browser_module = others[:5]
+        os.environ.clear()
+        os.environ.update(others[5])
+
+    # place(): the quiet mode moves the window and shows nothing
+    sent, where_ = [], {1: 3}
+    saved = app.sway_windows, app.sway, ob.trace
+    app.sway_windows = lambda: {1: {"pid": 7, "shell": "xdg", "ws": where_[1], "name": str(where_[1])}}
+    app.sway, ob.trace = lambda *a: sent.append(" ".join(a)) or "", lambda *a, **k: None
+    try:
+        ob.place(7, 2, wait=2, stay=True)
+        check("stay-place-no-view-change", any("move" in c for c in sent)
+              and not any(c.startswith("workspace") for c in sent), sent)
+    finally:
+        app.sway_windows, app.sway, ob.trace = saved
+
+
 def main():
     if not GPG or not shutil.which("gpgconf"):
         print("gpg is not on this machine: the signature cases need it")
@@ -1550,7 +2085,11 @@ def main():
         image_key_cases(tmp)
         gpg_cases(tmp, moz_key)
         updater_cases(tmp, moz_key, attacker)
+        network_cases(tmp, moz_key)
+        notice_cases(tmp, moz_key)
         launcher_cases(tmp, moz_key)
+        browser_cases(tmp)
+        launcher_path_cases(tmp)
         vault_reminder_cases(tmp)
         zones_cases()
         policy_cases()

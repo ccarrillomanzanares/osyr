@@ -198,7 +198,7 @@ with open(os.path.join(HOME, "bin", "swaymsg"), "w") as f:
     f.write(SWAYMSG)
 os.chmod(os.path.join(HOME, "bin", "swaymsg"), 0o755)
 # systemctl: the user manager as box.py uses it (osyr-box-pulse.service, the box's sound server): start and restart
-# make the server's socket anew (a new inode), unless systemctl-broken is in the state folder; every call written down
+# make the server's socket anew (a new inode, as on the session's tmpfs), unless systemctl-broken is in the state folder; every call written down
 STUBS = os.path.join(HOME, "stubs")
 os.makedirs(STUBS)
 with open(os.path.join(STUBS, "systemctl"), "w") as f:
@@ -213,9 +213,9 @@ if sys.argv[2:3] == ["stop"] and os.path.lexists(path):
     os.unlink(path)
 if sys.argv[2:3] in (["start"], ["restart"]) and not os.path.exists({os.path.join(STATE, "systemctl-broken")!r}):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.lexists(path):
-        os.unlink(path)
-    socket.socket(socket.AF_UNIX).bind(path)
+    # (made beside the old one and renamed over it: unlinked first, ext4 gives the new socket the old inode number)
+    socket.socket(socket.AF_UNIX).bind(path + ".new")
+    os.replace(path + ".new", path)
     if mic:
         open({os.path.join(STATE, "mic-ino")!r}, "w").write(str(os.lstat(path).st_ino))
 """)

@@ -213,7 +213,10 @@ def conn(tok, hello=True):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.connect(path)
     if hello:
-        s.sendall(json.dumps({"t": "hello", "token": tok}).encode() + b"\n")
+        try:
+            s.sendall(json.dumps({"t": "hello", "token": tok}).encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass    # (refused before the hello: a second peer is closed at once)
     return s
 if mode == "badtoken":
     s = conn(token[:-1] + ("0" if token[-1] != "0" else "1"))
@@ -294,7 +297,10 @@ def peer_cases():
         s.open()
         c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         c.connect(s.path)
-        c.sendall(json.dumps({"t": "hello", "token": s.token}).encode() + b"\n")
+        try:
+            c.sendall(json.dumps({"t": "hello", "token": s.token}).encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass    # (the pid is checked at accept: on a loaded machine the refusal closes before this is sent)
         check("peer-not-descendant-refused", wait_for(lambda: "pid" in chat.refused()) and s.conn is None,
               chat.logged)
         c.close()

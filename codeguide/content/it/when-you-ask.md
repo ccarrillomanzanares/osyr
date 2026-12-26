@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Cosa succede quando chiedi all'assistente di fare qualcosa
 summary: Una richiesta dalla tastiera al risultato: osyr-chat, il modello, una chiamata di strumento, le guardie, il comando osyr e la risposta riletta.
-commit: d6437925
+commit: 6316145f
 ---
 
 Questo percorso segue una richiesta: digiti **"rendi lo schermo più scuro, al 30 percento"** nella finestra dell'assistente. L'
@@ -47,14 +47,16 @@ passi chiedono prima che qualcosa conservato su questo computer venga inviato: v
 
 ## Viene eseguita una chiamata di strumento {#tool}
 
-6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) per prima cosa
+6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) passa la
+   chiamata ad `Agent.checked_tool` e poi annota ciò che ha letto nel Firefox della persona
+   ([[assistant#after-firefox]]). `checked_tool` per prima cosa
    controlla la chiamata rispetto al turno: se in questo turno hai già detto no a esattamente questa chiamata, torna subito indietro come
    `USER_DECLINED` ("non chiedere di nuovo"). Dopo che la chiamata viene eseguita, se la stessa chiamata ha dato lo stesso risultato prima, il modello
    riceve `REPEATED` invece del risultato. Dopo `MAX_REPEATS` (2) di queste il turno finisce. Dalla v0.73.0 anche una lettura silenziosa di un'applicazione che dà lo stesso risultato di prima nella
    conversazione riceve un breve «uguale a prima»
    ([[assistant#same-as-before]]), e aprire un'altra applicazione mentre quella aperta per questo messaggio non è ancora stata usata
    viene rifiutato con `APP_NOT_OPENED` ([[assistant#hops]]). È così che il codice fisso impedisce a un piccolo modello di girare in
-   tondo.
+   tondo. Una volta letta una pagina in Firefox, una chiamata che contiene un indirizzo web capace di portarla via viene prima chiesta (`Agent.other_addresses`).
 7. `Agent._run_tool` trova il gestore per il nome dello strumento. Per `osyr` è `tool_osyr` in `osyr-chat`, che chiama
    `run_osyr` e poi `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
 8. Prima che qualcosa venga eseguito, `_run_osyr_args` applica dei rifiuti in un ordine fisso. Quelli che contano qui:

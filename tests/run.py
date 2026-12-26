@@ -93,7 +93,7 @@ def cases_detail(p):
     out = p.stdout.strip()
     if p.returncode != 0 and not re.search(r"(cases pass|passed|failed)\s*$", out):
         out += f"\n[exit {p.returncode}] " + p.stderr.strip()[-600:]
-    return out[-900:]
+    return out.strip()[-900:]   # (nothing printed before a crash: no empty first line)
 
 
 def want(part):
@@ -801,6 +801,9 @@ def serve_repo(tmp):
     subprocess.run(g + ["commit", "-qm", "test update"], check=True)
     # (forced: the clone's main may be another branch than the one checked out here, e.g. in a worktree)
     subprocess.run(g + ["push", "-q", "-f", "origin", "HEAD:main"], check=True)
+    # (one pack: served object by object, the thousands of loose objects of a local clone made a burst of
+    #  connections that the VM's user network dropped, and every update check failed with it)
+    subprocess.run(["git", "-C", repo, "repack", "-adq"], check=True)
     subprocess.run(["git", "-C", repo, "update-server-info"], check=True)
     open(f"{tmp}/www/vm-checks.sh", "w").write(vm_script())
 

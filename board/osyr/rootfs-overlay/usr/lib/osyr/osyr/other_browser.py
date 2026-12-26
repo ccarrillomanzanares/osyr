@@ -4,7 +4,7 @@
 What it is (developers' note): Mozilla's Firefox ESR, unchanged, installed and kept up to date by
 osyr-firefox-update (osyr/firefox_update.py) in /home/.osyr/firefox, outside the A/B image. People never read
 that name in OSYR (decided 20 Dec 2026): menus, help, notices and commands say "Other browser". The program's own
-windows still say what it is: they are its maker's, untouched. The Falken browser (cog) stays the default.
+windows still say what it is: they are its maker's, untouched. Once installed it is "the browser" (the_browser).
 
 The launcher, every time:
 - refuses an installation it cannot trust: the folder, the version and every file in it must belong to the
@@ -13,13 +13,14 @@ The launcher, every time:
   tools and box never see, like the Falken browser's), with --no-remote (no other program can hand it an address
   or a command through the session bus), on Wayland, with a cleaned environment (no debugging or automation
   variables, no preloaded libraries);
-- opens it on a workspace of its own (the first free one from 3, as `osyr app run` does; never workspace 2,
-  the Falken browser's tab bar);
+- opens it on workspace 2, the browser's (the first free one from 3 while a Falken browser window is there);
 - takes an address only from the person: started by the assistant (OSYR_CHAT_SESSION is set) it opens with no
   address (phase A: the assistant may start it, never send it to a page);
 - tells the person when an update failed or is late; when it is not installed, asks the installer to fetch it
   and opens it when it is ready.
 """
+import contextlib
+import fcntl
 import json
 import os
 import pwd
@@ -31,6 +32,7 @@ import stat
 import subprocess
 import sys
 import time
+import urllib.parse
 
 from . import firefox_update as fu
 from .result import Result, fail
@@ -45,8 +47,22 @@ SESSION_ENV = "OSYR_CHAT_SESSION"      # set by osyr-chat for its tools (osyr/me
 DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # `osyr app run Other browser --desktop N`: the desktop its window goes to
                                             # (the launcher is the one placer of its window: app.run reads it after)
 LATE_DAYS = 16                         # no good check for this long: more than one release (two weeks) may be missed
+# A failed update for want of a network is no desktop notice until the last good check is this old: one bad morning
+# (the check ran before the Wi-Fi was up) is not news; two days without any good check is. Only the notice waits.
+QUIET_HOURS = 48
+QUIET_RUNS = 3                         # ... or this many daily runs in a row ended without a network (a stuck clock)
+TAG = "other-browser"                  # the notices' tag; the network failure's has its own, the one ever withdrawn
+NET_TAG = "other-browser-network"
+WATCH_EVERY, WATCH_FOR = 60, 24 * 3600   # seconds: how a shown notice is looked after, to withdraw it
+BROWSER_DESKTOP = 2                    # the desktop of "the browser" (app.BROWSER_DESKTOP)
+NOT_HANDED = 4                         # `--open`: the running copy could not be given the address (the person was told)
+UNUSABLE = 5                           # `--open`: this copy cannot be used (said): the Falken browser instead
+STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and focus are not moved
+RESTORE_ENV = "OSYR_OTHER_BROWSER_RESTORE"  # started by osyr/restore.py at login: no notice of any kind, no download
+HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
+PERSON_ASK = 10.0                      # seconds the link is waited for one "person-open"
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
-SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")
+SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
 
 # What is kept of the environment; every other variable is dropped (MOZ_*, LD_*, GTK_*, DISPLAY...)
 KEEP_ENV = {"HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "PATH", "SHELL", "WAYLAND_DISPLAY",
@@ -173,6 +189,13 @@ def condition(st, version):
     out["state"] = "failed" if err else "late" if why else "held" if st.get("held") else "ok"
     if out["state"] == "late":
         out["why"] = why
+    # A failure that is only the network's (never when it is also late or old: those are told as always). Quiet while
+    # both say it is recent: the clock (a last check "in the future" is not believed) and the count of daily runs.
+    if out["state"] == "failed" and err.get("network") is True and why is None:
+        out["network"] = True
+        fails = st.get("net_fails")
+        if 0 <= t - st["last_ok"] < QUIET_HOURS * 3600 and type(fails) is int and fails < QUIET_RUNS:
+            out["quiet"] = True
     if st.get("held"):
         out["held"] = st["held"]
     return out
@@ -229,7 +252,7 @@ def status(args=None):
     c = current_condition()
     ok = c["state"] in ("ok", "not-installed", "installing", "held")
     return Result(ok, "OK" if ok else "OTHER_BROWSER_" + c["state"].upper().replace("-", "_"),
-                  {k: v for k, v in c.items() if k != "text"}, text=c["text"],
+                  {k: v for k, v in c.items() if k not in ("text", "quiet", "network")}, text=c["text"],
                   hint=None if ok else "The person can run: osyr update other-browser now")
 
 
@@ -256,11 +279,89 @@ def warning():
 
 def notice(args=None):
     """At login (the sway config): a desktop notice when an update failed or is late."""
-    w = warning()
+    try:
+        c = current_condition()
+    except Exception:
+        c = {"state": "unknown"}
+    w = c["text"] if c["state"] in ("failed", "late", "unsafe") and not c.get("quiet") else None
     if w:
-        from . import notify
-        notify.send(NAME, w, urgency="critical", timeout_ms=0, replace="other-browser")
+        tell(c)
     return Result(True, "OK", {"notice": bool(w)}, text=w or "")
+
+
+def tell(c):
+    """The urgent notice of a failed or late condition. The network failure's goes under its own tag and is watched,
+    to be withdrawn after a good check; every other one (signature, hash, files, late, old) stays until the person
+    dismisses it."""
+    if not c.get("network"):
+        say(NAME, c.get("text") or words(c), urgent=True)
+        return
+    from . import notify
+    forget_old_tag()
+    if say(NAME, c.get("text") or words(c), urgent=True, tag=NET_TAG) and notify._tag_id(NET_TAG):
+        watch_start()
+
+
+def forget_old_tag():
+    """A notice id kept from an earlier session may now be another notice's: it is not replaced."""
+    from . import notify
+    try:
+        path = notify._tag_file(NET_TAG)
+        if os.path.getmtime(path) < os.path.getmtime(os.environ["SWAYSOCK"]):
+            os.unlink(path)
+    except (OSError, KeyError):
+        pass
+
+
+def watch_start():
+    """A small process that withdraws the network failure's notice once a check succeeds."""
+    program = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "osyr-other-browser")
+    try:
+        subprocess.Popen([sys.executable, "-I", program, "--watch-notice"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        trace("watch-failed", error=e.errno)
+
+
+def watch_lock():
+    """The one watcher's lock, held while its file is open; None when another holds it (or there is no place)."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or ""
+    if not run.startswith("/"):
+        return None
+    try:
+        os.makedirs(os.path.join(run, "osyr"), mode=0o700, exist_ok=True)
+        f = open(os.path.join(run, "osyr", "other-browser-watch.lock"), "a")
+    except OSError:
+        return None
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def watch_notice(sleep=time.sleep, clock=time.monotonic):
+    """The update runs as another account and cannot reach the desktop: the session looks at its state, and closes
+    the network failure's notice (NET_TAG, nothing else) after a good check. Ends then, when that notice is gone,
+    with the graphical session, or after WATCH_FOR; only the first of these withdraws anything."""
+    from . import notify
+    lock = watch_lock()
+    if lock is None:
+        return 0
+    with lock:
+        end = clock() + WATCH_FOR
+        while clock() < end and notify._tag_id(NET_TAG):
+            sleep(WATCH_EVERY)
+            sway = os.environ.get("SWAYSOCK")
+            if sway and not os.path.exists(sway):
+                break
+            st = fu.read_state(base())
+            if "error" not in st and "last_ok" in st:
+                notify.close(NET_TAG)
+                trace("notice-withdrawn")
+                break
+    return 0
 
 
 def rollback(args=None):
@@ -341,6 +442,13 @@ def looks_installed():
         return False
 
 
+def the_browser():
+    """THE one decision of which browser "the browser" is (the owner, 25 Dec 2026): "firefox" when a version of it is
+    in place, "cog" (the Falken browser, as before) otherwise. A cheap look: the launcher checks every file before it
+    starts anything, and refuses a copy it cannot trust."""
+    return "firefox" if looks_installed() else "cog"
+
+
 def vault_reminder_line():
     """The reminder for `osyr passwords status`, or None: the switch off (looked at first) and the other browser
     installed (a cheap look)."""
@@ -414,9 +522,113 @@ def check_address(url, environ):
     if environ.get(SESSION_ENV):
         raise Refused("OTHER_BROWSER_NO_ADDRESS", f"{NAME} opens without an address when the assistant starts it: "
                       "the person types the address in its window")
-    if len(url) > 2000 or not SITE.fullmatch(url) or "@" in url.partition("//")[2].split("/", 1)[0]:
+    if len(url) > 2000 or not SITE.fullmatch(url) or "@" in re.split("[/?#]", url.partition("//")[2], maxsplit=1)[0]:
         raise Refused("OTHER_BROWSER_BAD_ADDRESS", f"{NAME} opens only a plain web address (http or https)")
     return None
+
+
+def ascii_url(url):
+    """An address as the launcher takes it (printable ASCII): the scheme in small letters, the host's name in its
+    IDNA form, the rest percent-encoded. Anything this cannot do is left for check_address to refuse."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        net = parts.netloc
+        if not net.isascii():
+            host, colon, port = net.rpartition(":") if re.search(r":\d*$", net) else (net, "", "")
+            net = host.encode("idna").decode("ascii") + colon + port
+        keep = "!#$%&'()*+,-./:;=?@[]_~"
+        return urllib.parse.urlunsplit((parts.scheme.lower(), net, urllib.parse.quote(parts.path, safe=keep),
+                                        urllib.parse.quote(parts.query, safe=keep),
+                                        urllib.parse.quote(parts.fragment, safe=keep)))
+    except (ValueError, UnicodeError):
+        return url
+
+
+def hand_over(url):
+    """The address to the copy that runs, as a new tab, through the extension and its host (the only way in: it is
+    started with --no-remote), whatever the person's setting browser.engine.firefox says: the link's "person-open",
+    which serves only this launcher started with that address, with --open, --link or neither. True when the browser
+    made the tab."""
+    try:
+        from . import falkencli
+        b = falkencli.browser_module("browser_app")
+        b.ensure_link()
+        end = time.monotonic() + HAND_WAIT
+        while True:
+            out = b.control({"op": "firefox", "tabs": "person-open", "url": url}, timeout=PERSON_ASK)
+            if out.get("ok") is True:
+                return True
+            if out.get("error") != "HOST_GONE" or time.monotonic() >= end:   # (no host yet: a copy just starting)
+                trace("hand-over-failed", code=str(out.get("error"))[:40])
+                return False
+            time.sleep(0.3)
+    except Exception as e:  # noqa: BLE001 (whatever it is, the person is told the address did not get there)
+        trace("hand-over-failed", error=type(e).__name__, code=str(getattr(e, "code", ""))[:40])
+        return False
+
+
+def not_handed():
+    """The address did not reach the running copy: said, nothing else (never the person's clipboard: any program's
+    link would replace what they copied)."""
+    say(NAME, f"{NAME} is already open: type the address in its window.")
+
+
+def open_in_falken(url):
+    """Another program's link when this copy cannot be used: a tab of the Falken browser."""
+    try:
+        return subprocess.run(["osyr", "browser", "open", f"--target={url}", "--new-tab"], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
+                              env=dict(os.environ, OSYR_BROWSER_KEEP="cog")).returncode
+    except (OSError, subprocess.TimeoutExpired) as e:
+        trace("falken-failed", error=type(e).__name__)
+        return 1
+
+
+def unusable(mode, url):
+    """The launcher's answer when the copy cannot be used (the person was told why): 1; for `--open` UNUSABLE, so
+    that its caller opens the Falken browser; for `--link` that is done here."""
+    if mode == "--open":
+        return UNUSABLE
+    if mode == "--link" and url:
+        return open_in_falken(url)
+    return 1
+
+
+@contextlib.contextmanager
+def start_lock():
+    """One launcher at a time looks for a running copy and starts one: two links at once would start two copies on
+    one profile (--no-remote). Without a runtime folder, no lock."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or ""
+    fd = None
+    if run.startswith("/"):
+        try:
+            fd = os.open(os.path.join(run, "osyr-other-browser.lock"),
+                         os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError:
+            pass
+    try:
+        if fd is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def browser_desktop(app):
+    """The browser's desktop, or a free one while a window of the Falken browser is on it."""
+    try:
+        stack = [(json.loads(app.sway("-t", "get_tree") or ""), None)]
+    except (ValueError, TypeError):
+        return BROWSER_DESKTOP
+    while stack:
+        node, num = stack.pop()
+        if node.get("type") == "workspace":
+            num = node.get("num")
+        if num == BROWSER_DESKTOP and str(node.get("app_id") or "").startswith("falken-browser."):
+            return app.free_workspace()
+        stack += [(c, num) for c in (node.get("nodes") or []) + (node.get("floating_nodes") or [])]
+    return BROWSER_DESKTOP
 
 
 def clean_env(environ):
@@ -491,22 +703,29 @@ def running(program, profile, proc="/proc"):
     return None
 
 
-def say(title, text, urgent=False):
+def say(title, text, urgent=False, tag=TAG):
+    """A notice (and the same on stderr). True when the desktop took it."""
     print(text, file=sys.stderr)
     try:
         from . import notify
-        notify.send(title, text, urgency="critical" if urgent else "normal", timeout_ms=0 if urgent else 8000,
-                    replace="other-browser")
+        return bool(notify.send(title, text, urgency="critical" if urgent else "normal",
+                                timeout_ms=0 if urgent else 8000, replace=tag))
     except Exception:
-        pass
+        return False
 
 
 SETTLE = 4.0     # seconds with no new window: the browser has opened every window it restores
 
 
-def place(pid, ws, wait=20.0, restoring=False):
+def running_pid(proc="/proc"):
+    """running() for the installed copy and the person's profile, without looking at the installation: the pid or None
+    (osyr/restore.py)."""
+    return running(os.path.join(base(), "versions", "-", "firefox", "firefox"), profile_path(), proc)
+
+
+def place(pid, ws, wait=20.0, restoring=False, stay=False):
     """Moves every window of the program to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
-    elsewhere, and shows it. restoring: more windows may follow the first (the ones of last time), and each opens on
+    elsewhere, and shows it (stay: never shown, the quiet mode). restoring: more windows may follow the first (the ones of last time), and each opens on
     the workspace the person is on at that moment: they are waited for until none came for SETTLE seconds, never
     longer than `wait` in all (`osyr app run` waits for this launcher: app.LAUNCHER_WAIT). Each window is moved once,
     so one the person takes elsewhere stays there; the later ones move without changing what is on the screen. (One the
@@ -523,7 +742,7 @@ def place(pid, ws, wait=20.0, restoring=False):
             for cid, w in mine:
                 if ws and w["ws"] != ws and w.get("name") != ws:
                     app.sway(f"[con_id={cid}]", "move", "container", "to", "workspace", *words)
-                    if first:
+                    if first and not stay:
                         app.sway("workspace", *words)
                 # (where it really is, read again: sway's word is not taken; `osyr app run` says it the same way)
                 now = (app.sway_windows() or {}).get(cid)
@@ -814,17 +1033,33 @@ def memory_place():
 
 
 def launch(argv):
-    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed.
+    """The launcher's work. Exit codes: 0 open (or shown), 75 being installed, 1 refused or failed, NOT_HANDED, UNUSABLE.
+    --open ADDRESS: the person's address from the Falken browser's entry points (browser_app.open_): NOT_HANDED when
+    the running copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop): nothing at
+    all when it is not installed (never a download for a link).
     --quit: closes it in order instead (quit_in_order: osyr-session, osyr-other-browser-quit@.service); 0, or 1 when it
     is still running."""
     if argv == ["--quit"]:
         return 1 if quit_in_order()["code"] == "STILL_RUNNING" else 0
+    if argv == ["--watch-notice"]:
+        return watch_notice()
     if argv[:1] == ["--after-install"]:
         return wait_install(argv[1] if len(argv) > 1 else None)
+    mode = argv[0] if len(argv) == 2 and argv[0] in ("--open", "--link") else None
+    if mode:
+        argv = argv[1:]
+    if mode == "--link" and the_browser() != "firefox":
+        return 1
     if len(argv) > 1:
         print("usage: osyr-other-browser [address]", file=sys.stderr)
         return 1
     url = argv[0] if argv else None
+    if url:
+        url = ascii_url(url)   # (every form: the link compares the same string, browser_link.launcher_peer)
+    stay = os.environ.get(STAY_ENV) == "1"
+    # A restore's start says nothing: what there is to say is said when the person opens it themselves
+    quiet = os.environ.get(RESTORE_ENV) == "1" and url is None and not mode
+    note = (lambda *a, **k: None) if quiet else say
     try:
         check_address(url, os.environ)
         if not os.environ.get("WAYLAND_DISPLAY"):
@@ -834,14 +1069,20 @@ def launch(argv):
         except Refused as e:
             if e.code != "NOT_INSTALLED":
                 raise
+            if quiet:   # (a restore: nothing is said, nothing downloaded)
+                trace("not-installed-quiet")
+                return 1
             c = condition(fu.read_state(base()), None)
             if c["state"] == "installing":
-                say(NAME, words(c))
-                return 75
+                note(NAME, words(c))
+                return unusable(mode, url) if mode else 75
+            if mode:   # (half-installed: a version's link and no version)
+                note(NAME, e.text)
+                return unusable(mode, url)
             return start_install(None if os.environ.get(SESSION_ENV) else url)
         c = condition(fu.read_state(base()), version)
-        if c["state"] in ("failed", "late"):
-            say(NAME, words(c), urgent=True)
+        if c["state"] in ("failed", "late") and not c.get("quiet") and not quiet:
+            tell(c)   # (the condition's own notice: tagged and watched when it is only the network's)
         profile = profile_dir()
         cache_dir(os.path.expanduser("~"))
         foreign = foreign_files(clean_env(os.environ))
@@ -850,38 +1091,45 @@ def launch(argv):
                           f"{NAME} was not opened: {foreign[0]} holds something a browser would start or load as a "
                           f"program, and {NAME} uses nothing there. OSYR did not put it there. If you did not either, "
                           f"remove it (rm -r {shlex.quote(foreign[0])}) and open it again.")
-        pid = running(program, profile)
-        if pid:
-            from . import app
-            app.sway(f"[pid={pid}]", "focus")
-            if url:
-                say(NAME, f"{NAME} is already open: type the address in its window.")
-            trace("focus", version=version)
-            return 0
         from . import app
-        restoring = restores(profile)     # (before it starts: see restores)
-        # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else one of its own)
-        ws = asked_desktop(os.environ) or app.free_workspace()
-        with open(log_path(), "a", encoding="utf-8") as log:
-            # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never the
-            # session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
-            child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ), cwd=os.path.expanduser("~"),
-                                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True,
-                                     preexec_fn=memory_place)
+        with start_lock():
+            pid = running(program, profile)
+            if not pid:
+                restoring = restores(profile)     # (before it starts: see restores)
+                # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else the
+                # browser's)
+                ws = asked_desktop(os.environ) or browser_desktop(app)
+                with open(log_path(), "a", encoding="utf-8") as log:
+                    # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never
+                    # the session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
+                    child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ),
+                                             cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=log,
+                                             stderr=log, start_new_session=True, preexec_fn=memory_place)
+        if pid:
+            if not stay:
+                app.sway(f"[pid={pid}]", "focus")
+            trace("focus", version=version, address=bool(url))
+            if url and not hand_over(url):
+                not_handed()
+                return NOT_HANDED if mode == "--open" else 0
+            return 0
         trace("start", version=version, pid=child.pid, workspace=ws, address=bool(url))
         try:
             child.wait(timeout=2)
             trace("ended-at-once", code=child.returncode)
-            say(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
+            note(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
                       "~/.local/state/osyr/other-browser.log", urgent=True)
-            return 1
+            return unusable(mode, url)
         except subprocess.TimeoutExpired:
             pass
-        if not place(child.pid, ws, restoring=restoring):
+        if not place(child.pid, ws, restoring=restoring, stay=stay):
             trace("no-window", pid=child.pid)
-        remind_at_launch()
+        if not quiet:
+            remind_at_launch()
         return 0
     except Refused as e:
         trace("refused", code=e.code)
-        say(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
+        note(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
+        if e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "OTHER_BROWSER_BAD_FOLDER"):
+            return unusable(mode, url)
         return 1

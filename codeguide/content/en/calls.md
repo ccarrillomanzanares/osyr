@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: acf38471
+commit: f51e0b54
 ---
 
 ## Why this piece exists {#why}
@@ -300,6 +300,16 @@ but **never decodes** the other side's video: it passes the opened, still encode
 The camera is gated: the capture program opens nothing until it is given a one-time word, and that is given only after the bar has drawn "CAM call"
 (`CAMERA_NO_INDICATOR` otherwise). A whole-screen share sends black frames while a private window (the password vault) is on screen, and the person is told.
 The commands are `osyr call camera on|off` and `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); turning a camera on is always the person's own act.
+
+## The call window {#window}
+
+`osyr call window` shows the call until it ends; `h` hangs up and `m` mutes
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Since v0.76.0 an answer counts only
+for the question that was on the screen when the key was pressed: `y` to verify, and in a group `a` (admit), `d` (deny),
+`r N` or `q N` (remove). When who or what is asked about changes, what was typed before is dropped as an answer (it is
+read, not flushed away, so a hang up or a mute is never lost), and while keys keep coming nothing answers the new question
+yet.
+A paste is dropped whole and never answers the window's questions or works as `h` or `m`; the window says it was not taken.
 
 ## Group calls {#group}
 

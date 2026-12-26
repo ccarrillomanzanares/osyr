@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -288,7 +288,8 @@ da sé, come prima. Una volta partito sway, questa via di riserva non lo avvia m
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} è ciò che sway esegue nella sua prima finestra
 ([[desktop]]): avvia `osyr-firstboot` e, se ha finito, l'assistente `osyr-chat` ([[assistant]]) in un ciclo. Uscendo
-dall'assistente si può premere Invio per riaprirlo, oppure scrivere `shell` per restare in un terminale.
+dall'assistente si può premere Invio per riaprirlo, oppure scrivere `shell` per restare in un terminale. Dalla v0.76.0 ciò che è stato digitato o incollato
+prima di quella proposta, o prima che si apra una shell, viene scartato (`drop_waiting`), e una riga incollata aspetta Invio.
 
 ### I servizi propri della persona: osyr-user-units {#user-units}
 
@@ -347,7 +348,7 @@ perché `enable` funzioni, e restano spenti per tutti grazie a {{file:board/osyr
 può anche digitare nel lanciatore (Super+D). Prima chiede, nella lingua della persona, con il menu del lanciatore
 (`osyr-menu`): "Cancel" è la prima riga, poi "Log out", poi i titoli delle finestre aperte (`windows()` legge l'albero
 di sway; al massimo `MAX_LISTED` = 8, poi "and N more"), perché il lavoro non salvato in esse va perso. Escape o
-"Cancel" non cambiano nulla. Su "Log out", prima `close_browser()` fa chiudere all'altro browser (Firefox) le sue finestre in ordine mentre hanno ancora uno schermo, così che possano tornare la volta dopo ([[the-box#other-browser-quit]]): aspetta al massimo 15 secondi, per niente quando quel browser non è in esecuzione, e un errore viene scritto nel log (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) ma non ferma mai la disconnessione. Poi `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
+"Cancel" non cambiano nulla. Su "Log out", prima `close_browser()` fa chiudere all'altro browser (Firefox) le sue finestre in ordine mentre hanno ancora uno schermo, così che possano tornare la volta dopo ([[the-box#other-browser-quit]]): aspetta al massimo 15 secondi, per niente quando quel browser non è in esecuzione, e un errore viene scritto nel log (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) ma non ferma mai la disconnessione. Dalla v0.76.0 il file segno nominato di seguito è già scritto prima (`mark()`), così ciò che si chiude non viene registrato come chiuso. Poi `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
 0600, mai attraverso un link), ed esegue `swaymsg exit`; se sway non lo accetta, il segno viene rimosso di nuovo e un
 avviso dice che la sessione è ancora aperta. Un `exit` fallito conta comunque come accettato se sway non risponde più subito dopo (`sway_answers()` chiede `swaymsg -t get_version` fino a tre volte): sway spesso termina prima di inviare la risposta a `exit`, e senza questo il segno verrebbe rimosso anche se la sessione si stava chiudendo. `osyr-logout --now` salta la domanda. Fuori dal desktop si rifiuta (uscita
 2, `NOT_IN_DESKTOP`).

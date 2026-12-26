@@ -3566,6 +3566,8 @@ def code_block(code, root, cwd, home, depth=0):
     if PEOPLE_OWN.search(code) or OSYR_PEOPLE_CODE.search(code) or (root and OSYR_HELPER_CODE.search(code)):
         return people_block("other", reason=PEOPLE_REASON)
     execs, writes = EXEC_INTENT.search(code), WRITE_INTENT.search(code)
+    if RELEASE_CODE.search(code) or (execs and re.search(r"sign-release|\bosyr\W+release\b", code)):
+        return release_block()
     if execs:
         for m in re.finditer(r"['\"]([^'\"]+)['\"]", code):
             if TOOL_WORD.search(m.group(1)):
@@ -3955,6 +3957,78 @@ OWN_IDS = re.compile(r"(?:\$\((?:id -[ugn]{1,2}|id -[ugn] -[ugn]|whoami|logname)
                      r"whoami|logname)\)|[A-Za-z0-9_.:-])*")
 
 
+# --- Signing is the person's (26 Dec 2026): osyr release sign, its script and ssh-keygen's signatures --------------
+# Looked for where the line is read as bash will (account_line: quotes, the launchers unwrap() takes off, -c, eval,
+# pipes), and only what RUNS: reading or naming the script, which is public, is not refused. A copy of it under
+# another name is not recognised: it asks, as any script.
+RELEASE_SCRIPT = "/usr/lib/osyr/sign-release.sh"
+RELEASE_REFUSED = "signing a release is the user's own, with their key: the assistant does not run it"
+RELEASE_HINT = ("Not run, and do not try another way. Tell the user to open a terminal with Super+Return and run "
+                "osyr release sign there.")
+SIGN_REFUSED = "signing with a key is the user's own: the assistant does not run ssh-keygen -Y sign"
+SIGN_HINT = "Not run, and do not try another way. Tell the user the command: they run it in a terminal of their own."
+RELEASE_CODE = re.compile(r"\bosyr[./]release\b|from\s+osyr(?:\.release)?\s+import\b[^\n;]*\brelease\b")
+
+
+def release_block():
+    return block(RELEASE_REFUSED, "USER_ONLY", hint=RELEASE_HINT)
+
+
+def release_script(word, cwd, home):
+    """Is this word, run as a program or a script, the signing script? By its name, or a pattern that can only mean
+    it (the installed one: si*, s*.sh; elsewhere one that spells sign-r)."""
+    p = resolve(str(word), cwd, home)
+    folder, name = os.path.split(p)
+    want, script = os.path.split(RELEASE_SCRIPT)
+    if name == script:
+        return True
+    if not any(ch in name for ch in "*?[") or not fnmatch.fnmatchcase(script, name):
+        return False
+    literal = re.sub(r"\[[^\]]*\]|[*?]", "", name)
+    return ("sign-r" in name) or (bool(literal) and fnmatch.fnmatchcase(want, folder))
+
+
+def _osyr_release(args):
+    """Are these the words of an 'osyr release ...' command (its options aside)?"""
+    return [str(a) for a in args if not str(a).startswith("-")][:1] == ["release"]
+
+
+def signing_run(prog, w, cwd, home):
+    """The refusal when this unwrapped command signs a release or signs with ssh-keygen, else None."""
+    args = w[1:]
+    if prog == "ssh-keygen":
+        for k, a in enumerate(args):
+            if str(a).startswith("-") and not str(a).startswith("--") and "Y" in a:
+                verb = str(a).split("Y", 1)[1] or (args[k + 1] if k + 1 < len(args) else "")
+                if str(verb) == "sign" or _dynamic(verb) or getattr(verb, "glob", False):
+                    return block(SIGN_REFUSED, "USER_ONLY", hint=SIGN_HINT)
+        return None
+    if prog == "osyr" and _osyr_release(args):
+        return release_block()
+    if release_script(w[0], cwd, home) and ("/" in str(w[0]) or prog == os.path.basename(RELEASE_SCRIPT)):
+        return release_block()
+    if prog in SHELLS or prog in ("source", "."):
+        script = next((a for a in args if not str(a).startswith("-")), None)
+        # (-c: its text is read on its own; -n: the shell only checks the syntax, nothing runs)
+        if script is not None and not any(re.fullmatch(r"-[a-zA-Z]*[cn][a-zA-Z]*", str(a)) for a in args) \
+                and release_script(script, cwd, home):
+            return release_block()
+    elif _interpreter(prog):
+        for k, a in enumerate(args):
+            a = str(a)
+            if a.startswith("-m"):
+                module = a[2:] or (str(args[k + 1]) if k + 1 < len(args) else "")
+                rest = args[k + (1 if a[2:] else 2):]
+                if module == "osyr.release" or (module in ("osyr", "osyr.cli") and _osyr_release(rest)):
+                    return release_block()
+                break
+            if not a.startswith("-"):
+                if os.path.basename(a) == "osyr" and _osyr_release(args[k + 1:]):
+                    return release_block()
+                break
+    return None
+
+
 def account_words(words, cwd, home, root=False, writes=(), depth=0, fed=False, stdin=None):
     """The refusal when this simple command (its words as bash will see them, Word or str) changes accounts, or None.
     fed: the line gives the command a here-document or a here-string (account_line reads it). stdin: what it reads
@@ -4089,6 +4163,9 @@ def account_words(words, cwd, home, root=False, writes=(), depth=0, fed=False, s
                 else:
                     kind = ("other", None)
                 return people_block(*kind, reason=PEOPLE_REASON)
+    refused = signing_run(prog, w, cwd, home)
+    if refused:
+        return refused
     found = account_change(prog, w[1:])
     if found:
         return _found(found)
@@ -4430,6 +4507,10 @@ def account_line(text, cwd, home, root=False, depth=0):
                           fed=bool(seg.herestr or seg.docs or piped is not None), stdin=given)
         if r:
             return r
+        # (sh < script, cat script | sh: the shell reads the signing script)
+        if runs_input and any(release_script(t, cwd, home) for t in list(seg.reads)
+                              + (list(prev.words[1:]) + list(prev.reads) if seg.piped and prev is not None else [])):
+            return release_block()
         # (echo TEXT > >(bash), ... | tee >(sh): a shell in a process substitution reads what the command prints)
         into = [str(t)[2:-1] for t in list(seg.writes) + (list(w[1:]) if prog == "tee" else [])
                 if str(t).startswith(">(") and str(t).endswith(")") and _reads_input(str(t)[2:-1])]
@@ -6650,7 +6731,7 @@ SUBCOMMANDS = {"git", "npm", "pnpm", "yarn", "pip", "pip3", "cargo", "go", "make
 
 
 # Programs that never get a rule: they run, write or send through their own arguments
-NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc",
+NO_RULE = {"sed", "awk", "gawk", "mawk", "find", "xargs", "curl", "wget", "ssh", "ssh-keygen", "ssh-add", "gpg", "gpg2", "scp", "sftp", "rsync", "nc",
            "ncat", "socat", "ftp", "tftp", "env", "nice", "nohup", "timeout", "watch", "busybox", "perl", "ruby",
            "node", "php", "dd"}
 

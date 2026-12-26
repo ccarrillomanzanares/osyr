@@ -1153,9 +1153,15 @@ export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) W
 t_hw=$(date +%s); osyr-hwtest --auto --no-send --only web,usb > /tmp/hwtest-web.out 2>&1; t_hw=$(($(date +%s) - t_hw))
 echo "INFO hwtest web,usb took ${t_hw} s; load $(cut -d' ' -f1-3 /proc/loadavg)"
 hw() { python3 -c "import json,sys; r={x['test']:x['state'] for x in json.load(open('$HOME/.local/state/osyr/hwtest/last.json'))['results']}; print(r.get('$1'))"; }
-for t in web-open web-video web-audio diskwatch; do
+for t in web-open web-video diskwatch; do
     [ "$(hw $t)" = ok ] && pass hwtest-$t || fail hwtest-$t "$(grep -m1 " $t " /tmp/hwtest-web.out)"
 done
+# (the sound needs a person's click, and --auto has nobody: that skip passes; a fail, or any other skip, does not)
+if [ "$(hw web-audio)" = ok ] || { [ "$(hw web-audio)" = skip ] && grep -q " web-audio .*needs a person's click" /tmp/hwtest-web.out; }; then
+    pass hwtest-web-audio
+else
+    fail hwtest-web-audio "$(grep -m1 " web-audio " /tmp/hwtest-web.out)"
+fi
 # in QEMU these are only reported (they are what has to be checked on the laptop)
 # (web-open's line too: how long the page took, and whether the open's first wait ran out on the browser's first start)
 for t in web-open web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
@@ -2118,8 +2124,18 @@ fbbwait 30 '[[true, "http://127.0.0.1:8805/one", false], [false, "http://127.0.0
     && pass bar-new-session-restores || fail bar-new-session-restores "$(fbbslots) $(fbby 2)/$fbby1 $(fbbws) $(tail -3 "$fbberr" 2>&1)"
 swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
 swaymsg 'seat - cursor release button1' >/dev/null
-fbbwait 40 "Bar one" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
-    && pass bar-new-session-click-loads || fail bar-new-session-click-loads "$(fbbshown) $(fbbslots) $(pgrep -ax cog | cut -c1-80) [$(pgrep -af 'falken-tabs|browser_link|falken-tabbar' | cut -c1-90 | tr '\n' ' ')] [$(ls "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar" 2>&1 | tr '\n' ' ')] $(tail -5 "$fbberr" 2>&1) $(tail -3 "$HOME/.local/state/falken/browser-link.err" 2>/dev/null)"
+# (the bar acts only on tabs it has drawn, and it may not have painted its first buffer yet: the click is tried up
+# to 5 times, the pointer moved away and back; 25 Dec 2026, the one click hit nothing on a computer with KVM)
+fbbtry=1
+while ! fbbwait 40 "Bar one" fbbshown && [ $fbbtry -lt 5 ]; do
+    fbbtry=$((fbbtry + 1))
+    swaymsg "seat - cursor set $((fbbx + 300)) $(( $(fbby 2) + 100 ))" >/dev/null; sleep 0.5
+    swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+    swaymsg 'seat - cursor release button1' >/dev/null
+done
+fbbshown | grep -qF "Bar one" && fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots \
+    && echo "PASS ${TAG}bar-new-session-click-loads: try $fbbtry of 5" \
+    || fail bar-new-session-click-loads "try $fbbtry of 5 $(fbbshown) $(fbbslots) $(pgrep -ax cog | cut -c1-80) [$(pgrep -af 'falken-tabs|browser_link|falken-tabbar' | cut -c1-90 | tr '\n' ' ')] [$(ls "$XDG_RUNTIME_DIR/falken/browser" "$XDG_RUNTIME_DIR/falken/browser-bar" 2>&1 | tr '\n' ' ')] $(tail -5 "$fbberr" 2>&1) $(tail -3 "$HOME/.local/state/falken/browser-link.err" 2>/dev/null)"
 # A new tab by hand: the bar's "+" (after the two tabs drawn, 220 each: the pinned one on show and the one not
 # loaded), cog's Ctrl+T, Super+T. Each opens the address prompt EMPTY ("New tab" in its label, no address on its
 # command line); what is typed opens in a new tab, the tab on show before stays; Esc opens nothing.
@@ -2131,24 +2147,29 @@ fbbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
 fbbprompt() { fbbwait 60 x sh -c 'pgrep -a wmenu | grep -F "New tab   Open or search:" | grep -v http && echo x' && sleep 4; }
 # A prompt left over is ended, so that a later check never types into it (the FAIL line before names it)
 fbbmenu_end() { for p in $(pgrep -x wmenu); do kill "$p" 2>/dev/null; done; fbbwait 20 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; }
-fbbn=$(fbbtabs)
-swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
-swaymsg 'seat - cursor release button1' >/dev/null
-if fbbprompt; then
-    wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
-    fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && fbbshown | grep -qE '(^|\] )Bar one$' && pass bar-plus-button-prompt-esc \
-        || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
-else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
-fbbmenu_gone || fbbmenu_end
-fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
-wtype -M ctrl -k t -m ctrl
-if fbbprompt; then
-    wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
-    fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
-        && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
-        || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
-else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
-fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
+if fbbshown | grep -q ' on show$'; then   # (no tab, or not one: nothing to place "+" by, no window for Ctrl+T)
+    echo "SKIP ${TAG}bar-plus-button-prompt-esc: no tab on show after the click (bar-new-session-click-loads)"
+    echo "SKIP ${TAG}bar-ctrl-t-new-tab: no tab on show after the click (bar-new-session-click-loads)"
+else
+    fbbn=$(fbbtabs)
+    swaymsg "seat - cursor set $((fbbx - 20 + 440 + 14)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
+    swaymsg 'seat - cursor release button1' >/dev/null
+    if fbbprompt; then
+        wtype -k Escape; fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; sleep 2
+        fbbmenu_gone && [ "$(fbbtabs)" = "$fbbn" ] && fbbshown | grep -qE '(^|\] )Bar one$' && pass bar-plus-button-prompt-esc \
+            || fail bar-plus-button-prompt-esc "$(fbbtabs)/$fbbn $(fbbshown) [prompt still there: $(pgrep -a wmenu | tr '\n' ' ')] [focus: $(swaymsg -t get_seats 2>/dev/null | python3 -c 'import json,sys; print([s.get("focus") for s in json.load(sys.stdin)])' 2>&1)] $(tail -3 "$fbberr" 2>&1)"
+    else fail bar-plus-button-prompt-esc "no prompt: $(pgrep -a wmenu) $(tail -3 "$fbberr" 2>&1)"; fi
+    fbbmenu_gone || fbbmenu_end
+    fbbapp=$(fbbws | wj 'd["2"][0][0]' 2>/dev/null); swaymsg "[app_id=\"^$fbbapp\$\"] focus" >/dev/null; sleep 1
+    wtype -M ctrl -k t -m ctrl
+    if fbbprompt; then
+        wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
+        fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
+            && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
+            || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
+    else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
+    fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
+fi
 fbbn=$(fbbtabs)
 swaymsg 'workspace number 1' >/dev/null; sleep 1
 wtype -M logo -k t -m logo
@@ -4271,6 +4292,9 @@ pw=$(/usr/bin/passwd -S 2>&1 </dev/null); rc=$?
 # --- [homekey] Per-person home encryption (package E, docs/MULTIUSER-PLAN.md 2.3): needs an installed disk (/home ext4
 # -O encrypt, /home/.osyr-state). A person "hkt" is made here, logged in through the real PAM stack "login" (a small
 # ctypes PAM client run as root, as greetd does), checked, logged out, and removed again.
+# S gives sudo the password on stdin, so nothing piped or here-documented into S arrives: input goes through a file (Sf).
+# The person cannot write in /run: the files this shell writes are in a folder of its own in /tmp.
+# Rewritten for that on 25 Dec 2026; NOT RUN IN A VM since.
 if ! S test -d /home/.osyr-state; then
     echo "INFO homekey: no state folder (the USB stick): skipped"
 else
@@ -4280,7 +4304,9 @@ if grep -qw aes /proc/cpuinfo; then
 else
     echo "INFO homekey-aesni: this CPU has no AES instructions (QEMU without KVM): not checked"
 fi
-S tee /run/hkt-pam.py >/dev/null <<'PY'
+Sf() { f=$1; shift; S sh -c 'f=$1; shift; exec "$@" < "$f"' sh "$f" "$@"; }     # Sf FILE COMMAND...: as root, FILE on stdin
+hkt_d=$(mktemp -d /tmp/hkt-XXXXXX)
+cat > "$hkt_d/pam.py" <<'PY'
 import ctypes, os, sys, time
 lib = ctypes.CDLL("libpam.so.0")
 class Msg(ctypes.Structure): _fields_ = [("style", ctypes.c_int), ("msg", ctypes.c_char_p)]
@@ -4305,23 +4331,26 @@ print("locked", (lib.pam_getenv(h, b"OSYR_HOME_LOCKED") or b"").decode(), flush=
 while not os.path.exists(sys.argv[2]): time.sleep(0.2)
 print("close", lib.pam_close_session(h, 0), flush=True); lib.pam_end(h, 0)
 PY
+S install -m 600 "$hkt_d/pam.py" /run/hkt-pam.py
 hkt_login() { # hkt_login PASSWORD OUTFILE STOPFILE: a session in the background, until STOPFILE exists
-    rm -f "$3"; printf '%s\n' "$1" | S python3 /run/hkt-pam.py hkt "$3" > "$2" 2>&1 &
+    rm -f "$3"; printf '%s\n' "$1" > "$2.pw"
+    Sf "$2.pw" python3 /run/hkt-pam.py hkt "$3" > "$2" 2>&1 &
     i=0; while [ $i -lt 60 ] && ! grep -q '^locked\|_.* [1-9]' "$2" 2>/dev/null; do sleep 1; i=$((i+1)); done
 }
 hkt_logout() { S touch "$1"; sleep 2; S "$HK" sweep >/dev/null; }
 hk_status() { S "$HK" status hkt | wj "d['people'][0]['$1']"; }
 # Create (useradd -M is M1's; the helper makes the home, the key file and the phrase)
 S userdel hkt >/dev/null 2>&1; S useradd -M -G osyr-people hkt
-r=$(printf '%s\n' "$HP1" | S sh -c "$HK create hkt 3>/run/hkt-phrase")
+printf '%s\n' "$HP1" > "$hkt_d/create"
+r=$(Sf "$hkt_d/create" sh -c "$HK create hkt 3>/run/hkt-phrase")
 PH=$(S cat /run/hkt-phrase)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && [ -n "$PH" ] && pass homekey-create || fail homekey-create "$r"
 [ "$(S stat -c %a:%U /home/hkt)" = 700:hkt ] && pass homekey-home-0700 || fail homekey-home-0700 "$(S stat -c %a:%U /home/hkt)"
 [ "$(hk_status policy_ok)" = True ] && [ "$(hk_status key_loaded)" = False ] && pass homekey-made-locked || fail homekey-made-locked "$(S $HK status hkt)"
 S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden "root reads the names while logged out" || pass homekey-names-hidden
 # Log in: the home opens; root and hkt read it while the session lasts
-hkt_login "$HP1" /run/hkt-s1 /run/hkt-stop1
-grep -q '^pam_open_session 0' /run/hkt-s1 && grep -qx 'locked ' /run/hkt-s1 && pass homekey-login-opens || fail homekey-login-opens "$(tr '\n' ' ' < /run/hkt-s1)"
+hkt_login "$HP1" "$hkt_d/s1" "$hkt_d/stop1"
+grep -q '^pam_open_session 0' "$hkt_d/s1" && grep -qx 'locked ' "$hkt_d/s1" && pass homekey-login-opens || fail homekey-login-opens "$(tr '\n' ' ' < "$hkt_d/s1")"
 S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && [ "$(hk_status key_loaded)" = True ] && pass homekey-readable || fail homekey-readable "$(S -u hkt ls -A /home/hkt 2>&1 | head -3)"
 # Podman (the box's engine) with its storage on the encrypted home (plan 2.3.5, D9)
 huid=$(id -u hkt)
@@ -4332,7 +4361,7 @@ echo "INFO homekey podman: $(echo "$pr" | tail -1)"
 # A cron-like job of hkt left running is ended at logout; the key goes
 S -u hkt sh -c 'cd /home/hkt && exec sleep 600' >/dev/null 2>&1 &
 sleep 1
-hkt_logout /run/hkt-stop1
+hkt_logout "$hkt_d/stop1"
 [ "$(hk_status key_loaded)" = False ] && [ "$(hk_status busy)" = False ] && pass homekey-logout-locks || fail homekey-logout-locks "$(S $HK status hkt)"
 [ -z "$(pgrep -u hkt)" ] && pass homekey-logout-kills || fail homekey-logout-kills "$(pgrep -u hkt -a | head -3 | tr '\n' ' ')"
 S ls -A /home/hkt | grep -qx '.bashrc' && fail homekey-names-hidden-after "names readable after logout" || pass homekey-names-hidden-after
@@ -4340,16 +4369,17 @@ S -u hkt cat /home/hkt/.bashrc >/dev/null 2>&1 && fail homekey-sudo-u-enokey "re
 # sudo's own stack never opens a home
 grep -q pam_osyr_home /etc/pam.d/sudo && fail homekey-not-in-sudo "pam.d/sudo lists the module" || pass homekey-not-in-sudo
 # A wrong password does not open it
-hkt_login 'not the password at all' /run/hkt-s2 /run/hkt-stop2
-S touch /run/hkt-stop2
-grep -q '^pam_authenticate 0' /run/hkt-s2 && fail homekey-wrong-password "auth accepted" || { [ "$(hk_status key_loaded)" = False ] && pass homekey-wrong-password || fail homekey-wrong-password "key loaded"; }
+hkt_login 'not the password at all' "$hkt_d/s2" "$hkt_d/stop2"
+S touch "$hkt_d/stop2"
+grep -q '^pam_authenticate 0' "$hkt_d/s2" && fail homekey-wrong-password "auth accepted" || { [ "$(hk_status key_loaded)" = False ] && pass homekey-wrong-password || fail homekey-wrong-password "key loaded"; }
 S faillock --user hkt --reset >/dev/null 2>&1
 # The recovery phrase gives a new password, which then opens the home
-r=$(printf 'hkt\n%s\n%s\n' "$PH" "$HP2" | S "$HK" recover)
+printf 'hkt\n%s\n%s\n' "$PH" "$HP2" > "$hkt_d/recover"
+r=$(Sf "$hkt_d/recover" "$HK" recover)
 [ "$(echo "$r" | wj 'd["ok"]')" = True ] && pass homekey-recover || fail homekey-recover "$r"
-hkt_login "$HP2" /run/hkt-s3 /run/hkt-stop3
-grep -q '^pam_open_session 0' /run/hkt-s3 && grep -qx 'locked ' /run/hkt-s3 && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < /run/hkt-s3)"
-hkt_logout /run/hkt-stop3
+hkt_login "$HP2" "$hkt_d/s3" "$hkt_d/stop3"
+grep -q '^pam_open_session 0' "$hkt_d/s3" && grep -qx 'locked ' "$hkt_d/s3" && pass homekey-recovered-login || fail homekey-recovered-login "$(tr '\n' ' ' < "$hkt_d/s3")"
+hkt_logout "$hkt_d/stop3"
 # The first change of a password an administrator chose (create --must-change, as osyr people add): the same one again
 # is refused and the flag stays; a new one clears it and replaces the recovery phrase (through sudo the new phrase is in
 # the answer): the phrase the administrator saw no longer opens the home, the new one does
@@ -4378,6 +4408,7 @@ systemctl is-active -q osyr-homekey-sweep.timer && pass homekey-sweep-timer || f
 # Clean up: the person, the home, the key file
 hid=$(S "$HK" status hkt | wj "d['people'][0]['home_id']")
 S "$HK" lock hkt >/dev/null; S userdel hkt; S rm -rf /home/hkt "/home/.osyr-state/homekeys/$hid.json" /run/hkt-* /run/osyr-homekey/tries/$huid
+rm -rf "$hkt_d"
 fi
 # --- E end ---
 
@@ -5565,6 +5596,23 @@ else
 fi
 grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q "restore-check\|Restore check" && fail restore-log-clean "a folder or a title in the log" || pass restore-log-clean
 osyr ui restore forget >/dev/null
+# the other browser's kind: accepted in the file; with no copy of it installed nothing is started or asked for
+if [ ! -e /home/.osyr/firefox/current ]; then
+    sr_ob=$HOME/.local/state/osyr/other-browser.log
+    sr_asked=$(grep -c install-asked "$sr_ob" 2>/dev/null)
+    osyr ui restore pause >/dev/null    # (the watcher must not write over the file made here)
+    ( umask 077; printf '%s\n' '{"version": 1, "windows": [{"kind": "browser", "workspace": "3", "open": {}}]}' > "$sr_f" )
+    [ "$(osyr ui restore status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["browser"])')" = 1 ] \
+        && pass restore-browser-kind || fail restore-browser-kind "$(osyr ui restore status --json)"
+    [ "$(osyr ui restore now --json | jcode)" = OK ] && [ "$(grep -c install-asked "$sr_ob" 2>/dev/null)" = "$sr_asked" ] \
+        && ! pgrep -u "$(id -u)" -f '/home/.osyr/firefox/versions/' >/dev/null \
+        && grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q BROWSER_NOT_INSTALLED \
+        && pass restore-browser-absent || fail restore-browser-absent "$(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
+    osyr ui restore forget >/dev/null
+    osyr ui restore resume >/dev/null
+else
+    echo "INFO restore-browser: the other browser is installed here; the check without it is skipped"
+fi
 rm -rf "$sr_dir"
 
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------

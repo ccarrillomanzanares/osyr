@@ -2,7 +2,7 @@
 id: glossary
 title: Glosario
 summary: Las palabras que usa esta guía, cada una explicada en una o dos frases, con el capítulo donde más importa.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 Cada término tiene su propia ancla, así que un capítulo puede enlazarlo como `[[glossary#term]]`. Los términos están en el orden alfabético del inglés original. Unas pocas palabras significan dos cosas en OSYR (ranura, espacio, manifiesto, token, guardia); sus entradas dicen ambas.

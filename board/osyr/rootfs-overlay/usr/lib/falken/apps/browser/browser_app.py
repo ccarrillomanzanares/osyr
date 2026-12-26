@@ -66,6 +66,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -282,6 +283,17 @@ def site(url):
         return (urllib.parse.urlsplit(url).hostname or "").lower()
     except ValueError:
         return ""
+
+
+def origin(url):
+    """"scheme://host:port" of a web address (default ports filled in), or ""."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        if u.scheme in ("http", "https") and u.hostname:
+            return f"{u.scheme}://{u.hostname.lower().rstrip('.')}:{u.port or (443 if u.scheme == 'https' else 80)}"
+    except ValueError:
+        pass
+    return ""
 
 
 def same_site(a, b):
@@ -651,13 +663,142 @@ def sway_last(ff_pid, loose=False):
     return last(tree)
 
 
+LAUNCHER = "/usr/lib/osyr/osyr-other-browser"
+LAUNCHER_WAIT = 40        # seconds: it places its window for up to 20, and may wait for the running copy's host
+FX_START_WAIT = 25.0      # seconds a Firefox just started is given to connect its host
+FX_RUNNING_WAIT = 4.0     # seconds one that already runs is given
+# (set by the person's chat for the assistant's commands; a view's own buttons are the person's: FALKEN_CALLER)
+ASSISTANT_ENV = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED")
+
+
+def other_module():
+    """osyr.other_browser (the application can run where OSYR's own modules are not on the path)."""
+    try:
+        from osyr import other_browser
+    except ImportError:
+        # (/usr/lib/osyr, beside falken)
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))))), "osyr"))
+        from osyr import other_browser
+    return other_browser
+
+
+def firefox_is_browser():
+    """Whether "the browser" is Firefox (osyr/other_browser.py the_browser, the one decision). Never from a window of
+    the Falken browser (OSYR_BROWSER_KEEP=cog, set by its address prompt and its tab bar): what is typed there stays
+    there."""
+    if keep_falken():
+        return False
+    try:
+        return other_module().the_browser() == "firefox"
+    except Exception:  # noqa: BLE001 (no osyr in this tree: as before)
+        return False
+
+
+def by_assistant():
+    return os.environ.get("FALKEN_CALLER") != "view" and any(os.environ.get(v) for v in ASSISTANT_ENV)
+
+
+def keep_falken():
+    """This call is the Falken browser's (OSYR_BROWSER_KEEP=cog: its address prompt, its tab bar, osyr-hwtest)."""
+    return os.environ.get("OSYR_BROWSER_KEEP") == "cog"
+
+
+def launch_firefox(args=(), stay=False):
+    """The launcher (it checks the installation, starts it or reuses the running copy, places its window): (its exit
+    code, what it said). The assistant never gives it an address (the launcher refuses one too). stay: the quiet mode,
+    nothing moves the person."""
+    ob = other_module()
+    env = dict(os.environ)
+    env.pop(ob.STAY_ENV, None)
+    if stay:
+        env[ob.STAY_ENV] = "1"
+    if args:
+        for v in ASSISTANT_ENV:
+            env.pop(v, None)
+    try:
+        with tempfile.TemporaryFile() as err:
+            p = subprocess.Popen([LAUNCHER, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
+                                 env=env, start_new_session=True)
+            try:
+                p.wait(LAUNCHER_WAIT)
+            except subprocess.TimeoutExpired:
+                if firefox_running():
+                    return 0, ""   # (started: the launcher goes on placing its window)
+                p.kill()
+                p.wait()
+                return 1, "TimeoutExpired"
+            err.seek(0)
+            return p.returncode, err.read().decode(errors="replace").strip()[-300:]
+    except OSError as e:
+        return 1, type(e).__name__
+
+
+def show_firefox(stay=False):
+    """"Open the browser": Firefox shown (started if need be), with no address; `osyr app run`'s own answer. stay (the
+    quiet mode): started if need be, and the person not moved. None: the person's own request and Firefox cannot be
+    used (they were told why): the Falken browser instead."""
+    if stay:
+        code, said = launch_firefox((), stay=True)
+        if code == 0:
+            return ok({"id": "osyr-other-browser"}, hint=FX_STAY_HINT)
+        if not by_assistant():
+            return None
+        return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.")
+    import argparse
+    other_module()
+    from osyr import app as apps
+    r = apps.run(argparse.Namespace(app="Other browser", file=[], desktop=None, wait=3.0))
+    failed = not r.ok or (r.data or {}).get("state") == "downloading"
+    if failed and r.code != "APP_NO_SESSION" and not by_assistant():
+        return None
+    if not r.ok:
+        return fail(r.code, r.hint or r.text, r.data)
+    return ok(r.data, say=r.say or r.text, hint=r.hint)
+
+
+def firefox_running():
+    ob = other_module()
+    try:
+        return bool(ob.running(ob.installed()[1], ob.profile_path()))
+    except ob.Refused:
+        return False
+
+
+def fx_started(stay=False):
+    """For the assistant, with the person's setting on: (Firefox's view, whether it was started now). Started with no
+    address when it does not run; its host waited for. (None, False): it runs and no host came in FX_RUNNING_WAIT
+    seconds (the caller goes on as in_use says)."""
+    started = not firefox_running()
+    if started:
+        code, said = launch_firefox((), stay=stay)
+        if code != 0:
+            raise BrowserError("BROWSER_NOT_OPEN", said or "Firefox could not be started.")
+    end = time.monotonic() + (FX_START_WAIT if started else FX_RUNNING_WAIT)
+    while True:
+        error = None
+        try:
+            view = fx_view()
+        except BrowserError as e:
+            view, error = None, e
+        if view is not None:
+            return view, started
+        if time.monotonic() >= end:
+            if not started:
+                return None, False
+            raise error or not_answering("HOST_GONE")
+        time.sleep(0.3)
+
+
 def in_use(need_page=True):
     """(the browser the tools work on, "cog" or "firefox"; the other browser's view or None; cog's list of tabs),
     decided once per tool call (the call's later questions get the same browser). Firefox only when the setting is on
     and fx_view gives a view, and the person looked at its window last (sway's focus events, kept by the link; sway's
     focus order when the link has none); cog when they looked at cog last and a cog tab runs; else the one that has a
-    tab, cog first (the default). Firefox looked at last with no tab of a normal window in front (a private window, or
+    tab, cog first (the default), or Firefox first when it is "the browser" (firefox_is_browser). Firefox looked at last with no tab of a normal window in front (a private window, or
     none) is refused (need_page): the tools never turn to cog then."""
+    if keep_falken():
+        return "cog", None, live_tabs()
     if _CALL and "engine" in _CALL[0]:
         engine, fx = _CALL[0]["engine"]
     else:
@@ -669,7 +810,8 @@ def in_use(need_page=True):
             last = fx["last"] or sway_last(fx["pid"])
             if last == "firefox":
                 engine = "firefox"
-            elif st["current"] or not fx["current"]:
+            elif (st["current"] and (last == "cog" or not (fx["current"] and firefox_is_browser()))) \
+                    or not (fx["current"] or firefox_is_browser()):
                 engine = "cog"
             else:
                 engine = "firefox"
@@ -681,6 +823,12 @@ def in_use(need_page=True):
     if engine == "firefox" and need_page and not fx["current"]:
         raise no_fx_page()
     return engine, fx, live_tabs()
+
+
+def on_firefox():
+    """Whether this tool call acts on the person's own browser (Firefox, with their logins): there the engine's
+    choice makes more be asked (preview_press, preview_fill, preview_tabs). One place decides it."""
+    return firefox_on() and in_use(need_page=False)[0] == "firefox"
 
 
 def no_fx_page():
@@ -800,7 +948,12 @@ def fx_tabs(fx, action, n, stay=False):
     if action in ("switch", "close"):
         if not isinstance(n, int) or not 1 <= n <= len(ids):
             return fail("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": n})
+        if tabs_stale(ids):
+            return fail("TABS_CHANGED", TABS_CHANGED, {"tab": n})
         tid = ids[n - 1]
+        asked = load_tabs().get("asked")
+        if asked and asked[0] == tid and asked[1] != fx["tabs"][n - 1]["url"]:
+            return fail("TABS_CHANGED", TABS_CHANGED, {"tab": n})
         done = fx_control(action, tab=tid)
         if action == "switch" and done.get("active") is False:
             return fail("FIREFOX_NO_SWITCH", FX_NO_SWITCH, {"tab": n})
@@ -810,8 +963,15 @@ def fx_tabs(fx, action, n, stay=False):
         else:
             fx = dict(fx, tabs=[t for t in fx["tabs"] if t["tab"] != tid])
         current = fx["current"]
+    if fx["tabs"] and os.environ.get("FALKEN_OWN") != "1":
+        # (a tab's title and address carry text too: a list counts as a page read, for every tab it names; the
+        # chat's own list, which the model is not shown, does not)
+        from falken import host as falken_host
+        for t in fx["tabs"]:
+            falken_host.note_firefox_page(origin(t["url"]))
     listed = [{"tab": i, "title": shown(t["title"], 80), "site": site(t["url"]), "url": shown(t["url"], 160),
                "current": t["tab"] == current} for i, t in enumerate(fx["tabs"], 1)]
+    keep_listed([t["tab"] for t in fx["tabs"]])
     if not listed:
         return ok({"tabs": []}, say="The browser is not open.", hint="browser.open opens it.")
     now = next((t for t in listed if t["current"]), None)
@@ -835,6 +995,10 @@ def call(req, tab=None):
     if not out.get("ok"):
         raise BrowserError(out.get("code") or "PAGE_ERROR", out.get("hint"), {k: v for k, v in out.items()
                                                                             if k in ("n", "kind", "type")})
+    if req.get("op") in ("read", "find") and is_fx(tab):
+        # (the chat asks more about addresses once a page of the person's own browser was read: Agent.address_asked)
+        from falken import host as falken_host
+        falken_host.note_firefox_page(origin(str(out.get("url") or "")))
     if req.get("op") == "read":
         with tabs_lock():
             st = load_tabs()
@@ -1696,45 +1860,308 @@ def read_page(tab=None, more=False):
 
 # --- Pressing: how risky, from what the extension says it would do -----------------------------------------------
 
-PAY = re.compile(r"\b(pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
-                 r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
-                 r"transfer|send money|authori[sz]e (the )?payment|pagar|pagar ahora|pago|comprar|compra|"
-                 r"finalizar compra|realizar pedido|tramitar pedido|confirmar pedido|confirmar pago|suscrib\w*|donar|"
-                 r"reservar ahora|transferir|transferencia|enviar dinero|payer|payer maintenant|acheter|commander|"
-                 r"virement|transférer|bezahlen|jetzt bezahlen|kaufen|jetzt kaufen|überweisen|überweisung)\b", re.I)
+# The words of a button that pays, sends or deletes, in OSYR's seven languages (a regular expression's alternatives,
+# matched whole words, any case; tests/browser_cases.py WORD_LABELS walks them). A site's button in a language has to
+# be in its list: what is in none is a plain button ("modify"). Words that also name navigation ("Ordina" sorts in
+# Italian, "Aplicar" applies filters, "Posta" is mail) stay out.
+PAY_WORDS = {
+    "en": r"withdraw|rent now|place (a )?bid|(proceed|continue|go) to (checkout|payment)|pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
+          r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
+          r"transfer|send money|authori[sz]e (the )?payment",
+    "es": r"contratar|contrata|pagar|pagar ahora|pago|abonar|comprar|compra|finalizar compra|realizar pedido|hacer (el )?pedido|"
+          r"finalizar pedido|tramitar pedido|confirmar pedido|confirmar pago|suscrib\w*|suscríbete|donar|dona ahora|"
+          r"reservar ahora|transferir|transferencia|enviar dinero",
+    "fr": r"passer (la |ma )?commande|je commande|payer|payez|payer maintenant|paiement|régler|acheter|achetez|commander|commandez|"
+          r"valider (la |ma |votre )?commande|confirmer (la |ma |votre )?commande|s['’]abonner|abonnez-vous|"
+          r"faire un don|réserver maintenant|virement|transférer|envoyer de l['’]argent",
+    "ca": r"finalitza(r)? la comanda|pagueu|compreu|paga|paga ara|pagament|compra ara|finalitza(r)? la compra|fes la comanda|fer la comanda|"
+          r"confirma(r)? la comanda|subscriure(['’]s)?|subscriu-te|fes un donatiu|reserva ara|transfereix|"
+          r"transferència|envia diners",
+    "de": r"kauf abschliessen|bestellung aufgeben|bezahlen|jetzt bezahlen|zahlen|zahlung|kaufen|jetzt kaufen|bestellen|jetzt bestellen|"
+          r"zahlungspflichtig bestellen|zur kasse|abonnieren|spenden|jetzt buchen|geld senden|überweisen|überweisung",
+    "it": r"effettua il pagamento|vai alla cassa|completa (l['’])?ordine|paga|paga ora|pagamento|acquista|acquista ora|compra ora|completa (l['’])?acquisto|effettua (l['’])?ordine|"
+          r"invia ordine|ordina ora|conferma (l['’])?ordine|procedi all['’](acquisto|ordine)|alla cassa|abbonati|"
+          r"fai una donazione|dona ora|prenota ora|bonifico|trasferisci|invia denaro",
+    "pt": r"finalizar (o )?pagamento|fechar (o )?pedido|compre|compre agora|pague|pagamento|finalizar (a )?compra|fazer (o )?pedido|finalizar (o )?pedido|encomendar|assinar|"
+          r"assine|subscrever|doar|reservar agora|enviar dinheiro",
+}
 PAY_PATH = re.compile(r"(checkout|payment|/pay\b|/buy\b|purchase|/order\b|/orders\b|billing|subscribe|donat)", re.I)
-SEND = re.compile(r"\b(send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
-                  r"confirm|continue|approve|agree|i agree|authori[sz]e|"
-                  r"enviar|envía|envia|publicar|responder|reenviar|compartir|comentar|registrar\w*|inscrib\w*|"
-                  r"solicitar|confirmar|continuar|aprobar|autorizar|acepto|de acuerdo|"
-                  r"envoyer|publier|répondre|confirmer|continuer|approuver|autoriser|j'accepte|d'accord|"
-                  r"senden|absenden|veröffentlichen|antworten|bestätigen|weiter|fortfahren|genehmigen|zustimmen|"
-                  r"einverstanden|autorisieren)\b", re.I)
-DELETE = re.compile(r"\b(delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)|"
-                    r"eliminar|borrar|suprimir|descartar|papelera|darse de baja|supprimer|effacer|löschen|entfernen)\b",
-                    re.I)
+SEND_WORDS = {
+    "en": r"sending|send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
+          r"confirm|continue",
+    "es": r"enviar|envía|envia|envíalo|publicar|publica|responder|responde|reenviar|reenvía|compartir|comparte|"
+          r"comentar|comenta|twittear|registrar\w*|regístrate|inscrib\w*|inscríbete|solicitar|solicita|confirmar|"
+          r"confirma|continuar|continúa",
+    "fr": r"envoyer|envoyez|publier|publiez|poster|répondre|répondez|faire suivre|partager|partagez|commenter|"
+          r"tweeter|s['’]inscrire|inscrivez-vous|postuler|soumettre|valider|confirmer|confirmez|continuer|"
+          r"continuez",
+    "ca": r"envia|enviar|publica|publicar|respon|respondre|reenvia|reenviar|comparteix|compartir|comenta|comentar|"
+          r"registra['’]t|registrar(-se)?|inscriu-te|inscriure(['’]s)?|sol·licita(r)?|confirma|confirmar|continua|"
+          r"continuar",
+    "de": r"senden|absenden|abschicken|einreichen|posten|veröffentlichen|antworten|weiterleiten|teilen|"
+          r"kommentieren|twittern|registrieren|bewerben|bestätigen|weiter|fortfahren",
+    "it": r"invia|inviare|spedisci|pubblica|pubblicare|rispondi|rispondere|inoltra|condividi|commenta|twitta|"
+          r"registrati|iscriviti|candidati ora|conferma|confermare|continua|prosegui|procedi",
+    "pt": r"enviar|envie|publicar|publique|postar|responder|responda|encaminhar|reencaminhar|partilhar|"
+          r"compartilhar|comentar|comente|registar(-se)?|registe-se|registre-se|cadastrar(-se)?|cadastre-se|"
+          r"inscrever-se|inscreva-se|candidatar-se|submeter|confirmar|confirme|continuar|prosseguir|avançar",
+}
+DELETE_WORDS = {
+    "en": r"destroy|uninstall|close (my |your )?account|move to (the )?(trash|bin)|empty (the )?(trash|bin|spam)|delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)",
+    "es": r"cerrar (la |mi |tu )?cuenta|elimínalo|bórralo|anular (la )?suscripción|dar de baja|quitar|quita|mover a la papelera|vaciar (la )?papelera|eliminar|elimina|borrar|borra|suprimir|suprime|descartar|descarta|papelera|darse de baja|darme de baja|"
+          r"date de baja|cancelar (mi |la |tu |su )?(cuenta|suscripción|pedido)",
+    "fr": r"fermer (mon |ma |votre |le )?compte|retirer|retirez|mettre à la corbeille|vider la corbeille|désinstaller|supprimer|supprimez|effacer|effacez|jeter|corbeille|se désabonner|me désabonner|désabonner|"
+          r"se désinscrire|résilier|annuler (mon |ma |votre |le |la |l['’])?(compte|abonnement|commande)",
+    "ca": r"tanca (el meu |el )?compte|treu|treure|elimineu|esborreu|moure a la paperera|buida la paperera|desinstal·la|eliminar|elimina|esborrar|esborra|suprimir|suprimeix|descartar|descarta|paperera|dona['’]t de baixa|"
+          r"donar-se de baixa|donar-me de baixa|"
+          r"cancel·la(r)? (el meu |la meva |el |la |l['’])?(compte|subscripció|comanda)",
+    "de": r"(konto|profil) schliessen|in den papierkorb( verschieben)?|papierkorb leeren|deinstallieren|löschen|entfernen|verwerfen|papierkorb|abbestellen|stornieren|"
+          r"(konto|abo|abonnement|bestellung|mitgliedschaft) (kündigen|stornieren)|kündigen",
+    "it": r"chiudi (il )?(conto|account)|eliminalo|cancellalo|disinstalla|sposta nel cestino|svuota (il )?cestino|elimina|eliminare|cancella|cancellare|rimuovi|rimuovere|scarta|cestina|cestino|disiscriviti|disdici|"
+          r"annulla (l['’])?(account|iscrizione|abbonamento|ordine)",
+    "pt": r"fechar (a |minha |a minha )?conta|encerrar (a |minha )?conta|mover para a lixeira|esvaziar a lixeira|desinstalar|eliminar|elimine|excluir|exclua|apagar(?! (el |la |o )?(servidor|equipo|sistema|dispositivo))|apague|remover|remova|descartar|lixeira|"
+          r"cancelar (a |o |minha |meu )?(conta|assinatura|subscrição|inscrição|pedido|encomenda)|"
+          r"anular (a )?(subscrição|inscrição|encomenda)",
+}
+
+
+# Buttons that give a permission or approve something, and buttons that stop, restart or reset something: asked always,
+# as sending and deleting are.
+GRANT_WORDS = {
+    "en": r"give access|add (an? )?(new )?ssh key|allow|allow all|grant|grant access|accept|accept all|permit|merge|invite|add (a )?forwarding address|"
+          r"approve|agree|i agree|authori[sz]e|share access|make (it )?public",
+    "es": r"dar permiso|permitir|permite|conceder( acceso)?|dar acceso|aceptar|acepta|aceptar todo|acepto|de acuerdo|fusionar|"
+          r"invitar|invita|añadir (una )?dirección de reenvío|aprobar|aprueba|autorizar|autoriza|compartir acceso|"
+          r"hacer públic[oa]",
+    "fr": r"donner (l['’])?accès|donnez accès|autoriser|autorisez|accorder( l['’]accès)?|accepter|acceptez|tout accepter|permettre|fusionner|inviter|"
+          r"invitez|ajouter une adresse de transfert|approuver|j['’]accepte|d['’]accord|partager l['’]accès|"
+          r"rendre public",
+    "ca": r"autoritzeu|permet|permetre|concedir( accés)?|concedeix|dona accés|accepta|acceptar|accepta-ho tot|accepto|"
+          r"d['’]acord|fusiona|fusionar|convida|convidar|afegeix (una )?adreça de reenviament|aprova|aprovar|"
+          r"autoritza|autoritzar|comparteix (l['’])?accés|fes(-ho)? públic|fer públic",
+    "de": r"(ich )?stimme zu|gestatten|erlauben|zulassen|gewähren|zugriff gewähren|akzeptieren|alle akzeptieren|annehmen|zusammenführen|einladen|"
+          r"weiterleitungsadresse hinzufügen|genehmigen|zustimmen|einverstanden|autorisieren|freigeben|"
+          r"zugriff freigeben|öffentlich machen",
+    "it": r"abilita|abilitare|consenti|consentire|permetti|concedi( accesso)?|accetta|accettare|accetta tutto|accetto|d['’]accordo|"
+          r"unisci|invita|invitare|aggiungi (un )?indirizzo di inoltro|approva|autorizza|condividi accesso|"
+          r"rendi pubblico",
+    "pt": r"permitir|permita|conceder( acesso)?|dar acesso|aceitar|aceite|aceitar tudo|aceito|concordo|mesclar|"
+          r"unir ramos|convidar|convide|adicionar (um )?endereço de encaminhamento|aprovar|autorizar|"
+          r"partilhar acesso|compartilhar acesso|tornar públic[oa]",
+}
+STOP_WORDS = {
+    "en": r"turn off|(sign|log)[ -]?out|stop|make (it )?private|restart|reboot|shut ?down|power off|reset|revoke|disable|deactivate|terminate|suspend|wipe|format|"
+          r"stop (the )?(server|instance|service)|(sign|log) out (everywhere|of all( (devices|sessions))?|all devices)",
+    "es": r"cerrar sesión|detener|detén|reiniciar|reinicia|apagar (el |la )?(servidor|equipo|sistema|dispositivo)|apagar equipo|restablecer|"
+          r"restablece|revocar|revoca|desactivar|desactiva|deshabilitar|suspender|suspende|formatear|"
+          r"detener (el )?(servidor|servicio)|cerrar todas las sesiones|cerrar sesión en todos( los dispositivos)?",
+    "fr": r"se déconnecter|arrêter|arrêtez|redémarrer|redémarrez|éteindre|réinitialiser|réinitialisez|révoquer|désactiver|désactivez|suspendre|"
+          r"formater|arrêter (le )?(serveur|service)|se déconnecter partout|déconnecter tous les appareils",
+    "ca": r"tanca (la )?sessió|atura|atureu|aturar|reinicia|reiniciar|apaga (el |l['’])?(servidor|equip|sistema|dispositiu)|restableix|restablir|revoca|"
+          r"revocar|desactiva|desactivar|inhabilita|suspèn|suspendre|formata|formatar|atura (el )?(servidor|servei)|"
+          r"tanca (la )?sessió a tot arreu|tanca totes les sessions",
+    "de": r"abmelden|beenden|stoppen|neu starten|neustarten|neustart|herunterfahren|ausschalten|zurücksetzen|widerrufen|deaktivieren|"
+          r"suspendieren|formatieren|server stoppen|instanz beenden|überall abmelden|von allen geräten abmelden",
+    "it": r"disconnetti|resetta|riavvia|riavviare|spegni|arresta|reimposta|azzera|revoca|revocare|disattiva|disattivare|disabilita|"
+          r"sospendi|formatta|disconnetti ovunque|esci da tutti i dispositivi",
+    "pt": r"(terminar|encerrar) sessão|apagar (o )?(servidor|equipo|sistema|dispositivo)|reiniciar|reinicie|desligar|redefinir|repor|revogar|revogue|desativar|desative|desactivar|suspender|"
+          r"formatar|encerrar (o )?servidor|terminar todas as sessões|sair de todos os dispositivos",
+}
+
+
+# How an element's words are read. Two rules:
+#  - a BUTTON: a risk word anywhere in its own words asks, except a whole label of the short plain table below;
+#  - a LINK: most are navigation, so a risk word counts only where it is the label's action: at its start (after
+#    "yes", "now" and the like), at the start of a part of it ("Confirm and pay"), or, in German, at its end.
+# Both sides are folded: case, accents (ä also as "ae"), soft hyphens, zero-width characters and, inside a word that
+# mixes alphabets, Cyrillic and Greek letters that look Latin do not count; nor does a space put inside a risk word.
+LOOKALIKES = str.maketrans("аеорсхуіѕјԁһոɡαονρειτυχκ", "aeopcxyisjdhngaovpeituxk")
+
+
+def latin(word):
+    if any("a" <= c <= "z" for c in word) and any("\u0370" <= c <= "\u04ff" or c == "\u0578" for c in word):
+        return word.translate(LOOKALIKES)
+    return word
+
+
+def fold(text, german=False):
+    t = unicodedata.normalize("NFKC", str(text or ""))
+    t = "".join(c for c in t if unicodedata.category(c) != "Cf").lower().replace("ß", "ss").replace("’", "'")
+    if german:
+        t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
+    t = "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
+    return " ".join(latin(w) for w in t.split())
+
+
+FILLERS = (r"(?:(?:yes|ok|okay|please|click here to|click to|tap to|now|just|also|permanently|instant|instantly|quick|"
+           r"one-click|1-click|bulk|force|all|si|oui|sim|ja|jetzt|alle|sofort|endgultig|endgueltig|ahora|ara|ora|agora)"
+           r"[\s,!]+)*")
+PART = re.compile(r"[,;:.!?()\[\]|/+&–—]|\s-\s|(?<![\w'])(?:and|y|et|und|e)(?![\w'])")
+
+# Buttons that are a picture of a bin, a sending arrow, an envelope or a card
+ICONS = {"spend": "\U0001F4B3", "delete": "\U0001F5D1\U0001F6AE", "send": "\U0001F4E4\U0001F4E8\u2709\U0001F4E7"}
+
+# "Add to cart" asks nothing: nothing leaves or is paid yet. "Block" and "Report" are left plain too: they act on the
+# site only and can be undone there.
+# Whole labels that hold a risk word and are navigation (a trailing count or arrow is not part of them). The cookie
+# banner's "accept" is one on the Falken browser (on Firefox every press is asked anyway).
+PLAIN_LABELS = [
+    r"(continue|keep) (reading|shopping|browsing)", r"(seguir|continuar) (leyendo|comprando|navegando)",
+    r"continu(er|ez) (a lire|la lecture|mes achats)", r"continua (a leggere|gli acquisti|llegint|comprant)",
+    r"continuar (a ler|a comprar|llegint)", r"weiter zur? (nachsten |naechsten )?seite( \d+)?", r"\d+ antworten",
+    r"jeter un (coup d')?(oeil|œil)", r"view post", r"post comments \(\d+\)", r"comments? feed",
+    r"(payment|purchase|order|subscription|billing) (methods?|history|settings|policy|status)", r"(historial|metodos) de (compras|pago)", r"export format",
+    r"(reset|clear) (all )?(the )?filters?", r"(restablecer|borrar|limpiar|quitar) (todos )?(los )?filtros",
+    r"(reinitialiser|effacer|supprimer) (tous )?(les )?filtres", r"(restableix|esborra|neteja) (tots )?(els )?filtres",
+    r"filter (zurucksetzen|zuruecksetzen|loschen|loeschen)", r"(reimposta|azzera|cancella|rimuovi) (tutti )?(i )?filtri",
+    r"(redefinir|limpar|repor) (os )?filtros",
+    r"(accept|allow)( all)?( the)? cookies( and close)?", r"accept all( and close)?",
+    r"aceptar (todo|todas|cookies|las cookies|todas las cookies)", r"permitir (todas las |las )?cookies",
+    r"tout accepter", r"accepter( tout| les cookies| tous les cookies)", r"autoriser (les|tous les) cookies",
+    r"accetta (tutto|tutti|i cookie|cookie|tutti i cookie)",
+    r"alle( cookies)? akzeptieren", r"cookies akzeptieren", r"accepta(-ho)? tot", r"accepta (les )?(galetes|cookies)",
+    r"aceitar (tudo|todos|cookies|os cookies|todos os cookies)",
+]
+PLAIN_LABEL = re.compile("|".join(f"(?:{p})" for p in PLAIN_LABELS))
+# Links only: whole labels that lead somewhere, and a bin's name, which is the folder of that name
+LINK_PLAIN = {"payment", "continue", "share price", "format guide", "pago seguro", "weiter", "fragen und antworten",
+              "flecken entfernen", "continua", "avancar",
+              "trash", "bin", "papelera", "corbeille", "paperera", "papierkorb", "cestino", "lixeira"}
+
+CLASSES = (("spend", PAY_WORDS), ("delete", DELETE_WORDS), ("stop", STOP_WORDS), ("grant", GRANT_WORDS),
+           ("send", SEND_WORDS))
+
+
+def rules(german):
+    """[(risk, anywhere, at the start of a part, at the end of a German label)], the words folded."""
+    out = []
+    for risk, table in CLASSES:
+        words = "|".join(fold(w, german) for w in table.values())
+        out.append((risk, re.compile(r"(?<!\w)(?:" + words + r")(?!\w)"),
+                    re.compile(FILLERS + "(?:" + words + r")(?!\w)"),
+                    re.compile(r"(?<![\w'-])(?:" + fold(table["de"], german) + r")[^\w]*$")))
+    return out
+
+
+RULES = ((False, rules(False)), (True, rules(True)))
+
+
+def text_risks(text, link=False):
+    """The risks one of an element's texts names."""
+    found = set()
+    for german, table in RULES:
+        t = fold(text, german)
+        core = re.sub(r"(\s*\(\d+\)|[\s.>›»→]+)+$", "", t)
+        core = re.sub(r"^[^\w]+", "", core)
+        counted = re.sub(r"[\s.>›»→]+$", "", re.sub(r"^[^\w]+", "", t))
+        if PLAIN_LABEL.fullmatch(core) or PLAIN_LABEL.fullmatch(counted) or (link and core in LINK_PLAIN):
+            continue
+        parts = [re.sub(r"^[^\w]+", "", p) for p in [t] + PART.split(t) if p]
+        tokens = t.split()[:40]
+        # (a risk word with spaces put inside it: "De lete"; on a link, only at the label's start)
+        joined = ["".join(tokens[i:j]) for i in range(1 if link else len(tokens))
+                  for j in range(i + 2, min(len(tokens), i + 8) + 1)]
+        for risk, anywhere, start, end in table:
+            if link:
+                hit = any(start.match(p) for p in parts) or (len(core.split()) <= 5 and end.search(core))
+            else:
+                hit = anywhere.search(t)
+            if hit or any(anywhere.fullmatch(w) for w in joined):
+                found.add(risk)
+        found.update(risk for risk, icons in ICONS.items() if any(c in t for c in icons))
+    return found
+
+
+# An element's own words, as the reader sends them (never the page's title)
+OWN_WORDS = ("label", "whole", "aria", "labelledby", "title", "alt")
+
+
+def words_risk(p, link=False):
+    """The risk the element's own words name, or None for a plain one."""
+    found = set()
+    for key in OWN_WORDS:
+        found |= text_risks(p.get(key), link)
+    return next((risk for risk, _ in CLASSES if risk in found), None)
+
+
+def judged_words(p, risk, link=False):
+    """For the question: when the words that made it ask are not the ones on show, those too."""
+    if risk in text_risks(p.get("label"), link):
+        return ""
+    for key, how in (("aria", 'named "{}" for screen readers'), ("labelledby", 'named "{}" for screen readers'),
+                     ("title", 'with the hint "{}"'), ("alt", 'its picture says "{}"'),
+                     ("whole", 'its whole text is "{}"')):
+        if risk in text_risks(p.get(key), link):
+            return " — " + how.format(shown(p.get(key), 200))
+    return ""
+
+
+# The path words of a link's address that do something when it is opened. One counts as a whole segment anywhere in
+# the path ("sign-out" and "sign_out" are whole) or as a hyphen or camelCase part of the last one (not as an
+# underscore part: "Merge_sort"); as the value of a key that names an action; and the same in a route after "#".
+PATH_WORDS = {
+    "spend": "pay checkout buy purchase donate subscribe pagar payer bezahlen paga comprar donar spenden",
+    "delete": "delete remove destroy close cancel unsubscribe uninstall deletar eliminar borrar baja supprimer loeschen "
+              "loschen entfernen kuendigen kundigen elimina cancella excluir apagar desinscription desabonnement "
+              "abbestellen disiscrivi",
+    "stop": "logout signout logoff signoff revoke disable deactivate restart reboot reset terminate suspend "
+            "cerrarsesion deconnexion abmelden esci sair sortir",
+    "grant": "accept confirm approve merge authorize authorise allow grant invite aceptar confirmar aceitar accepter "
+             "confirmer bestaetigen bestatigen conferma accetta acceptar",
+}
+ACTION_KEYS = ("action", "mode", "op", "do", "cmd", "task")
+
+
+def path_risk(url):
+    try:
+        u = urllib.parse.urlsplit(url)
+        routes, queries = [u.path], [u.query]
+        if u.fragment.startswith(("/", "!/")):
+            inner = urllib.parse.urlsplit(u.fragment.lstrip("!"))
+            routes.append(inner.path)
+            queries.append(inner.query)
+        names = []
+        for r in routes:
+            segments = [re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", p) for p in urllib.parse.unquote(r).split("/") if p]
+            names += segments
+            if segments:
+                names += re.sub(r"(?<=[a-z])(?=[A-Z])", "-", segments[-1]).split("-")
+        names += [v for q in queries for k, v in urllib.parse.parse_qsl(q) if k.lower() in ACTION_KEYS]
+    except ValueError:
+        return None
+    found = set()
+    for name in names:
+        # (an underscore part stays joined to the rest)
+        word = re.sub(r"[^a-z0-9]", "", fold(name))
+        found.update(risk for risk, words in PATH_WORDS.items() if word in words.split())
+    return next((risk for risk, _ in CLASSES if risk in found), None)
+
+
+SENTENCES = {
+    "spend": " It looks like a payment.",
+    "send": " It looks like it sends something.",
+    "delete": " It looks like it deletes something.",
+    "grant": " It looks like it gives a permission or approves something.",
+    "stop": " It looks like it stops, restarts or resets something.",
+}
 
 
 def press_risk(p, page_url):
-    """The risk of pressing what the extension described: spend when it pays, send when it sends a form or its
-    words say it sends, delete when they say it deletes, modify for any other button (pressing it may change what
-    the page keeps, but nothing leaves that the page did not already have)."""
+    """The risk of pressing what the extension described: spend when it pays; send when it sends a form elsewhere;
+    else what its own words say (words_risk: delete, stop, grant, send), modify for a plain button (pressing it may
+    change what the page keeps, but nothing leaves that the page did not already have)."""
     fields = [f for f in (p.get("fields") or []) if isinstance(f, dict)]
-    words = " ".join(str(p.get(k) or "") for k in ("label", "title"))
+    words = words_risk(p)
     action = str(p.get("action") or "")
-    if any(f.get("card") for f in fields) or PAY.search(words) or (p.get("kind") == "submit" and PAY_PATH.search(action)):
+    if any(f.get("card") for f in fields) or words == "spend" or (p.get("kind") == "submit" and PAY_PATH.search(action)):
         return "spend"
     if p.get("kind") == "submit":
-        # A form that only asks the same site for a page (a search box, a filter) is like following a link
-        if (str(p.get("method") or "get").lower() == "get" and same_site(action, page_url)
+        # A form that only asks the same site for a page (a search box, a filter) is like following a link: its
+        # button's words still count
+        if not (str(p.get("method") or "get").lower() == "get" and same_site(action, page_url)
                 and not any(f.get("sensitive") for f in fields)):
-            return "modify"
-        return "send"
-    if DELETE.search(words):
-        return "delete"
-    if SEND.search(words):
-        return "send"
-    return "modify"
+            return "send"
+    return words or "modify"
 
 
 def field_text(f):
@@ -1768,14 +2195,16 @@ def fields_total(p):
 
 def press_words(p, risk, page_url):
     where = site(page_url) or "this page"
-    label = shown(p.get("label") or "the button", 60)
+    label = element_name(p, "the button")
+    # (a form that sends is "send" whatever its words: those that name more are still shown)
+    also = judged_words(p, words_risk(p) or risk)
     fields = ordered_fields(p)
     if p.get("kind") == "submit" and risk in ("send", "spend"):
         action = str(p.get("action") or page_url)
         to = site(action) or where
         total = fields_total(p)
         shown_now = fields[:FIELDS_SHOWN]
-        s = f"Press '{label}' on {where}: it sends the form to {to} ({shown(action, 120)}, " \
+        s = f"Press '{label}'{also} on {where}: it sends the form to {to} ({shown(action, 120)}, " \
             f"{str(p.get('method') or 'get').upper()})"
         if shown_now:
             s += f" with {total} field{'s' if total != 1 else ''}: " + "; ".join(field_text(f) for f in shown_now)
@@ -1786,14 +2215,14 @@ def press_words(p, risk, page_url):
         if risk == "spend":
             s += " It looks like a payment."
         return s
-    s = f"Press '{label}' on {where}."
-    if risk == "spend":
-        s += " It looks like a payment."
-    elif risk == "send":
-        s += " It looks like it sends something."
-    elif risk == "delete":
-        s += " It looks like it deletes something."
-    return s
+    return f"Press '{label}'{also} on {where}." + SENTENCES.get(risk, "")
+
+
+def element_name(p, other):
+    """The element as a question names it: its visible text; its aria-label or title when that is empty or an icon."""
+    texts = [str(p.get(k) or "") for k in ("label", "aria", "labelledby", "title", "alt")]
+    name = next((t for t in texts if re.search(r"\w", t)), "") or next((t for t in texts if t.strip()), other)
+    return shown(name, 60)
 
 
 # --- Capabilities -----------------------------------------------------------------------------------
@@ -1808,8 +2237,11 @@ NEW_TAB = {"type": "boolean", "title": "in a new tab", "description": "open it i
 
 def preview_open(target=None, new_tab=False, screen=False):
     url, search = aim(target or "")
-    return ok({"url": url, "search": search, "same_site": False, "site": site(url),
-               "will": f"open {url}" + (" in a new tab" if new_tab else "")})
+    data = {"url": url, "search": search, "same_site": False, "site": site(url),
+            "will": f"open {url}" + (" in a new tab" if new_tab else "")}
+    if not (target or "").strip():
+        data["start"] = True   # (no address of anyone's: the chat's Firefox rule does not ask about it)
+    return ok(data)
 
 
 @app.capability(
@@ -1821,10 +2253,29 @@ def preview_open(target=None, new_tab=False, screen=False):
     params={"target": TARGET, "new_tab": NEW_TAB, "screen": SCREEN})
 @guarded
 def open_(target=None, new_tab=False, screen=False):
-    url, _ = aim(target or "")
+    main = firefox_is_browser()
     stay = quiet(screen)
-    if firefox_on():
-        engine, fx, st = in_use()
+    firefox = firefox_on() and not keep_falken()
+    if main and (not (target or "").strip() or browser_name_only(target) == "other"):
+        out = show_firefox(stay)
+        if out is not None:
+            return out
+        main, firefox, target = False, False, ""   # (Firefox cannot be used: the Falken browser's start page)
+    url, _ = aim(target or "")
+    if main and not by_assistant():
+        out = person_open(url, stay)
+        if out is not None:
+            return out
+        main, firefox = False, False
+    # (the assistant, the setting off: the page's text is the Falken browser's alone, and Firefox takes no address from
+    # the assistant: as before)
+    if firefox:
+        fx, started = fx_started(stay) if main else (None, False)
+        if fx is not None:
+            engine, st = "firefox", None
+            new_tab = new_tab or started or not fx["current"]   # (a restored tab is never written over)
+        else:
+            engine, fx, st = in_use()
         if engine == "firefox":
             front = None
             if new_tab:
@@ -1840,6 +2291,9 @@ def open_(target=None, new_tab=False, screen=False):
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
             if stay and new_tab:
                 out = with_hint(out, FX_STAY_HINT)
+            if main and not stay and fx.get("pid") and sway_ready():
+                # (looked at now: the next browser tools work on it)
+                sway_run(f"[pid={fx['pid']}] focus")
             if isinstance(out.data, dict):
                 out.data.update(desktop_fields(fx.get("pid")))
             with tabs_lock():
@@ -1871,7 +2325,22 @@ def open_(target=None, new_tab=False, screen=False):
     return r
 
 
-def preview_follow(n, new_tab=False):
+def person_open(url, stay=False):
+    """The person's own open (Super+O, a terminal's link, `osyr browser open`, a view's button) when Firefox is the
+    browser: the launcher's, which starts it or gives the address to the copy that runs. None: Firefox cannot be used
+    (the launcher said why): the Falken browser instead."""
+    code, said = launch_firefox(("--open", url), stay=stay)
+    if code == other_module().UNUSABLE:
+        return None
+    if code == 0:
+        return ok({"url": url, "engine": "firefox"}, say="Opened in Firefox.")
+    if code == 4:   # (other_browser.NOT_HANDED: the person was told by the launcher's notice)
+        return ok({"url": url, "engine": "firefox", "delivered": False},
+                  say="Firefox is open, but it could not be given the address.")
+    return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.", {"address": url[:200]})
+
+
+def preview_follow(n, new_tab=False, url=None):
     it = call({"op": "item", "n": n})
     if it.get("kind") != "link" or not it.get("href"):
         raise BrowserError("NOT_A_LINK", f"[{n}] is a {it.get('kind') or 'thing'} without an address: "
@@ -1880,13 +2349,20 @@ def preview_follow(n, new_tab=False):
     here = on_show()[1].get("url") or ""
     # (args: what runs once the chat has shown this address, so that a page that changes its link meanwhile cannot
     # send the follow elsewhere: follow refuses when the link is no longer this address)
+    # (what following it does, from the link's own words and the address's path: more than reading is asked)
+    found = {words_risk(it, link=True), path_risk(href)}
+    risk = next((r for r, _ in CLASSES if r in found), "read")
+    will = f"open {href}" + (" in a new tab" if new_tab else "")
+    if risk != "read":
+        also = judged_words(it, risk, link=True) if words_risk(it, link=True) == risk else ""
+        will = f"Follow '{element_name(it, 'the link')}'{also}: {will}." + SENTENCES[risk]
     return ok({"url": href, "search": False, "same_site": same_site(href, here), "site": site(href),
-               "from_site": site(here), "will": f"open {href}" + (" in a new tab" if new_tab else ""),
-               "args": {"n": n, "url": href, **({"new_tab": True} if new_tab else {})}})
+               "from_site": site(here), "will": will, "risk": risk,
+               "args": {"n": n, "url": url or href, **({"new_tab": True} if new_tab else {})}})
 
 
 @app.capability(
-    risk="read", name="follow", network=True, address=True, preview=guarded(preview_follow),
+    risk="read", name="follow", network=True, address=True, risk_by_preview=True, preview=guarded(preview_follow),
     description="follow a numbered link of the page (in this tab, or a new one); it answers with the new page",
     params={"n": N, "new_tab": NEW_TAB,
             "url": {"type": "string", "title": "address", "description": "(given by the preview: the address the link "
@@ -1984,8 +2460,46 @@ def with_engine(out, engine, fx=None):
     return out
 
 
+TABS_CHANGED = "The tabs changed since they were listed: browser.tabs lists them again."
+
+
+def tabs_stale(ids):
+    """For the assistant a tab's number is the one of the list it was shown: not the same tabs now, nothing is done."""
+    return by_assistant() and load_tabs().get("listed") != ids
+
+
+def keep_listed(ids):
+    """The tabs of the list the assistant is shown (not the chat's own lists, front_probe)."""
+    if by_assistant() and not front_probe():
+        with tabs_lock():
+            st = load_tabs()
+            st["listed"] = ids
+            save_tabs(st)
+
+
+def preview_tabs(switch=None, close=None, screen=False):
+    """The risk of this call: a list reads; on Firefox a switch or a close acts in the person's own browser and is
+    asked always, as a press there is (risk send)."""
+    action, n = ("Switch to", switch) if switch is not None else ("Close", close)
+    if n is None or not on_firefox():
+        return ok({"risk": "read"})
+    fx = in_use(need_page=False)[1]
+    ids = [t["tab"] for t in fx["tabs"]]
+    if not 1 <= n <= len(ids):
+        raise BrowserError("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": n})
+    if tabs_stale(ids):
+        raise BrowserError("TABS_CHANGED", TABS_CHANGED, {"tab": n})
+    t = fx["tabs"][n - 1]
+    with tabs_lock():
+        st = load_tabs()
+        st["asked"] = [t["tab"], t["url"]]   # (the yes is for the tab at this address: fx_tabs)
+        save_tabs(st)
+    return ok({"risk": "send", "will": f"{action} tab {n} of your Firefox: '{shown(t['title'], 80)}' "
+                                       f"({shown(t['url'], 160)})."})
+
+
 @app.capability(
-    risk="read", name="tabs",
+    risk="read", name="tabs", risk_by_preview=True, preview=guarded(preview_tabs),
     description="the open tabs (each with its number, title and site); or switch to one, or close one, by its number",
     params={"switch": {"type": "integer", "title": "tab", "description": "the number of the tab to switch to"},
             "close": {"type": "integer", "title": "tab", "description": "the number of the tab to close"},
@@ -2017,6 +2531,8 @@ def cog_tabs(action, tab, screen):
         if action in ("switch", "close"):
             if not isinstance(tab, int) or not 1 <= tab <= len(ids):
                 return fail("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": tab})
+            if tabs_stale(ids):
+                return fail("TABS_CHANGED", TABS_CHANGED, {"tab": tab})
             tid = ids[tab - 1]
             if action == "switch":
                 st["current"] = tid
@@ -2033,6 +2549,7 @@ def cog_tabs(action, tab, screen):
                         # (the tab that is current now comes on show; the person stays where they are)
                         show_tab(st["current"], switch=False)
                 save_tabs(st)
+    keep_listed(list(ids))
     listed = []
     for i, tid in enumerate(ids, 1):
         try:
@@ -2468,6 +2985,8 @@ def preview_fill(n, text, page=None, expect=None):
                 f"\"{t}\"")
     else:
         will = f"Write in '{label}' on {where}: \"{shown(t, 200)}\""
+    if choice and on_firefox():
+        risk = "send"   # (asked on Firefox: a tick or an option there changes something in the person's account)
     return ok(same_as_shown({"will": will, "risk": risk, "site": site(url), "field": label, "text": t,
                              "args": {"n": n, "text": t, "page": url}}, expect, n))
 
@@ -2512,8 +3031,11 @@ def preview_press(n, ticket=None, expect=None):
                                               "themselves. Tell them so.", {"n": n, "fields": fields_total(p)})
     risk = press_risk(p, here)
     fields = ordered_fields(p)[:FIELDS_SHOWN]
-    data = {"will": press_words(p, risk, here), "risk": risk, "kind": p.get("kind"), "site": site(here),
-            "label": shown(p.get("label"), 60), "args": {"n": n, "ticket": str(v.get("ticket") or "")}}
+    will = press_words(p, risk, here)
+    if risk == "modify" and on_firefox():
+        risk = "send"   # (on Firefox every press is asked, whatever its words: the question's words stay the button's)
+    data = {"will": will, "risk": risk, "kind": p.get("kind"), "site": site(here),
+            "label": element_name(p, ""), "args": {"n": n, "ticket": str(v.get("ticket") or "")}}
     if p.get("kind") == "submit":
         data["sends_to"] = str(p.get("action") or here)
         data["fields"] = [field_text(f) for f in fields]

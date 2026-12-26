@@ -2,7 +2,7 @@
 id: start-here
 title: "Empieza aquí: OSYR en una página"
 summary: De qué está hecho OSYR, cómo se apoyan unas piezas en otras, dónde vive cada una en el repositorio y cómo leer el resto de esta guía.
-commit: d6437925
+commit: 3de4f73d
 ---
 
 ## Qué es OSYR {#what}

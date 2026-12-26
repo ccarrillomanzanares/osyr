@@ -728,12 +728,21 @@ def said_browser(word):
     return low in BROWSER_WORDS and not any(a["id"].lower() == low for a in all_apps())
 
 
+def firefox_is_browser():
+    """other_browser.the_browser, the one decision of which browser "the browser" is."""
+    from . import other_browser
+    return other_browser.the_browser() == "firefox"
+
+
 def browser_meant(view):
-    """Which browser "the browser" means: "own" (OSYR's) or "other" (the Other browser), the one whose window the
-    person looked at last, by sway's focus order, as the browser tools decide it (apps/browser browser_app.sway_last
+    """Which browser "the browser" means: "own" (OSYR's) or "other" (the Other browser). The Other browser once it is
+    installed (firefox_is_browser: the one `app run browser` opens). Else the one whose window the person looked at
+    last, by sway's focus order, as the browser tools decide it (apps/browser browser_app.sway_last
     and in_use, the owner's decision 9.1); OSYR's own when neither has a window on a desktop, or without sway (the
     browser tools' default too). One meaning in run, move and where (22 Dec 2026: "browser" opened the Other browser
     and moved OSYR's)."""
+    if firefox_is_browser():
+        return "other"
     if view is None:
         return "own"
     from . import desks, front

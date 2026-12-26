@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: O que acontece quando escreve a sua palavra-passe no ecrã de início de sessão
 summary: Passo a passo, da lista de nomes ao seu ambiente de trabalho: o osyr-getty, o greetd, o ecrã desenhado num terminal, as verificações do PAM, a chave da sua pasta pessoal a ir para o kernel, e o osyr-session a iniciar o sway.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 Este percurso é o início de sessão de todos os dias num OSYR **instalado**: o computador arrancou, o volume `/home` cifrado
@@ -106,8 +106,7 @@ O greetd entrega a palavra-passe ao [[glossary#pam|PAM]], a biblioteca Linux que
 
 17. Prime Super+Shift+E (ou escreve `osyr-logout` no lançador). O **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) lista as suas janelas abertas, já que o trabalho por guardar
-    se perde, com "Cancel" (Cancelar) primeiro. Quando escolhe "Log out" (Terminar sessão), fecha primeiro por ordem o outro navegador, o Firefox, se estiver aberto, para que as suas janelas possam voltar da próxima vez (no máximo 15 segundos, [[the-box#other-browser-quit]]). Depois escreve uma marca em `$XDG_RUNTIME_DIR/osyr/` e diz ao sway
-    para sair.
+    se perde, com "Cancel" (Cancelar) primeiro. Quando escolhe "Log out" (Terminar sessão), escreve uma marca em `$XDG_RUNTIME_DIR/osyr/`, para que as janelas que se fechem a partir daí não sejam registadas como fechadas; depois fecha por ordem o outro navegador, o Firefox, se estiver aberto, para que as suas janelas possam voltar da próxima vez (no máximo 15 segundos, [[the-box#other-browser-quit]]), e diz ao sway para sair.
 18. O sway termina. O **osyr-session** encontra a marca e sai em vez de deixar uma shell no tty1 (só se deixa uma shell
     quando o sway falhou ao arrancar, ou após qualquer falha na pen USB; num computador instalado, um ambiente de
     trabalho que dá erro termina a sessão da mesma maneira). Foi iniciado com `exec`, por isso o seu início de sessão termina com ele. Depois

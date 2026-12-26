@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 4d608411
+commit: 1e038eea
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -271,10 +271,11 @@ L'auto-test ne peut pas tout vérifier : si un bip a été entendu, si une clé 
 verrouillage fonctionne. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} est un test guidé pour une vraie machine. Il fait tout seul tout ce qu'il peut et
 ne demande à la personne que ce qui a besoin d'yeux ou d'oreilles. La liste est `TESTS` : `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (il exécute les tests de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` et `dictation` ; un rappel est vérifié aussi. Le test `web` vérifie aussi que, parmi les fenêtres du navigateur, une seule est affichée sur l'espace de travail 2 et les autres sont dans le scratchpad, et qu'une page qui va vers un autre site, revient et y retourne montre toujours chaque page (`web-cross-site` ; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` et `dictation` ; un rappel est vérifié aussi. Le test `web` fixe `OSYR_BROWSER_KEEP=cog` : il teste le navigateur de Falken même quand Firefox est installé. Le test `web` vérifie aussi que, parmi les fenêtres du navigateur, une seule est affichée sur l'espace de travail 2 et les autres sont dans le scratchpad, et qu'une page qui va vers un autre site, revient et y retourne montre toujours chaque page (`web-cross-site` ; [[falken-apps#tabbar]]).
 
 Chaque test appelle `record` avec `ok`, `warn`, `fail` ou `skip`. Une question est posée par `ask`, qui renvoie « personne
-là » avec `--auto` ou quand il n'y a pas de terminal, et alors le test est sauté, jamais échoué. À la fin, le
+là » avec `--auto` ou quand il n'y a pas de terminal, et alors le test est sauté, jamais échoué. Depuis la v0.76.0, seules les touches pressées après une question y répondent, et là où
+Entrée voudrait dire oui, des touches qui ne s'arrêtent pas comptent pour non. À la fin, le
 résultat va dans `~/.local/state/osyr/hwtest/` sous la forme `last.json`, `last.txt` et une copie datée, et le programme propose de
 l'envoyer par `osyr-diag --no-screenshots --quick`.
 
@@ -289,7 +290,7 @@ navigateur répond `PAGE_NOT_READY` (son moteur démarre encore), la page arrive
 `read_until` la relit jusqu'à `READY_WAIT` (150 secondes) tant que les propres mots de la page ne sont pas là. Un navigateur qui
 n'est pas ouvert, une page d'erreur ou une page qui n'arrive jamais échouent toujours.
 
-Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son jusqu'à ce que la page signale le son (au plus `SOUND_WAIT` = 20 secondes après l'appui ; « AUDIO blocked » échoue aussitôt), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
+Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son demande à la personne de cliquer sur « Play sound » dans la page (le navigateur ne lance le son qu'après un vrai clic), attend ce clic au plus `CLICK_WAIT` = 90 secondes puis le son au plus `SOUND_WAIT` = 20 secondes (« AUDIO blocked » échoue aussitôt ; sans clic, ou avec `--auto`, c'est `skip`), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
 
 ## Le rapport de problème : `osyr-diag` {#diag}
 

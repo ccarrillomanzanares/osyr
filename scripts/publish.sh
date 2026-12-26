@@ -255,10 +255,11 @@ PY
 WAITING FOR THE SIGNATURE: nothing is published yet.
 On the owner's computer (where the key osyr-release-2026 is):
 
-    curl -fsSLo sign-release.sh $SIGN_URL
-    sh sign-release.sh
+    osyr release sign                                  (on an OSYR computer)
+    curl -fsSLo sign-release.sh $SIGN_URL && sh sign-release.sh     (elsewhere)
 
 (it asks this server which version waits; the same with the values written out:
+    osyr release sign $VERSION $FULL $sum
     sh sign-release.sh $VERSION $FULL $sum)
 
 It signs the tag $VERSION and the manifest and sends both to $SIGN_HOST.

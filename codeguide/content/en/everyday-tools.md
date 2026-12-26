@@ -65,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: acf38471
+commit: 40c34cc2
 ---
 
 ## Why this piece exists {#why}
@@ -105,7 +105,7 @@ The sections below follow the order of the table.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} is the plain file tool: `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
 and `undo`. It is **read only**. It works in the home folder, on mounted disks, in `/tmp` and in `/usr/share/osyr`
 (`ALLOWED`), and it never reads the hidden places listed in `zones.py` (keys, passwords, OSYR's own state), even when
-asked. A read returns about `CHUNK` (3,000) characters at a time so a small model can handle it, and reads PDFs
+asked. A file that begins as a private key is refused too, wherever it is. A read returns about `CHUNK` (3,000) characters at a time so a small model can handle it, and reads PDFs
 with `pdftotext`. With a remote model provider the chat asks before sending a file's contents out. `files undo`
 puts back the previous version of the last file the assistant changed (the code that makes those changes, `edits.py`,
 is in [[guards]]).
@@ -259,6 +259,7 @@ Closed or unanswered (`PROMPT_WAIT`, 60 s) is no answer, which tells the model n
 `prompt.up` while any window of this kind is up. `vault_id` is the unlocked vault's process (its pid and start time
 while it holds `vault.pid`'s lock): the chat keeps a "yes for this site" with it, so the yes ends when the vault locks
 and that process ends.
+The vault's windows ask the terminal to mark pastes, and a marked paste never counts as the key.
 
 **Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
 TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the

@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 4d608411
+commit: 1a440695
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -43,7 +43,7 @@ Die Abschnitte unten folgen der Reihenfolge der Tabelle.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} ist das einfache Dateiwerkzeug: `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
 und `undo`. Es ist **nur lesend**. Es arbeitet im Home-Ordner, auf eingehängten Datenträgern, in `/tmp` und in `/usr/share/osyr`
 (`ALLOWED`), und es liest nie die in `zones.py` aufgelisteten versteckten Orte (Schlüssel, Passwörter, OSYRs eigenen Zustand), auch wenn
-es darum gebeten wird. Ein Lesevorgang liefert etwa `CHUNK` (3.000) Zeichen auf einmal, damit ein kleines Modell damit umgehen kann, und liest PDFs
+es darum gebeten wird. Auch eine Datei, die wie ein privater Schlüssel beginnt, wird abgelehnt, wo immer sie liegt. Ein Lesevorgang liefert etwa `CHUNK` (3.000) Zeichen auf einmal, damit ein kleines Modell damit umgehen kann, und liest PDFs
 mit `pdftotext`. Bei einem entfernten Modell-Anbieter fragt der Chat, bevor der Inhalt einer Datei hinausgeschickt wird. `files undo`
 stellt die vorherige Fassung der letzten Datei wieder her, die der Assistent geändert hat (der Code, der diese Änderungen macht, `edits.py`,
 steht in [[guards]]).
@@ -175,6 +175,7 @@ das Warten neu beginnen. Geschlossen oder unbeantwortet (`PROMPT_WAIT`, 60 s) is
 Modell nichts. `marker_hold` hält `prompt.up`, solange ein Fenster dieser Art offen ist. `vault_id` ist der Prozess des
 offenen Tresors (seine pid und Startzeit, solange er die Sperre von `vault.pid` hält): Der Chat bewahrt ein „ja für
 diese Seite“ damit auf, also endet das Ja, wenn der Tresor sperrt und dieser Prozess endet.
+Die Fenster des Tresors bitten das Terminal, Eingefügtes zu markieren, und markiert Eingefügtes zählt nie als die Taste.
 
 **Persönliche Zertifikate.** Manche Seiten (meist Behörden) erkennen eine Person beim TLS-Handshake an einem Zertifikat statt an einem Passwort. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den Passwörtern in derselben verschlüsselten Datei, und der Browser fragt nur über das Fenster des Tresors nach einem:
 

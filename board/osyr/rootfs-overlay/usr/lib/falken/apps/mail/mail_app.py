@@ -804,7 +804,8 @@ SECRET_NAME = re.compile(
     r"|logins\.json|key[34]\.db|cookies\.sqlite|wallet\.dat|[^/]*wpa_supplicant[^/]*\.conf"
     r"|secring\.gpg|pubring\.kbx|trustdb\.gpg|[^/]*_history)$"
     r"|\.(kdbx|kdb|key|pem|p12|pfx|jks|keystore|ppk|ovpn|keychain|keychain-db)$")
-SECRET_DIR = {"keyrings", "private-keys-v1.d", "openpgp-revocs.d", "password-store", "system-connections"}
+SECRET_DIR = {"keyrings", "private-keys-v1.d", "openpgp-revocs.d", "password-store", "system-connections",
+              "osyr-keys"}
 
 
 def secret_place(rel):
@@ -817,6 +818,15 @@ def secret_place(rel):
     if parts and SECRET_NAME.search(parts[-1]):
         return "looks like a key or a password file"
     return None
+
+
+def private_key_file(path):
+    """Does the file begin as a private key? (zones.holds_private_key, which Falken cannot import.)"""
+    try:
+        with open(path, "rb") as f:
+            return bool(re.match(rb"(?:\xef\xbb\xbf)?\s*-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----", f.read(512)))
+    except OSError:
+        return False
 
 
 def attach_files(files, photos=False):
@@ -851,6 +861,8 @@ def attach_files(files, photos=False):
         if st.st_nlink > 1:
             return None, fail("NOT_ALLOWED", f"{tx.shown(p, 80)} has more than one name (a hard link): it cannot be "
                                              "attached. A copy of it can.")
+        if private_key_file(given):
+            return None, fail("NOT_ALLOWED", f"{tx.shown(p, 80)} is a private key: it cannot be attached.")
         total += st.st_size
         if total > MAX_ATTACH:
             return None, fail("TOO_BIG", "Attachments of more than 25 MB in all cannot be sent: fewer files.")

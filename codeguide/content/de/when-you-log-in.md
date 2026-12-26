@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Was passiert, wenn man auf dem Anmeldebildschirm sein Passwort tippt
 summary: Schritt für Schritt von der Liste der Namen bis zum Desktop: osyr-getty, greetd, der in einem Terminal gezeichnete Bildschirm, die PAM-Prüfungen, der Schlüssel des Homes auf dem Weg zum Kernel und osyr-session, das sway startet.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 Dieser Ablauf ist die alltägliche Anmeldung auf einem **installierten** OSYR: Der Computer ist gestartet, das verschlüsselte `/home`-Volume
@@ -107,9 +107,7 @@ greetd gibt das Passwort an [[glossary#pam|PAM]] weiter, die Linux-Bibliothek, d
 
 17. Man drückt Super+Shift+E (oder tippt `osyr-logout` im Starter). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) listet die offenen Fenster auf, denn deren nicht gespeicherte Arbeit
-    geht verloren, mit „Cancel“ zuerst. Wählt man „Log out“, schließt es zuerst den anderen Browser, Firefox, ordentlich, falls er
-    offen ist, damit seine Fenster beim nächsten Mal zurückkommen können (höchstens 15 Sekunden, [[the-box#other-browser-quit]]). Dann
-    schreibt es eine Markierung nach `$XDG_RUNTIME_DIR/osyr/` und sagt sway, es solle sich beenden.
+    geht verloren, mit „Cancel“ zuerst. Wählt man „Log out“, schreibt es eine Markierung nach `$XDG_RUNTIME_DIR/osyr/`, damit Fenster, die sich von da an schließen, nicht als geschlossen aufgezeichnet werden; dann schließt es den anderen Browser, Firefox, ordentlich, falls er offen ist, damit seine Fenster beim nächsten Mal zurückkommen können (höchstens 15 Sekunden, [[the-box#other-browser-quit]]), und sagt sway, es solle sich beenden.
 18. sway endet. **osyr-session** findet die Markierung und beendet sich, statt eine Shell auf tty1 zu hinterlassen (eine Shell bleibt nur dann,
     wenn sway nicht starten konnte, oder nach jedem Fehler auf dem USB-Stick; auf einem installierten Computer beendet ein
     abstürzender Desktop die Sitzung genauso). Es wurde mit `exec` gestartet, sodass die Anmeldung mit ihm endet. Dann

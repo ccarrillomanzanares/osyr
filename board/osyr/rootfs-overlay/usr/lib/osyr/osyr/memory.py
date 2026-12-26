@@ -188,6 +188,30 @@ def chat_names():
     return sorted(names, key=lambda f: (last(f), f), reverse=True)
 
 
+def saved_sites(messages):
+    """What a saved conversation's messages bring with their text: the sites of the pages read from the person's own
+    browser (Agent.fx_sites), as recorded ("fx"). A tool call or a result with no record (saved before there was one)
+    may have read any page: the doubt is on (""), whatever the later records say."""
+    sites = set()
+    for m in messages:
+        if isinstance(m.get("fx"), list):
+            sites |= {str(s) for s in m["fx"]}
+        elif m.get("tool_calls") or m.get("role") == "tool":
+            sites.add("")
+    return sites
+
+
+def note_read(msgs):
+    """Giving a saved conversation's text brings what it read: noted in the session's record, marked "~" (brought,
+    not read here: not saved with the conversation that gets it)."""
+    sites = saved_sites(msgs)
+    if sites:
+        from . import falkencli
+        host = falkencli.host()
+        for s in sorted(sites):
+            host.note_firefox_page("~" + s)
+
+
 def chat_load(name):
     """The messages of a saved conversation, or None if it cannot be read."""
     try:
@@ -389,6 +413,7 @@ def chat(args):
             return Result(False, "CONFIRM_REQUIRED", {"n": int(args.n), "date": stamp(name)}, question,
                           confirm=token, text=question)
         agree(name, provider, True)
+    note_read(msgs)
     text = transcript(msgs)
     return Result(True, "OK", {"n": int(args.n), "date": stamp(name),
                                "questions": sum(1 for m in msgs if said(m, "user")), "text": text},

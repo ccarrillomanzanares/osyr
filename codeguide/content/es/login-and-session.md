@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -159,7 +159,7 @@ El código de salida es el de sway, así que los reintentos de arriba siguen fun
 se pudo abrir el registro) es del propio ayudante, y `osyr-session` arranca entonces sway escribiendo el archivo él
 mismo, como antes. Una vez que sway ha arrancado, esta alternativa nunca lo arranca una segunda vez.
 
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal.
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} es lo que sway ejecuta en su primera ventana ([[desktop]]): arranca `osyr-firstboot`, y si este terminó, el asistente `osyr-chat` ([[assistant]]) en un bucle. Al salir del asistente se ofrece Enter para abrirlo otra vez, o `shell` para quedarse en un terminal. Desde la v0.76.0 lo que se escribió o se pegó antes de ese ofrecimiento, o antes de abrir una shell, se descarta (`drop_waiting`), y una línea pegada espera a Enter.
 
 ### Los servicios propios de la persona: osyr-user-units {#user-units}
 
@@ -213,7 +213,7 @@ igualmente `user-units fail IMPORT` mediante `osyr-trace`. `osyr-call-ring` y `o
 
 ### Cerrar la sesión {#logout}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (código en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) es lo que ejecuta Super+Shift+E ([[desktop]]), y también se puede escribir en el lanzador (Super+D). Primero pregunta, en el idioma de la persona, con el menú del lanzador (`osyr-menu`): «Cancel» es la primera línea, luego «Log out», luego los títulos de las ventanas abiertas (`windows()` lee el árbol de sway; como máximo `MAX_LISTED` = 8, luego «and N more»), porque su trabajo sin guardar se pierde. Escape o «Cancel» no cambian nada. Con «Log out», `close_browser()` hace primero que el otro navegador (Firefox) cierre sus ventanas en orden mientras aún tienen pantalla, para que puedan volver la próxima vez ([[the-box#other-browser-quit]]): espera como máximo 15 segundos, nada en absoluto si ese navegador no está en marcha, y un fallo se anota en el registro (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) pero nunca detiene el cierre de sesión. Después `leave()` escribe un archivo de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo 0600, nunca a través de un enlace), y ejecuta `swaymsg exit`; si sway no lo acepta, la marca se quita de nuevo y un aviso dice que la sesión sigue abierta. Un `exit` fallido cuenta igualmente como aceptado si sway ya no responde justo después (`sway_answers()` pregunta `swaymsg -t get_version` hasta tres veces): sway suele terminar antes de enviar su respuesta a `exit`, y sin esto la marca se quitaría aunque la sesión se estuviera cerrando. `osyr-logout --now` se salta la pregunta. Fuera del escritorio se niega (salida 2, `NOT_IN_DESKTOP`).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (código en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) es lo que ejecuta Super+Shift+E ([[desktop]]), y también se puede escribir en el lanzador (Super+D). Primero pregunta, en el idioma de la persona, con el menú del lanzador (`osyr-menu`): «Cancel» es la primera línea, luego «Log out», luego los títulos de las ventanas abiertas (`windows()` lee el árbol de sway; como máximo `MAX_LISTED` = 8, luego «and N more»), porque su trabajo sin guardar se pierde. Escape o «Cancel» no cambian nada. Con «Log out», `close_browser()` hace primero que el otro navegador (Firefox) cierre sus ventanas en orden mientras aún tienen pantalla, para que puedan volver la próxima vez ([[the-box#other-browser-quit]]): espera como máximo 15 segundos, nada en absoluto si ese navegador no está en marcha, y un fallo se anota en el registro (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) pero nunca detiene el cierre de sesión. Desde la v0.76.0, el archivo de marca que se nombra a continuación ya está escrito antes (`mark()`), para que lo que se cierra no se registre como cerrado. Después `leave()` escribe un archivo de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo 0600, nunca a través de un enlace), y ejecuta `swaymsg exit`; si sway no lo acepta, la marca se quita de nuevo y un aviso dice que la sesión sigue abierta. Un `exit` fallido cuenta igualmente como aceptado si sway ya no responde justo después (`sway_answers()` pregunta `swaymsg -t get_version` hasta tres veces): sway suele terminar antes de enviar su respuesta a `exit`, y sin esto la marca se quitaría aunque la sesión se estuviera cerrando. `osyr-logout --now` se salta la pregunta. Fuera del escritorio se niega (salida 2, `NOT_IN_DESKTOP`).
 
 Cuando sway termina, `osyr-session` decide qué pasó. Quita cualquier marca vieja antes de que arranque sway y mide cuánto tiempo estuvo sway en marcha:
 

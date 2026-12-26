@@ -1,0 +1,4 @@
+# http(s) links of other programs (osyr-link.desktop; osyr/other_browser.py)
+[Default Applications]
+x-scheme-handler/http=osyr-link.desktop
+x-scheme-handler/https=osyr-link.desktop

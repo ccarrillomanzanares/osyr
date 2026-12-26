@@ -3,7 +3,7 @@
 # the vault or the system when Tab is pressed.
 _osyr_words() {
     case "$1" in
-    "") echo "a11y agenda ai app audio backup box brief browser bt call camera clipboard contacts diagrams disk doc documents files mail maps meeting memory music net news notes passwords pdf people photos print remind routine scan schedule screen security share sheets slides sync sys translate ui update version videos weather" ;;
+    "") echo "a11y agenda ai app audio backup box brief browser bt call camera clipboard contacts diagrams disk doc documents files mail maps meeting memory music net news notes passwords pdf people photos print release remind routine scan schedule screen security share sheets slides sync sys translate ui update version videos weather" ;;
     ":opts") echo "--help --json" ;;
     "a11y") echo "apply contrast font read status stop zoom" ;;
     "a11y:opts") echo "--help" ;;
@@ -409,6 +409,10 @@ _osyr_words() {
     "print list:opts") echo "--help" ;;
     "print queue") echo "" ;;
     "print queue:opts") echo "--help" ;;
+    "release") echo "sign" ;;
+    "release:opts") echo "--help" ;;
+    "release sign") echo "" ;;
+    "release sign:opts") echo "--help" ;;
     "remind") echo "add cancel list" ;;
     "remind:opts") echo "--help" ;;
     "remind add") echo "" ;;

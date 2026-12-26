@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 4d608411
+commit: 19c7b000
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -249,6 +249,16 @@ però **mai no descodifica** el vídeo de l'altre costat: passa els fotogrames o
 La càmera és vigilada: el programa de captura no obre res fins que se li dona una paraula d'un sol ús, i això només es dona després que la barra hagi dibuixat «CAM call»
 (`CAMERA_NO_INDICATOR` en cas contrari). Compartir tota la pantalla envia fotogrames negres mentre una finestra privada (la caixa de contrasenyes) és a la pantalla, i es diu a la persona.
 Les ordres són `osyr call camera on|off` i `osyr call share` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/videocli.py}}); encendre una càmera és sempre un acte propi de la persona.
+
+## La finestra de la trucada {#window}
+
+`osyr call window` mostra la trucada fins que s'acaba; `h` penja i `m` silencia
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/privatecli.py#window_main}}). Des de la v0.76.0 una resposta només compta
+per a la pregunta que hi havia a la pantalla quan es va prémer la tecla: `y` per verificar i, en un grup, `a` (admetre), `d` (denegar),
+`r N` o `q N` (treure). Quan canvia sobre qui o sobre què es pregunta, el que s'havia escrit abans es descarta com a resposta (es
+llegeix, no s'esborra de la memòria intermèdia, de manera que mai no es perd un penjar o un silenciar), i mentre continuen arribant tecles res no respon encara la
+pregunta nova.
+Un enganxat es descarta sencer i mai no respon les preguntes de la finestra ni val com a `h` o `m`; la finestra avisa que no l'ha agafat.
 
 ## Trucades de grup {#group}
 

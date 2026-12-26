@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Ce qui se passe quand vous tapez votre mot de passe sur l'écran de connexion
 summary: Pas à pas, de la liste des noms à votre bureau : osyr-getty, greetd, l'écran dessiné dans un terminal, les contrôles PAM, la clé de votre dossier personnel qui part vers le noyau, et osyr-session qui démarre sway.
-commit: 4d608411
+commit: acdc79aa
 ---
 
 Ce parcours est la connexion de tous les jours sur un OSYR **installé** : l'ordinateur a démarré, le volume chiffré `/home`
@@ -107,9 +107,7 @@ greetd remet le mot de passe à [[glossary#pam|PAM]], la bibliothèque Linux qui
 
 17. Vous appuyez sur Super+Maj+E (ou tapez `osyr-logout` dans le lanceur). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) liste vos fenêtres ouvertes, puisque leur travail non enregistré
-    est perdu, avec « Cancel » (Annuler) en premier. Quand vous choisissez « Log out » (Se déconnecter), il ferme d'abord l'autre navigateur, Firefox, dans l'ordre s'il est
-    ouvert, pour que ses fenêtres puissent revenir la prochaine fois (15 secondes au plus, [[the-box#other-browser-quit]]). Puis il
-    écrit un repère dans `$XDG_RUNTIME_DIR/osyr/` et dit à sway de quitter.
+    est perdu, avec « Cancel » (Annuler) en premier. Quand vous choisissez « Log out » (Se déconnecter), il écrit un repère dans `$XDG_RUNTIME_DIR/osyr/`, pour que les fenêtres qui se ferment à partir de là ne soient pas enregistrées comme fermées ; puis il ferme l'autre navigateur, Firefox, dans l'ordre s'il est ouvert, pour que ses fenêtres puissent revenir la prochaine fois (15 secondes au plus, [[the-box#other-browser-quit]]), et dit à sway de quitter.
 18. sway se termine. **osyr-session** trouve le repère et quitte au lieu de laisser un shell sur tty1 (un shell n'est laissé que
     quand sway n'a pas pu démarrer, ou après tout échec sur la clé USB ; sur un ordinateur installé, un bureau qui plante termine la session de la même façon). Il a été lancé avec `exec`, donc votre connexion se termine avec lui. Puis
     `pam_osyr_home.so` lance **osyr-homekey close**. Si vous n'avez pas d'autre session ouverte, il demande à vos programmes restants

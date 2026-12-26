@@ -48,7 +48,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
   - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: acf38471
+commit: da29697d
 ---
 
 ## Why this piece exists {#why}
@@ -312,7 +312,8 @@ never starts it a second time.
 
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-console}} is what sway runs in its first window ([[desktop]]): it
 starts `osyr-firstboot`, and if that finished, the assistant `osyr-chat` ([[assistant]]) in a loop. Leaving the
-assistant offers Enter to open it again, or `shell` to stay in a terminal.
+assistant offers Enter to open it again, or `shell` to stay in a terminal. Since v0.76.0 what was typed or pasted
+before that offer, or before a shell is opened, is dropped (`drop_waiting`), and a pasted line waits for Enter.
 
 ### The person's own services: osyr-user-units {#user-units}
 
@@ -369,7 +370,7 @@ sway's tree; at most `MAX_LISTED` = 8, then "and N more"), because their unsaved
 changes nothing. On "Log out", `close_browser()` first has the other browser (Firefox) close its windows in order while
 they still have a screen, so that they can come back next time ([[the-box#other-browser-quit]]): it waits at most 15
 seconds, not at all when that browser is not running, and a failure is written in the log (`BROWSER_STILL_RUNNING`,
-`BROWSER_QUIT_FAILED`) but never stops the log-out. Then `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
+`BROWSER_QUIT_FAILED`) but never stops the log-out. Since v0.76.0 the marker file named next is already written before that (`mark()`), so what closes is not recorded as closed. Then `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
 through a link), and runs `swaymsg exit`; if sway does not take it, the marker is removed again and a notice says the
 session is still open. A failed `exit` still counts as told when sway no longer answers right afterwards (`sway_answers()` asks `swaymsg -t get_version` up to three times): sway often ends before it sends its reply to `exit`, and without this the marker would be removed although the session was ending. `osyr-logout --now` skips the question. Outside the desktop it refuses (exit 2,
 `NOT_IN_DESKTOP`).

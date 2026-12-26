@@ -10,7 +10,7 @@ import time
 import traceback
 
 from . import trace
-from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, remind, routine, \
+from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, release, remind, routine, \
     scan, schedule, screen, secstatus, share, sys as osyr_sys, translate, ui, update, version
 from .result import FILE_ERRNOS, REPORT, fail, why_not
 from .passwords import cli as passwords_cli
@@ -34,16 +34,30 @@ class Parser(argparse.ArgumentParser):
         raise UsageError(f"{self.prog}: {message}" + (f". {self.usage_hint}" if self.usage_hint else ""))
 
 
+# Commands that only the one who types them knows of (the maintainer's): in no usage line, list of choices, "maybe you
+# meant" or help, for anyone
+UNLISTED = ("release",)
+
+
+class _Listed(dict):
+    """The commands of `osyr` as argparse lists them: it names what iterating gives, and finds a typed word with
+    `in` and []. So an unlisted command runs, and is never named."""
+
+    def __iter__(self):
+        return (name for name in super().__iter__() if name not in UNLISTED)
+
+
 def build_parser():
     p = Parser(prog="osyr", description="OSYR system command line")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
     for space in (a11y, ai, app, audio, backup, box, brief, bt, call_cli, camera, clipboard, disk, doc, files, meeting, memory, net,
-                  passwords_cli, pdfform, printing, remind, routine, scan, schedule, screen, secstatus, share, sync_cli, osyr_sys, translate, ui, update, version):
+                  passwords_cli, pdfform, printing, release, remind, routine, scan, schedule, screen, secstatus, share, sync_cli, osyr_sys, translate, ui, update, version):
         space.register(sub)
     if people is not None:
         people.register(sub)
-    p.spaces = set(sub.choices)
+    p.spaces = set(sub.choices.keys())  # (all of them, the unlisted ones too)
+    sub.choices = sub._name_parser_map = _Listed(sub._name_parser_map)
     return p
 
 
@@ -95,7 +109,7 @@ def _walk(words):
     p, about, n = build_parser(), None, 0
     for w in words:
         subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
-        if w.startswith("-") or not subs or w not in subs[0].choices:
+        if w.startswith("-") or not subs or w not in subs[0].choices or (n == 0 and w in UNLISTED):
             break
         helped = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
         if _hidden_step(helped):

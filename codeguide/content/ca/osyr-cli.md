@@ -3,7 +3,7 @@ id: osyr-cli
 title: L'ordre osyr i les seves respostes JSON
 short: L'ordre osyr
 summary: Una sola ordre per a la persona i per a l'assistent: com cli.py reparteix cada ordre al seu espai, la forma del resultat que retorna cada ordre, l'ajuda per al model i la traça que deixa cada execució.
-commit: d6437925
+commit: 3de4f73d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -123,7 +123,7 @@ ajuda a `cli.py` només quan cal:
   subordres i les opcions, cadascuna amb el text d'ajuda de l'analitzador, tallat a 1.500 caràcters. Amaga el que el model
   no ha de veure: les opcions el nom de les quals coincideix amb `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`, `insecure`, `yes`,
   `confirm`, `elevated`) i els passos que el sistema executa per si mateix (un text d'ajuda que comenci per `(at boot)`,
-  `(emergency` o `(desktop start)`, o suprimit).
+  `(emergency` o `(desktop start)`, o suprimit). L'ordre pròpia del mantenidor (`release`, a `UNLISTED` de `cli.py`) no és a cap línia d'ús, llista d'opcions ni ajuda, per a ningú: només s'hi arriba escrivint-la. El completat de l'intèrpret d'ordres sí que l'ofereix.
 
 El xat fa servir aquestes tres a `osyr-chat` (les crides `osyr_cli`, vegeu [[assistant]]); el nom de l'eina a la traça es
 construeix amb `command_words`, que només conserva noms de subordres, mai un argument.
@@ -164,8 +164,8 @@ La versió que mostra és `newest()` de `changes.md`, amb el `build-info` de la 
 
 | Fitxer | Què dona |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` i `always()`: una resposta escrita a una pregunta en les set llengües (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una resposta buida és el valor per defecte de la pregunta. Escrit després que «oui» i «ja» es prenguessin per un no. `typed()` fa la pregunta d'una ordre en lloc d'`input()`: només compten les tecles premudes després de la pregunta, i un text enganxat espera l'Intro |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | llegeix una contrasenya mostrant un `*` per caràcter; Retrocés i Ctrl+U funcionen |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` i `always()`: una resposta escrita a una pregunta en les set llengües (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Una resposta buida és el valor per defecte de la pregunta. Escrit després que «oui» i «ja» es prenguessin per un no. `typed()` fa la pregunta d'una ordre en lloc d'`input()`: només compten les tecles premudes després de la pregunta, i un text enganxat espera l'Intro. Quan continuen arribant tecles, la resposta és `stuck` (buida, o "n" on el valor per defecte és sí) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | llegeix una contrasenya mostrant un `*` per caràcter; Retrocés i Ctrl+U funcionen. El que s'ha escrit o enganxat abans de la petició es descarta, i, si les tecles no paren, s'espera que ho facin (v0.76.0), de manera que un sol enganxat no pot respondre una contrasenya i la seva repetició |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dona al procés el seu propi nom a `ps`, `pgrep` i `top`, de manera que `pkill python3` mai acabi l'assistent ni els serveis d'OSYR |
 
 `procname.own` escriu el nom curt del kernel (`/proc/self/comm`, 15 bytes) i després la línia d'ordres a la memòria pròpia del

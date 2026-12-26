@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: d6437925
+commit: acdc79aa
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -52,7 +52,7 @@ touchpad, i Xwayland (un ajudant que deixa executar programes vells només per a
 inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 
 - **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O el
-  navegador (Súper+T una pestanya nova); Súper+Maj+B l'altre navegador ([[the-box#other-browser]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Alt+Tab el commutador de finestres ([[desktop#switcher]]); Impr Pant, Maj+Impr Pant i Súper+Maj+S captures de pantalla ([[desktop#screenshots]]); Súper+Espai (mantinguda) parla amb
+  navegador (Súper+T una pestanya nova); Súper+Maj+B l'altre navegador, que un cop instal·lat rep també Súper+O i Súper+T ([[the-box#other-browser-main]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Alt+Tab el commutador de finestres ([[desktop#switcher]]); Impr Pant, Maj+Impr Pant i Súper+Maj+S captures de pantalla ([[desktop#screenshots]]); Súper+Espai (mantinguda) parla amb
   l'assistent; Súper+Esquerra i Súper+Dreta canvien la pestanya del navegador (i mouen el focus a qualsevol altra finestra), Súper+Maj+O mostra
   o amaga la línia d'adreça de la barra de pestanyes i Súper+Maj+P fixa la pestanya visible ([[falken-apps#tabbar]]); Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
   les finestres obertes, [[login-and-session#logout]]); les tecles de volum i de brillantor criden `osyr audio` i `osyr ui`. Les tecles
@@ -104,13 +104,14 @@ pantalla bloquejada. Els canvis i les fallades es tracen com a `alttab`, mai amb
 flotants o a pantalla completa tal com eren. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} és alhora el
 servei (`osyr ui restore watch`, arrencat per sway) i l'ordre. Està activat tret que la persona el desactivi.
 
-Restaura dues menes de finestra: els **terminals** amb el shell de la persona (cadascun a la seva carpeta) i les finestres de les
+Restaura tres menes de finestra: els **terminals** amb el shell de la persona (cadascun a la seva carpeta) i les finestres de les
 **aplicacions Falken** que tenen una vista (Notes, Agenda, Correu, Fotos, Documents, Fulls, Diapositives, Diagrames, Contactes,
 Música, Vídeos; [[falken-apps]]).
 
+**La tercera mena: Firefox** (nou a la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox torna a obrir les seves finestres i pestanyes si la persona ho té configurat així; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si ja no està instal·lat, les seves finestres es descarten sense cap avís. Primer s'acaben els terminals i les vistes, també el focus; tota la fase del navegador dura com a màxim 40 segons (`BROWSER_WAIT`). Firefox mai no és una finestra que no s'ha pogut obrir: ni avís ni res guardat a part, i una finestra que arriba tard es porta igualment a la seva àrea de treball. Aquesta engegada no mostra cap avís (`OSYR_OTHER_BROWSER_RESTORE`).
+
 **El que no torna:** el que s'havia escrit o s'executava en un terminal, el text sense desar, les trucades, les gravacions, els programes de
-la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. Els navegadors restauren les seves pròpies
-finestres ([[the-box#other-browser]]) i el xat s'obre sol.
+la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. El navegador integrat no s'obre des d'aquí (recupera les seves pròpies pestanyes) i el xat s'obre sol.
 
 | Ordre | Què fa |
 | --- | --- |
@@ -143,8 +144,7 @@ apagada: les finestres que es tanquen quan l'ordinador s'apaga no són una elecc
 4. Una finestra que no s'ha pogut obrir es guarda en un fitxer a part i es torna a provar al proper inici de sessió o amb `now`.
 
 :::why
-El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen dues coses, cadascuna amb una llista d'arguments fixa
-i sense shell: el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
+El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen tres coses, cadascuna amb una llista d'arguments fixa i sense shell: el llançador de l'altre navegador, el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
 durant una restauració o en els 30 segons posteriors (`GUARD`), no es repeteix sola a cada inici de sessió: un avís ofereix
 `osyr ui restore now`, i no s'anota res fins que la persona decideix.
 :::
@@ -175,8 +175,11 @@ anant al programa, Alt+arrossegar és del programa i Ctrl+arrossegar selecciona 
   no executa res. {{file:board/osyr/rootfs-overlay/etc/inputrc}} l'activa per a tots els programes que llegeixen línies amb
   [[glossary#readline|readline]], i `/etc/osyr/inputrc` per al xat. Al xat, `chatline.py` gestiona el que s'escriu i
   s'enganxa mentre l'assistent treballa ([[assistant#waiting]]).
-- **Preguntes.** `fresh()` a `editkeys.py` descarta el que s'ha escrit o enganxat abans d'una pregunta de sí o no, de manera que només les tecles
-  premudes després la responen (com pregunten les ordres `osyr` és a [[osyr-cli]]).
+- **Preguntes.** `fresh()` a `editkeys.py` descarta el que s'ha escrit o enganxat abans d'una pregunta, de manera que només les tecles
+  premudes després la responen. Des de la v0.76.0 espera 150 ms de silenci (una tecla mantinguda es repeteix cada 33 a 40 ms), i
+  la mateixa regla val per a la primera arrencada, la prova de maquinari, la consola que surt en deixar l'assistent, les
+  peticions de contrasenya i la finestra de trucada (com pregunten les ordres `osyr` és a [[osyr-cli]]).
+Un enganxat que encara arriba es descarta fins a la seva marca de final, fins que passin 3 s sense cap byte, o 6 s des del seu començament.
 
 ## Captures de pantalla {#screenshots}
 
@@ -272,7 +275,7 @@ només les afirmacions que són certes en aquest ordinador (una carpeta personal
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arrenca foot amb `/etc/xdg/foot/foot.ini` i el contrast i la mida de lletra de la persona (`a11y.foot_command`); si alguna cosa falla, igualment obre foot normal. Els seus programes són normals quan s'acaba la memòria (100, [[login-and-session#memory]]), llevat del terminal del mateix xat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; OSC 52 (un programa que llegeix o omple el porta-retalls) apagat i els avisos del propi terminal sense mostrar res, i les tecles de copiar, enganxar i arrossegar de [[desktop#editkeys]], perquè un programa de la caixa també s'executa a foot ([[the-box#terminal]]); `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | el que foot executa quan la persona tria un enllaç en el mode URL (`[url] launch` de `foot.ini`). Només passen `http://` i `https://` (foot lliura un enllaç `file:` com una ruta solta, que el navegador cercaria a la web); es rebutja una adreça amb un espai, una barra invertida, un caràcter que no es veu, un caràcter no ASCII o de més de 2000 caràcters. Abans d'obrir res, un avís de selecció (`osyr-menu`) anomena el lloc ("not secure" si és `http` simple) i té l'adreça sencera com a únic element: Retorn l'obre amb `osyr browser open --target=ADREÇA --new-tab`, Esc surt, i el text escrit no obre res. Cada rebuig és un avís de l'escriptori, perquè foot no envia la sortida del programa enlloc |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | el que foot executa quan la persona tria un enllaç en el mode URL (`[url] launch` de `foot.ini`). Només passen `http://` i `https://` (foot lliura un enllaç `file:` com una ruta solta, que el navegador cercaria a la web); es rebutja una adreça amb un espai, una barra invertida, un caràcter que no es veu, un caràcter no ASCII o de més de 2000 caràcters. Abans d'obrir res, un avís de selecció (`osyr-menu`) anomena el lloc ("not secure" si és `http` simple) i té l'adreça sencera com a únic element: Retorn l'obre amb `osyr browser open --target=ADREÇA --new-tab` (és a dir, al Firefox un cop instal·lat, [[the-box#other-browser-main]]), Esc surt, i el text escrit no obre res. Cada rebuig és un avís de l'escriptori, perquè foot no envia la sortida del programa enlloc |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` amb `--run`) amb els colors i el tipus de lletra de l'aspecte de `theme.menu_args`; si falla, els colors clàssics. El que engega pren el lloc d'un programa normal quan s'acaba la memòria (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent (amb desfer i enganxament delimitat), llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
 | `usr/share/X11/locale/` | la taula Compose de libX11 (llicència MIT), sense la qual les tecles mortes (accents) no funcionen amb la disposició castellana |

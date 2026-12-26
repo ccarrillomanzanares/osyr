@@ -79,6 +79,8 @@ def _read(p):
                          "from here.", path=short(p))
     except OSError as e:
         return None, err("FILES_UNREADABLE", None, path=short(p), error=str(e))
+    if zones.private_key_text(raw):
+        return None, err("FILES_PRIVATE", "That file is a private key: OSYR never reads it.", path=short(p))
     if b"\0" in raw[:4096]:
         return None, err("FILES_BINARY", "It is not a text file.", path=short(p))
     try:

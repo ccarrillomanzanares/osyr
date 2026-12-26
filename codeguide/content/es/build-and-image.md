@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: 4d608411
+commit: 5847060c
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -114,7 +114,7 @@ Dos tablas se encargan de lo que una copia de archivos no puede decir:
 
 Buildroot ejecuta {{file:board/osyr/post-build.sh}} cuando la carpeta raíz está completa y antes de empaquetarla. Hace dos trabajos: termina el sistema y **detiene la construcción cuando algo va mal**. Las comprobaciones existen porque cada una atrapó una imagen real construida mal. Más o menos en el orden del script:
 
-1. **Finales de línea y permisos.** Los scripts editados en Windows pueden llegar con finales de línea CRLF, y su primera línea falla entonces. El script quita `\r` de los programas `osyr`, de los archivos de Python del paquete `osyr` y del perfil del shell, y solo después pone el bit de ejecución. En esta pasada se saltan los programas compilados: quitar bytes 0x0d rompió uno en las versiones 0.54 y 0.55. Se borran las carpetas `__pycache__` viejas.
+1. **Finales de línea y permisos.** Los scripts editados en Windows pueden llegar con finales de línea CRLF, y su primera línea falla entonces. El script quita `\r` de los programas `osyr`, de los archivos de Python del paquete `osyr` y del perfil del shell, y solo después pone el bit de ejecución. En esta pasada se saltan los programas compilados: quitar bytes 0x0d rompió uno en las versiones 0.54 y 0.55. Se borran las carpetas `__pycache__` viejas. También instala `scripts/sign-release.sh` como `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
 2. **Los archivos de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona de la memoria USB) y a `/etc/skel` (con lo que empieza la carpeta personal de cada persona nueva). Se detiene si falta `/etc/skel/.bash_profile`. Mira [[install-and-first-start]].
 3. **Las variantes de procesador de llama.cpp** se mueven a `/usr/lib/ggml`, donde las busca el programa. Si no encuentra ninguna, avisa de que hay que revisar `external.mk`.
 4. **Los modelos** (mira [[build-and-image#models|Modelos]]). Se comprueba el modelo de voz: el script lee los nombres de archivo y las sumas SHA-256 fijados en `scripts/download-model.sh` y copia los dos archivos a `/usr/share/osyr/models/stt`. Si falta uno o tiene una suma equivocada, la construcción se detiene, porque una imagen sin ellos no puede escuchar en absoluto. `OSYR_NO_STT=1` construye una imagen de desarrollo sin ellos, con un aviso.

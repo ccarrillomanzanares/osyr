@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -145,6 +145,10 @@ Die Wurzelpartitionen sind nicht verschlüsselt: OSYR startet ohne initramfs, al
 ## Der erste Start: osyr-firstboot {#firstboot}
 
 {{file:board/osyr/rootfs-overlay/usr/bin/osyr-firstboot}} wird von `osyr-console` gestartet, dem Fenster auf dem ersten Arbeitsbereich, vor dem Assistenten ([[desktop]]). Es tut nichts, wenn die Flag-Datei der Person `~/.local/state/osyr/firstboot-done` existiert, außer es läuft mit `--force`. Es schreibt diese Datei, wenn es gut endet; das Installationsprogramm schreibt sie auch, für die erste Person, wenn es alle Antworten des ersten Starts vom Stick mitgenommen hat ([[install-and-first-start#carry|oben]]), sodass diese Person nichts noch einmal gefragt wird.
+
+Jede Frage wird nur von Tasten beantwortet, die nach ihr gedrückt werden (`ask` im Programm, über `yesno.typed`;
+v0.76.0). Das „Press Enter“ des ersten Hinweises wird erneut gefragt, solange weiter Tasten ankommen, und eine
+„[Y/n]“-Frage zählt dann als Nein.
 
 Es arbeitet in einem von zwei **Modi**, aus `mode()`:
 

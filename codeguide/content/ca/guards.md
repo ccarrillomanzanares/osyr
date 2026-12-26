@@ -3,7 +3,7 @@ id: guards
 title: Guardes: què pot executar l'assistent i les preguntes que fa
 short: Guardes i preguntes
 summary: El codi fix entre el model i el sistema: el classificador del shell, els llocs protegits, la pregunta sí/sempre/no, les ordres d'administrador i el camí de tornada de les eines de fitxers.
-commit: 2e7aa764
+commit: 1a440695
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -77,7 +77,7 @@ els noms que enviaria a la xarxa que la persona no ha escrit (`sends`).
    se separen (`strip_wrappers`; `sudo` posa `root`; una assignació diferent d'un ajust d'idioma o de terminal fa que l'
    ordre pregunti). Després una cadena llarga de comprovacions, entre les quals: editors i altres
    programes que necessiten un teclat; shells amb `-c` (es classifica l'ordre de dins); ordres de persones i de sincronització,
-   `osyr-diag`, la barra de pestanyes i les pestanyes fixades del navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), el selector de fitxers del navegador (`osyr-file-pick`, [[falken-apps#basics]]) i la càmera i la pantalla compartida de la trucada (`USER_ONLY`); `osyr` mateix (passa per l'eina
+   `osyr-diag`, la barra de pestanyes i les pestanyes fixades del navegador (`falken-tabs`, `falken-tabbar`, `browser_strip`, `browser_icon`, [[falken-apps#tabbar]]), el selector de fitxers del navegador (`osyr-file-pick`, [[falken-apps#basics]]) i la càmera i la pantalla compartida de la trucada (`USER_ONLY`); executar `osyr release sign` o el seu script, i `ssh-keygen -Y sign` (`USER_ONLY`; llegir l'script no es rebutja); `osyr` mateix (passa per l'eina
    `osyr`); gestors de paquets (OSYR no té `apt`; la pista diu que facis servir `/update` i la caixa, [[the-box]]); el
    porta-retalls i la pantalla (cadascun té la seva pròpia eina); discos, arrencada i `cryptsetup`; `kill`; `systemctl`; bits [[glossary#setuid|setuid]];
    arxius, impressió, escaneig, formularis PDF i obrir un fitxer (redirigits a les eines `osyr`).
@@ -135,7 +135,7 @@ Té tres conjunts:
 
 | Conjunt | Exemples | Què passa |
 | --- | --- | --- |
-| **HIDDEN** | `~/.ssh`, `~/.gnupg`, magatzems de contrasenyes, `/etc/shadow`, `/etc/ssh`, claus del wifi, historials del shell, els ajustos i converses propis d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), el `/run/user/<uid>/osyr` de la sessió, les carpetes on l'altre navegador troba programes per executar (`~/.mozilla/native-messaging-hosts` i les seves parentes, [[the-box#other-browser]]), la memòria cau de Firefox (`~/.cache/mozilla`), els ajustos de podman (`~/.config/containers`) | l'assistent no els llegeix ni els canvia mai |
+| **HIDDEN** | `~/.ssh`, `~/.gnupg`, `~/osyr-keys`, magatzems de contrasenyes, `/etc/shadow`, `/etc/ssh`, claus del wifi, historials del shell, els ajustos i converses propis d'OSYR (`~/.config/osyr`, `~/.local/state/osyr`), el `/run/user/<uid>/osyr` de la sessió, les carpetes on l'altre navegador troba programes per executar (`~/.mozilla/native-messaging-hosts` i les seves parentes, [[the-box#other-browser]]), la memòria cau de Firefox (`~/.cache/mozilla`), els ajustos de podman (`~/.config/containers`) | l'assistent no els llegeix ni els canvia mai |
 | **LOGIN** | `~/.bashrc`, `~/.bash_profile`, la configuració d'usuari de sway i de systemd, `~/.local/bin`, `~/.ssh/config`, i cada fitxer que la sessió executa des de la carpeta personal (`SESSION_FILES`, `SESSION_DIRS`, també de només lectura a la caixa, [[the-box#session-files]]) | es llegeixen lliurement; una escriptura sempre pregunta, amb una línia d'avís |
 | **SYSTEM** | `/etc/sudoers*`, `/etc/passwd`, `/etc/fstab`, `/etc/pam.d`, `/boot`, `/var/lib/osyr` | les escriptures es bloquegen |
 
@@ -173,7 +173,7 @@ vegada, per a:
 
 - ordres d'administrador (`sudo`) i qualsevol cosa que no es pugui analitzar;
 - línies que canvien coses amb més d'un programa;
-- programes els arguments dels quals poden executar o enviar qualsevol cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `rsync`, `dd`...);
+- programes els arguments dels quals poden executar o enviar qualsevol cosa (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - la carpeta personal mateixa, qualsevol cosa fora de la zona d'usuari, els llocs amagats o d'inici de sessió, i les carpetes `.git`;
 - ordres `git` sobre les quals es pregunta a causa dels ajustos del repositori.
 
@@ -239,6 +239,7 @@ sota `sudo` amb `--elevated`.
 
 Un sol fet causava dos riscos: una ordre del model comparteix amb la persona el terminal del xat. Una línia podia imprimir-hi una falsa pregunta de contrasenya o llegir les tecles premudes, i una feina que una línia d'administrador va deixar en marxa podia fer servir la contrasenya que sudo recorda per a aquell terminal. Des de la v0.65.0 quatre capes ho resolen.
 
+- **Sense agent de claus.** Una línia arrenca sense `SSH_AUTH_SOCK` ni `SSH_AGENT_PID`: l'agent SSH de la persona signaria sense demanar la frase de pas.
 - **Una línia sense drets d'administrador queda tancada pel nucli.** {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence.py}} construeix un conjunt de regles de Landlock que permet tot excepte els dispositius de terminal (`/dev/pts`, `ptmx`, `tty` i el dispositiu de consola o sèrie del mateix xat, trobat pel seu número de dispositiu); {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/fence_exec.py}} l'aplica, amb `no_new_privs`, just abans que arrenqui bash. El nucli jutja el fitxer on porta una ruta, així que cap manera d'escriure-la l'esquiva. On falta Landlock o falla el llançador, la línia no s'executa tret que es pregunti a la persona per aquella mateixa línia, sense «sempre». El preu: els programes que creen un terminal propi (`tmux`, `screen`, `script`, `ssh -t`) i els ajudants setuid (`swaylock` o `podman` a mà) no funcionen des de la shell de l'assistent; les eines `osyr` del bloqueig i la caixa no estan tancades.
 - **Una línia amb drets d'administrador conserva el terminal**, perquè sudo el necessita, així que no es pot tancar. `terminal_reach` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py}} rebutja el que pot llegir: una paraula que és o pot ser un dispositiu de terminal (també construïda amb variables, patrons, enllaços o `$(...)`), i `sudo -S` i `-A`. Aquesta comprovació no és completa; el control és l'aprovació de la persona de la línia que se li mostra.
 - **Cada línia d'administrador corre en un grup de control propi** (`_admin_line` i `end_line` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shell.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py}}): es llança amb `systemd-run --user --scope`. Quan la línia acaba, vença el temps o s'interromp, el xat fa que el nucli acabi tot el que hi ha al grup (`cgroup.kill`), escombra la sessió del terminal buscant el que la línia ha arrencat (`sweep`, `strays`) i executa `sudo -k`. Res del que deixa una línia d'administrador continua en marxa ni conserva la contrasenya, i per això `task` i `minutes` ja no s'arrosseguen entre dues ordres de shell com a administrador. A la imatge, si no es pot crear el grup la línia es rebutja; un romanent que no es pot matar fa que es rebutgi la línia d'administrador següent. El xat mateix no és bolcable (`protect_self`).

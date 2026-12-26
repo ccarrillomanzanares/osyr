@@ -262,7 +262,7 @@ def allowed(path, rts):
             dirs = path[len(r) + 1:].split("/")[:-1]
             if any(d.startswith(".") or d in SKIP_DIRS for d in dirs):
                 return False
-            return not zones.hidden(path) and not os.path.islink(path)
+            return not zones.hidden(path) and not os.path.islink(path) and not zones.holds_private_key(path)
     return False
 
 
@@ -275,7 +275,7 @@ def candidates(top):
             if n.startswith(".") or n.endswith("~"):
                 continue
             p = os.path.join(d, n)
-            if os.path.islink(p) or zones.hidden(p) or secret_name(n):
+            if os.path.islink(p) or zones.hidden(p) or secret_name(n) or zones.holds_private_key(p):
                 continue
             yield p, kind_of(n)
 

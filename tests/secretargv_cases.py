@@ -82,6 +82,10 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # Reviewed findings: (path, a regular expression the source line matches, why it stays). An entry that matches
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
+    ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py",
+     r'subprocess\.run\(\["/bin/sh", SCRIPT, \*args\.words\], env=env\)',
+     "the signing script and its arguments: a version, a commit and a sha256 (public); the key's path goes in the "
+     "environment and its passphrase is typed into ssh-keygen"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py",
      r'words_ = a11y\.terminal\("--log-level=error", f"--app-id=\{APP_ID\}", "--title", words\(lang\)\["title"\],',
      "the floating prompt's window: foot is given its app id, the fixed title, its size, the client's path and the "

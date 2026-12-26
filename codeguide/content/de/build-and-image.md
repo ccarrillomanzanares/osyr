@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: 4d608411
+commit: 5847060c
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -119,7 +119,7 @@ Zwei Tabellen regeln, was eine Dateikopie nicht sagen kann:
 
 Buildroot führt {{file:board/osyr/post-build.sh}} aus, sobald der Wurzelordner vollständig ist und bevor er gepackt wird. Es erledigt zwei Aufgaben: Es vervollständigt das System, und es **stoppt den Build, wenn etwas nicht stimmt**. Die Prüfungen gibt es, weil jede ein tatsächlich falsch gebautes Image aufgedeckt hat. Ungefähr in der Reihenfolge des Skripts:
 
-1. **Zeilenenden und Modi.** Skripte, die unter Windows bearbeitet wurden, können mit CRLF-Zeilenenden ankommen, und ihre erste Zeile schlägt dann fehl. Das Skript entfernt `\r` aus den `osyr`-Programmen, den Python-Dateien des Pakets `osyr` und dem Shell-Profil und setzt erst danach das Ausführungsbit. Kompilierte Programme werden in diesem Durchgang übersprungen: Das Entfernen von 0x0d-Bytes hat eins in den Versionen 0.54 und 0.55 kaputt gemacht. Veraltete `__pycache__`-Ordner werden gelöscht.
+1. **Zeilenenden und Modi.** Skripte, die unter Windows bearbeitet wurden, können mit CRLF-Zeilenenden ankommen, und ihre erste Zeile schlägt dann fehl. Das Skript entfernt `\r` aus den `osyr`-Programmen, den Python-Dateien des Pakets `osyr` und dem Shell-Profil und setzt erst danach das Ausführungsbit. Kompilierte Programme werden in diesem Durchgang übersprungen: Das Entfernen von 0x0d-Bytes hat eins in den Versionen 0.54 und 0.55 kaputt gemacht. Veraltete `__pycache__`-Ordner werden gelöscht. Außerdem installiert es `scripts/sign-release.sh` als `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
 2. **Die Shell-Dateien jeder Person.** Es kopiert `usr/share/osyr/skel/` nach `/home/osyr` (die USB-Person) und nach `/etc/skel` (womit das Home jeder neuen Person beginnt). Es stoppt, wenn `/etc/skel/.bash_profile` fehlt. Siehe [[install-and-first-start]].
 3. **Die CPU-Varianten von llama.cpp** werden nach `/usr/lib/ggml` verschoben, wo das Programm sie sucht. Wird keine gefunden, warnt es, dass `external.mk` geprüft werden sollte.
 4. **Die Modelle** (siehe [[build-and-image#models|Modelle]]). Das Sprachmodell wird geprüft: Das Skript liest die in `scripts/download-model.sh` festgelegten Dateinamen und SHA-256-Summen und kopiert beide Dateien nach `/usr/share/osyr/models/stt`. Fehlt eine oder hat sie die falsche Summe, bricht der Build ab, denn ein Image ohne sie kann gar nicht zuhören. `OSYR_NO_STT=1` baut ein Entwicklungs-Image ohne sie, mit einer Warnung.

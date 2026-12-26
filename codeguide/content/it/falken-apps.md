@@ -3,7 +3,7 @@ id: falken-apps
 title: Le applicazioni Falken
 short: App Falken
 summary: Note, Agenda, Mail, il browser e le altre: come un'applicazione dichiara le capacità, come diventano comandi e strumenti, a chi si chiede il permesso, le viste e l'annullamento.
-commit: 4d608411
+commit: 1a440695
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -59,7 +59,7 @@ sostituire un'applicazione di sistema.
 
 In {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} una capacità è una funzione Python con un decoratore. Il decoratore accetta:
 
-- `risk`: uno tra `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` in `falken/__init__.py`);
+- `risk`: uno tra `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (dare un permesso, approvare), `stop` (fermare, riavviare, reimpostare) (`RISKS` in `falken/__init__.py`);
 - `params` e `required`: gli argomenti, come schema JSON;
 - `postcondition`: come controllare dopo che ha funzionato;
 - `preview`: una funzione che dice che cosa *farebbe*, senza farlo;
@@ -82,8 +82,7 @@ Maildir).
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} e l'interna `_call` fanno questo, in ordine:
 
 1. **Avviare** l'applicazione e leggere le sue capacità.
-2. **Guardare il rischio.** Si chiede prima all'utente quando il rischio è in `CONFIRM_RISKS` (`delete`, `send`, `spend`), quando
-   la capacità non dichiara alcun rischio (`unknown`), o quando porta `falken/confirm`. Ancora non viene eseguito nulla. L'host
+2. **Guardare il rischio.** Solo `read`, `create` e `modify` vengono eseguiti senza chiedere (`UNASKED_RISKS`). Per ogni altro si chiede prima all'utente (`delete`, `send`, `spend`, `grant`, `stop`, una capacità che non dichiara alcun rischio, `unknown`, o un rischio che questo host non conosce), e anche quando la capacità porta `falken/confirm`. Ancora non viene eseguito nulla. L'host
    chiede all'applicazione la sua **anteprima**, crea un **token** casuale monouso, conserva *solo un hash di esso*
    (`_key`) in `pending.json` nella cartella di stato, e risponde `CONFIRM_REQUIRED` con il token. Il token vale
    per `TOKEN_TTL` (300 s).
@@ -102,7 +101,7 @@ Maildir).
 7. **Mostrare** una vista se la risposta ne ha una (sezione successiva).
 
 Vale la pena conoscere due casi speciali. Una capacità marcata `risk_by_preview` (il "premi un pulsante" del browser) ha il
-rischio che la sua anteprima segnala: un semplice pulsante modifica, un modulo che invia dati è `send`, un pagamento è `spend`; l'
+rischio che la sua anteprima segnala (ciò che il browser segnala è in [[falken-apps#browser-asks]]); l'
 anteprima viene chiesta per prima a ogni chiamata che non porta un token, e può alzare il rischio ma mai abbassarlo. E ogni chiamata
 che raggiunge il browser attraverso la `call` dell'host (anche quella che un'altra applicazione fa dentro la propria chiamata, come fa Notizie
 per aprire un articolo) aggiunge un byte a un file della sessione (`note_browser_reached`). La chat confronta la sua dimensione prima
@@ -203,7 +202,24 @@ assistente legge e agisce tramite una **estensione web** che gira dentro ogni pa
   caricamento simile.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) è il tasto Super+O: un piccolo menu dove la persona digita un indirizzo
-o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente. Con la sua unica opzione, `--new-tab` (Super+T, Ctrl+T in una finestra del browser, il "+" della barra delle schede), il menu si apre vuoto, senza nulla di alcuna finestra, e ciò che si digita si apre in una nuova scheda (`osyr browser open --new-tab`).
+o delle parole, poi esegue `osyr browser open`, lo stesso punto d'ingresso dell'assistente (quale browser apre: [[falken-apps#routing]]). Quando è stato avviato da una finestra del browser Falken, imposta `OSYR_BROWSER_KEEP=cog`, e la barra delle schede fa lo stesso ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar}}): ciò che si digita lì resta lì. Con la sua unica opzione, `--new-tab` (Super+T, Ctrl+T in una finestra del browser, il "+" della barra delle schede), il menu si apre vuoto, senza nulla di alcuna finestra, e ciò che si digita si apre in una nuova scheda (`osyr browser open --new-tab`).
+
+### A quale browser va un'apertura {#routing}
+
+*Novità della v0.76.0.* Una volta installato, Firefox è «il browser» ([[the-box#other-browser-main]]), e
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#open_}} instrada ogni apertura. Senza Firefox,
+con `OSYR_BROWSER_KEEP=cog`, o quando Firefox non si può usare, fa come prima il browser Falken.
+
+| Chi apre, e che cosa | Dove va |
+| --- | --- |
+| chiunque, nessun indirizzo o solo il nome dell'altro browser | viene mostrato Firefox, avviato se serve ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| la persona (Super+O, un link di un terminale, `osyr browser open`, il pulsante di una vista), un indirizzo | `--open` del lanciatore ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}), in entrambi gli stati dell'impostazione qui sotto |
+| l'assistente, un indirizzo, impostazione attiva | Firefox, attraverso gli strumenti; se è chiuso viene prima avviato senza indirizzo ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), e una scheda ripristinata non viene mai sovrascritta |
+| l'assistente, un indirizzo, impostazione spenta | il browser Falken: Firefox non accetta alcun indirizzo dall'assistente |
+
+Un comando conta come dell'assistente quando le variabili d'ambiente della chat sono impostate, a meno che venga dal pulsante di
+una vista. Se l'apertura della persona raggiunge un Firefox in esecuzione a cui non si può dare l'indirizzo, il risultato lo dice
+(`delivered: false`).
 
 **Restare dove sta la persona.** Quando la persona ha parlato o scritto da un'altra finestra ([[voice-anywhere#away]]), la chat
 imposta `FALKEN_STAY=1` nell'ambiente dell'applicazione. `quiet()` in
@@ -269,19 +285,51 @@ Il mondo isolato dell'estensione è in ogni frame, quindi ciò che si incolla va
 sito sia; un tasto tenuto incolla una volta. Una casella spuntata, una scelta fatta o un file dato segnano la scheda
 come "typed", così non viene addormentata ([[falken-apps#tabbar]]).
 
+### Che cosa chiede il browser {#browser-asks}
+
+Il browser decide il rischio di una pressione o di un link da ciò che l'elemento della pagina dice di sé ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Solo le parole dell'elemento stesso**: il suo testo, `aria-label`, `aria-labelledby`, `title` e l'`alt` di un'immagine al suo interno (`own` in `reader.js`), mai il titolo della pagina. `words_risk` le confronta con elenchi di parole nelle sette lingue di OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), senza badare a maiuscole, accenti, caratteri invisibili e lettere dall'aspetto simile. `judged_words` aggiunge alla domanda le parole che hanno deciso quando non sono quelle in vista.
+- **Pulsanti e link sono diversi.** Su un pulsante una parola conta ovunque sia. Un link è per lo più navigazione, quindi lì conta solo come azione dell'etichetta (all'inizio, o all'inizio di una sua parte; in tedesco anche alla fine). Alcune etichette intere sono innocue, come «continue reading» (continua a leggere) o l'«accept all» di un avviso sui cookie (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Moduli.** Un campo carta o un indirizzo di pagamento è `spend`. Ogni altro modulo che invia è `send`, tranne un `get` allo stesso sito senza campi sensibili, che si giudica dalle parole del suo pulsante. Un pulsante senza nessuna di queste parole è `modify`.
+- **I link anche dal loro indirizzo.** `path_risk` cerca parole come delete, logout, confirm o subscribe nel percorso, in una rotta dopo `#` e in valori come `action=` (`PATH_WORDS`). Allora `follow` chiede, mostrando l'indirizzo.
+- **In Firefox si chiede di più**, perché lì gli account della persona hanno l'accesso fatto ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): ogni pressione, ogni casella o scelta di un modulo, e ogni cambio o chiusura di scheda ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **I numeri delle schede** sono quelli dell'ultimo elenco mostrato all'assistente: se le schede sono cambiate, `switch` e `close` rispondono `TABS_CHANGED` e non si fa nulla.
+
+Gli elenchi di parole sono parole, non comprensione: un pulsante chiamato in altro modo è un semplice pulsante. Ciò che la chat chiede sugli indirizzi web dopo la lettura di una pagina in Firefox è in [[assistant#after-firefox]].
+
 ## L'altro browser, Firefox {#firefox}
 
-L'assistente può lavorare anche nell'altro browser (il Firefox di Mozilla, [[the-box#other-browser]]), ma solo quando la persona lo attiva. L'impostazione è `browser.engine.firefox`, spenta di default, tenuta in `~/.local/share/falken/browser/engine.conf` (una cartella che né la scatola né gli strumenti per i file vedono). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} la considera attiva solo quando quel file è un file normale della persona stessa che nessun altro può scrivere, lungo al massimo 4.096 byte, e l'ultima riga su questa impostazione dice `on`. La persona la cambia con `osyr browser engine firefox on` oppure `off`; `osyr browser engine` da solo mostra lo stato. Questo comando è solo suo: `falkencli.py` risponde `USER_ONLY` quando arriva con `--json` o senza terminale, e `osyr-chat` rifiuta qualsiasi parola in più dopo `browser engine` ([[assistant]]), perché una pagina potrebbe convincere l'assistente ad ampliare la propria portata. Con l'impostazione spenta nulla di quanto segue gira e tutti gli strumenti funzionano come prima.
+L'assistente può lavorare anche nell'altro browser (il Firefox di Mozilla, [[the-box#other-browser]]), ma solo quando la persona lo attiva. L'impostazione è `browser.engine.firefox`, spenta di default, tenuta in `~/.local/share/falken/browser/engine.conf` (una cartella che né la scatola né gli strumenti per i file vedono). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} la considera attiva solo quando quel file è un file normale della persona stessa che nessun altro può scrivere, lungo al massimo 4.096 byte, e l'ultima riga su questa impostazione dice `on`. La persona la cambia con `osyr browser engine firefox on` oppure `off`; `osyr browser engine` da solo mostra lo stato. Questo comando è solo suo: `falkencli.py` risponde `USER_ONLY` quando arriva con `--json` o senza terminale, e `osyr-chat` rifiuta qualsiasi parola in più dopo `browser engine` ([[assistant]]), perché una pagina potrebbe convincere l'assistente ad ampliare la propria portata. Con l'impostazione spenta gli strumenti dell'assistente non toccano Firefox e funzionano come prima; l'unica cosa che resta è che un indirizzo aperto dalla persona raggiunge un Firefox in esecuzione ([[falken-apps#person-open]]).
 
 - **L'estensione** è in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, niente finestre private, uno script di sfondo che tiene aperta una porta nativa e una porta per pagina. In ogni pagina con indirizzo http(s) (solo il frame principale) girano `policy.js` (un porting di `policy.c`, quindi si rifiutano gli stessi campi di password, codice e carta), `reader.js` (lo stesso file usato dall'estensione di cog) e `content.js`. `rules.js` tiene i controlli come semplici funzioni, così i test possono eseguirli. `firefox/pack.py` li impacchetta in un unico file, `/usr/share/osyr/firefox/falken-browser.xpi`, che la policy dell'altro browser installa ([[the-box#other-browser]]). Una pagina che Firefox tiene per «indietro» lascia andare la sua porta (`pagehide`) e si ricollega quando viene mostrata (`pageshow`), così una scheda non ha mai un secondo documento muto. Il `create` dello sfondo porta la scheda nuova davanti e risponde se Firefox dice che è davanti; se non lo è, `browser open` lo dice (`FX_BEHIND`). L'apertura legge la scheda nuova tramite il suo id; la lettura successiva dice che mostra la scheda in vista (`FX_READ_NOT_NEW`), e gli elementi numerati restano legati all'ultimo documento letto (`NO_SUCH_ITEM`, «leggi di nuovo»). Poiché quella finestra di benvenuto è spenta, una scheda nuova di norma passa davanti; i suggerimenti «resta dietro» sono il ripiego per qualsiasi altra finestra propria del browser.
 - **L'host nativo**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, è avviato da Firefox stesso tramite il manifesto {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, che permette solo quell'estensione. Non ascolta da nessuna parte: si collega verso l'esterno al collegamento e inoltra un messaggio JSON per verso. Tutto ciò che l'estensione invia è trattato come non fidato: passano solo una forma nota, una risposta a una richiesta ancora in attesa o un elenco di documenti, e gli indirizzi devono essere http(s).
-- **Il collegamento** riceve un terzo socket, `engine.sock`, nella stessa cartella privata degli altri. `Link.engine_came` rifiuta qualsiasi host mentre l'impostazione è spenta. Altrimenti `host_peer` accetta un processo solo se ha l'id utente della persona, è il Python di sistema che esegue esattamente il file dell'host con il manifesto e l'id dell'estensione come argomenti, e il suo genitore è il Firefox della persona: un programma in `/home/.osyr/firefox` posseduto solo dall'account dell'installatore, avviato con esattamente gli argomenti che dà il lanciatore. Il file `firefox` di Mozilla è un piccolo stub che diventa `firefox-bin` nello stesso processo, quindi `firefox_launched_as` accetta il programma così com'è, oppure lo stub accanto al suo `firefox-bin`. Una pagina di Firefox si chiama `fx.<scheda>.<documento>`, la sua scheda `f<numero>`, e il collegamento maschera ciò che la cassaforte ha compilato come per cog.
-- **Quale browser.** Il collegamento segue gli eventi di finestra di sway (`Link.focus_event`) per sapere quale finestra di browser la persona ha guardato per ultima. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} sceglie il browser una volta per chiamata a uno strumento: Firefox quando è stato l'ultimo guardato, altrimenti cog. La regola che comanda è in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: solo due cose significano cog, l'impostazione spenta, o nessun host collegato mentre Firefox non era l'ultimo guardato. Tutto il resto (una risposta lenta, occupata o illeggibile, o Firefox guardato per ultimo senza host) fallisce con un codice come `PAGE_NOT_ANSWERING`, e lo strumento **non passa mai a cog**. Firefox davanti senza pagina di una finestra normale dà `OTHER_BROWSER_NO_PAGE`. La prima chiamata a uno strumento avvia il collegamento e lo aspetta fino a 30 secondi (`LINK_WAIT`), ma smette di aspettare appena risponde, quindi un computer lento non fallisce più con «il collegamento non è partito».
-- **Nomi.** `browser open` con solo il nome di un browser non è una ricerca sul web: `browser_name_only` risponde `OTHER_BROWSER` per Firefox e `NOT_ON_OSYR` per Chrome, Edge o Safari, e il suggerimento dice di aprirlo con `app run Other browser`. Con più parole («firefox download») resta una ricerca.
+- **Il collegamento** riceve un terzo socket, `engine.sock`, nella stessa cartella privata degli altri. `host_peer` accetta un processo solo se ha l'id utente della persona, è il Python di sistema che esegue esattamente il file dell'host con il manifesto e l'id dell'estensione come argomenti, e il suo genitore è il Firefox della persona: un programma in `/home/.osyr/firefox` posseduto solo dall'account dell'installatore, avviato con esattamente gli argomenti che dà il lanciatore. Il file `firefox` di Mozilla è un piccolo stub che diventa `firefox-bin` nello stesso processo, quindi `firefox_launched_as` accetta il programma così com'è, oppure lo stub accanto al suo `firefox-bin`. Una pagina di Firefox si chiama `fx.<scheda>.<documento>`, la sua scheda `f<numero>`, e il collegamento maschera ciò che la cassaforte ha compilato come per cog. Mentre l'impostazione è spenta lo stesso host è accettato solo per aprire indirizzi ([[falken-apps#person-open]]).
+- **Quale browser.** Il collegamento segue gli eventi di finestra di sway (`Link.focus_event`) per sapere quale finestra di browser la persona ha guardato per ultima. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} sceglie il browser una volta per chiamata a uno strumento: Firefox quando è stato l'ultimo guardato, cog quando lo è stato cog e ha una scheda, altrimenti quello che ha una scheda: prima cog, oppure prima Firefox una volta che è «il browser» (v0.76.0). Una chiamata marcata `OSYR_BROWSER_KEEP=cog` ottiene sempre cog. La regola che comanda è in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: solo due cose significano cog, l'impostazione spenta, o nessun host collegato mentre Firefox non era l'ultimo guardato. Tutto il resto (una risposta lenta, occupata o illeggibile, o Firefox guardato per ultimo senza host) fallisce con un codice come `PAGE_NOT_ANSWERING`, e lo strumento **non passa mai a cog**. Firefox davanti senza pagina di una finestra normale dà `OTHER_BROWSER_NO_PAGE`. La prima chiamata a uno strumento avvia il collegamento e lo aspetta fino a 30 secondi (`LINK_WAIT`), ma smette di aspettare appena risponde, quindi un computer lento non fallisce più con «il collegamento non è partito».
+- **Nomi.** `browser open` con solo il nome di un browser non è una ricerca sul web: `browser_name_only` risponde `OTHER_BROWSER` per Firefox e `NOT_ON_OSYR` per Chrome, Edge o Safari, e il suggerimento dice di aprirlo con `app run Other browser`. Con più parole («firefox download») resta una ricerca. Una volta che Firefox è «il browser» (v0.76.0), il solo suo nome mostra invece Firefox ([[falken-apps#routing]]).
 - **L'impostazione è della persona.** `osyr browser engine firefox on|off` è rifiutato a un programma (nessun terminale). Nella chat l'assistente può chiederlo, e la persona risponde a una domanda le cui parole sono fisse in OSYR ([[assistant#tools]]); solo il suo sì scrive l'impostazione.
-- **Il collegamento dice cosa ha fatto; l'host lo registra soltanto.** Novità della v0.72.0. Un collegamento che accetta un host gli manda la riga `{"linked": true}` (`HOST_LINKED`), e uno che lo rifiuta, `{"refused": WHY}` con una parola fissa (`refuse_word`; `setting_off` o `second_browser`, i soli rifiuti che incontra il Firefox proprio della persona). L'host ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) registra `linked` quando sente `{"linked": true}` o la prima richiesta del collegamento, `refused` con il motivo (`link_setting_off`, `link_second_browser`; una volta, finché un collegamento non riprende l'host) quando sente un rifiuto, e un collegamento che si chiude subito senza dire nulla (il collegamento che riparte, un programma che non è il collegamento) come un solo `dropped` con `link_closed`, mai come un rifiuto. Prima, l'host registrava `linked` e `unlinked` ogni due secondi con l'impostazione spenta, e poi un solo `unlinked` con `refused`.
+- **Il collegamento dice cosa ha fatto; l'host lo registra soltanto.** Novità della v0.72.0. Un collegamento che accetta un host gli manda la riga `{"linked": true}` (`HOST_LINKED`), e uno che lo rifiuta, `{"refused": WHY}` con una parola fissa (`refuse_word`; `second_browser`, ormai l'unico rifiuto che incontra il Firefox proprio della persona). L'host ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) registra `linked` quando sente `{"linked": true}` o la prima richiesta del collegamento, `refused` con il motivo (per esempio `link_second_browser`; una volta, finché un collegamento non riprende l'host) quando sente un rifiuto, e un collegamento che si chiude subito senza dire nulla (il collegamento che riparte, un programma che non è il collegamento) come un solo `dropped` con `link_closed`, mai come un rifiuto. Prima, l'host registrava `linked` e `unlinked` ogni due secondi con l'impostazione spenta, e poi un solo `unlinked` con `refused`.
 - **La cassaforte compila anche lì**, con l'impostazione attiva, con il tasto della persona nella finestra della cassaforte, solo nella scheda attiva della normale finestra di Firefox guardata per ultima, nel suo documento principale, e solo una voce esattamente dell'origine di quella scheda ([[everyday-tools#passwords]]). La password va cassaforte, collegamento, host, background, script della pagina e campo solo in memoria; il percorso `fill` del collegamento e l'host passano i rifiuti come codici e mascherano ogni risposta. L'origine è controllata tre volte con fatti freschi: dalla cassaforte, dal background dell'estensione (`tabs.get`: attiva, non privata, nell'ultima finestra normale con il fuoco) e dallo script della pagina. Una finestra privata non viene mai elencata, letta o compilata: con una davanti la cassaforte rifiuta. Quando davanti c'è la finestra della cassaforte stessa (Super+P), la compilazione è per la finestra a fuoco subito prima, e un rifiuto ora porta una breve parola che dice quale controllo ha rifiutato, solo in `passwords.log` (v0.72.0; vedi [[everyday-tools#passwords]]). Dopo una compilazione valgono le stesse regole di cog (lo stesso lettore, la stessa mascheratura, la stessa domanda di invio). Novità della v0.72.0: la finestra che il riempimento segue viene cercata solo nello spazio di lavoro della finestra propria del vault, e solo se quella finestra è davvero del vault; e un collegamento che non è quello proprio di OSYR dà il rifiuto `LINK_NOT_OURS`, mai «il browser non è aperto» (dettagli in [[everyday-tools#passwords]]).
 - **Solo per lo strumento `front`**, `browser tabs` aggiunge `engine`, `firefox` e `looked_pid` quando la chat imposta `FALKEN_FRONT=1`, e la chat li toglie prima che qualcosa arrivi al modello ([[voice-anywhere#front-tool]]).
+
+### Un indirizzo aperto dalla persona: «person-open» {#person-open}
+
+*Novità della v0.76.0.* Con l'impostazione spenta, il collegamento rifiutava l'host di Firefox. Ora lo accetta
+**solo per aprire** ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#OpenOnlyHost}}), così che un indirizzo aperto dalla persona possa diventare una nuova scheda
+nel Firefox già in esecuzione. L'host di sola apertura è tenuto a parte (`Link.opener`, mai `Link.host`): ogni altra
+richiesta risponde come se non ci fosse alcun host, gli si può chiedere solo di creare una scheda, e di ciò che manda si
+legge solo la risposta a quella richiesta, conservata come ok o come uno di un elenco fisso di codici (`OPEN_CODES`). Le
+altre righe, come gli elenchi delle pagine dell'estensione con i loro indirizzi, vengono scartate senza essere analizzate.
+Non tiene in vita il collegamento. Quando l'impostazione cambia, l'host viene lasciato e si ricollega nell'altra modalità.
+
+La richiesta (`{"op": "firefox", "tabs": "person-open", "url": ...}` su `control.sock`) è servita, in entrambi gli stati
+dell'impostazione, solo al lanciatore dell'altro browser
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#launcher_peer}}): stesso utente, il Python di sistema, l'esatta riga di comando del lanciatore con proprio
+quell'indirizzo, e nessuna sessione di chat nel suo ambiente. Chiunque altro ottiene `NOT_THE_LAUNCHER`. Seguono un
+limite di `OPENS_MAX` (8) aperture in `OPENS_WINDOW` (10) secondi (`TOO_MANY`), la regola sugli indirizzi del
+collegamento stesso (`BAD_ADDRESS`), e `HOST_GONE` quando nessun host è collegato (il lanciatore richiede di nuovo, e non
+viene contato due volte). Un programma dello stesso utente potrebbe imitare il lanciatore o semplicemente eseguirlo:
+quello che ottiene è un indirizzo aperto, come quando Firefox è chiuso, e niente di Firefox.
 
 ## La barra delle schede del browser {#tabbar}
 
@@ -418,6 +466,6 @@ applicazioni **senza mai dire che cosa contengono**. Ha due metà:
   passa per lo stesso host e riceve la stessa risposta `CONFIRM_REQUIRED`, ma `falkencli.py` non fa lì alcuna domanda sì/no:
   la risposta in testo semplice mostra che cosa succederebbe, e il token è solo nel campo `confirm` della risposta
   `--json`.
-- L'altro browser si usa solo con l'impostazione della persona attiva e solo nella finestra che ha guardato per ultima; la cassaforte delle password non compila lì.
+- L'assistente legge e guida l'altro browser solo con l'impostazione della persona attiva; con l'impostazione spenta, l'unica cosa che raggiunge Firefox è un indirizzo aperto dalla persona. La cassaforte delle password compila lì solo con l'impostazione attiva.
 - Un'applicazione è codice fidato dell'immagine. L'host non la mette in una sandbox; la regola è che fa ciò che dichiara.
 - Il rischio lo dichiara ogni applicazione; l'host le crede (tranne per `risk_by_preview`, dove decide l'anteprima).

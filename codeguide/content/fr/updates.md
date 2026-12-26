@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 4d608411
+commit: 6316145f
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -121,7 +121,7 @@ leur place (`write_file`), si bien qu'un script n'est jamais à moitié écrit. 
 (`CURRENT`), est remplacé de la même façon par `write_current`, vidé sur le disque avec son dossier, si bien qu'une coupure de courant laisse
 l'ancien commit ou le nouveau, jamais un fichier vide. Rien sous `home/` n'est lu ni écrit : root ne travaille jamais dans
 le dossier d'une personne (`USER_AREA`). Les changements qui demandent une nouvelle image (noyau, `package/`, la [[glossary#defconfig|defconfig]]) sont seulement listés
-(`IMAGE_PATHS`).
+(`IMAGE_PATHS`; le script de signature de la version en fait partie).
 
 Ensuite `go_live` demande à {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} ce qui doit se passer pour qu'aucun
 redémarrage ne soit nécessaire :
@@ -314,20 +314,27 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
    GitHub), compresse l'image, et {{file:scripts/image-manifest.py}} écrit le manifeste (le sha256 de tout,
    `EXPIRES`) et la petite image de mise à jour sans modèles ; avec `OSYR_FILE_UPDATE=1` elle fait aussi la liste des fichiers et
    les objets (`files_build`, qui appelle `scripts/image-files.py`). La clé **n'est pas** sur le serveur : le manifeste est
-   écrit *non signé*, et le script affiche une commande et s'arrête.
-3. **Signature, sur l'ordinateur du propriétaire.** {{file:scripts/sign-release.sh}} récupère le commit sur GitHub, le montre et
+   écrit *non signé* ; le script note la version qui attend (version, commit et sha256 du manifeste) dans
+   `build/pending-release`, affiche quoi lancer et s'arrête.
+3. **Signature, sur l'ordinateur du propriétaire.** Sur un ordinateur sous OSYR, le propriétaire lance `osyr release sign` : l'image contient
+   le script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} le lance, seulement pour une personne
+   devant un terminal ; l'assistant ne le peut pas). Ailleurs, c'est `sh sign-release.sh`. Sans argument, le script lit cette note sur le serveur (trois
+   lignes, chacune vérifiée pour sa forme exacte) ; les valeurs peuvent aussi être écrites à la main. La clé est cherchée
+   dans `~/.ssh` (`OSYR_KEY` choisit un autre chemin). {{file:scripts/sign-release.sh}} récupère ensuite le commit sur GitHub, le montre et
    demande. Il signe le tag `vX.Y.Z` (avec « OSYR vX.Y.Z » et le sha256 de l'image à l'intérieur) et le manifeste, vérifie les deux
    par rapport aux `update-signers` de ce même commit, et seulement alors les envoie au serveur.
 4. **Seconde exécution, la même commande.** (Les deux exécutions de `img`, `vbox` et `hyperv` demandent d'abord à `scripts/weekly-guard.py`
    si la construction hebdomadaire tient le dossier de construction, et s'arrêtent si c'est le cas : [[build-and-image#weekly]] ; un script du projet, pas dans l'image.) Elle pousse `main` et le tag, vérifie la signature du manifeste et que le tag
    nomme le sha256 de cette image, puis publie l'image de mise à jour, l'image, la liste et les objets, et le manifeste
    **en dernier** (celui qui le lit trouve déjà ce qu'il nomme), en vérifiant de l'extérieur que le site web sert les mêmes
-   octets. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip.
+   octets. Une fois la signature bonne, elle retire `build/pending-release`. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip.
 5. **Pas de nouvelle version en 90 jours ?** {{file:scripts/renew-manifest.sh}} fait le même manifeste avec un `EXPIRES` plus tardif,
    signé de la même façon (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} remplit les modèles du site web avec ce qui est publié, et {{file:scripts/make-og.py}}
-fabrique l'image d'aperçu que montrent les réseaux sociaux. {{file:scripts/release.sh}} signait des tags avec une clé sur le serveur
+fabrique l'image d'aperçu que montrent les réseaux sociaux.
+{{file:scripts/publish-prune.sh}} retire de `build/` ce qu'une publication laisse derrière elle, et seulement des fichiers que le
+site sert déjà octet pour octet (ou de plus anciens). {{file:scripts/release.sh}} signait des tags avec une clé sur le serveur
 jusqu'à la v0.40.0 et n'est plus utilisé depuis la v0.41.0.
 
 Les pages qu'il remplit sont au nombre de six : la page d'accueil, à propos, résultats (la comparaison mesurée du modèle avec un plus grand), l'aide, le journal des changements et les téléchargements ; `publish.sh` copie les mêmes six.

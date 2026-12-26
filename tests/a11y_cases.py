@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import nolock  # noqa: E402  (the lock check is this suite's own)
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
 import types
@@ -23,6 +24,8 @@ os.environ.update(HOME=HOME, XDG_CONFIG_HOME=os.path.join(HOME, ".config"), XDG_
 os.environ.pop("SWAYSOCK", None)
 os.environ.pop("OSYR_CHAT_SESSION", None)
 os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700)
+nolock.pgrep_stand_in(os.path.join(HOME, "lockbin"))
+os.environ["PATH"] = os.path.join(HOME, "lockbin") + os.pathsep + os.environ["PATH"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
 TAKE = os.path.join(OVERLAY, "usr", "lib", "osyr", "osyr-a11y-take")

@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 4d608411
+commit: 6316145f
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -121,7 +121,7 @@ sitio (`write_file`), de modo que un script nunca queda a medio escribir. El com
 (`CURRENT`), se sustituye de la misma forma con `write_current`, volcado al disco junto con su carpeta, de modo que un corte de luz deja
 el commit antiguo o el nuevo, nunca un archivo vacío. No se lee ni se escribe nada bajo `home/`: root nunca trabaja en
 la carpeta de una persona (`USER_AREA`). Los cambios que necesitan una imagen nueva (kernel, `package/`, el [[glossary#defconfig|defconfig]]) solo se enumeran
-(`IMAGE_PATHS`).
+(`IMAGE_PATHS`; el script de firma de la versión es uno de ellos).
 
 Después `go_live` pregunta a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} qué debe ocurrir para que no
 haga falta reiniciar:
@@ -300,19 +300,25 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
    GitHub), comprime la imagen, y {{file:scripts/image-manifest.py}} escribe el manifiesto (el sha256 de todo,
    `EXPIRES`) y la pequeña imagen de actualización sin modelos; con `OSYR_FILE_UPDATE=1` también hace la lista de archivos y
    los objetos (`files_build`, que llama a `scripts/image-files.py`). La clave **no** está en el servidor: el manifiesto se
-   escribe *sin firmar*, y el script imprime una orden y se detiene.
-3. **Firmar, en el ordenador del propietario.** {{file:scripts/sign-release.sh}} trae el commit de GitHub, lo muestra y
+   escribe *sin firmar*; el script anota la versión que espera (versión, commit y el sha256 del manifiesto) en
+   `build/pending-release`, imprime qué ejecutar y se detiene.
+3. **Firmar, en el ordenador del propietario.** En un ordenador con OSYR, el propietario ejecuta `osyr release sign`: la imagen lleva el
+   script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} lo ejecuta, solo para una persona en un
+   terminal; el asistente no puede). En los demás es `sh sign-release.sh`. Sin argumentos, el script lee esa nota del servidor (tres
+   líneas, cada una comprobada en su forma exacta); los valores también se pueden escribir. La clave se busca en `~/.ssh` (`OSYR_KEY` elige otra ruta). {{file:scripts/sign-release.sh}} trae después el commit de GitHub, lo muestra y
    pregunta. Firma la etiqueta `vX.Y.Z` (con «OSYR vX.Y.Z» y el sha256 de la imagen dentro) y el manifiesto, verifica ambos
    con los `update-signers` de ese mismo commit, y solo entonces los envía al servidor.
 4. **Segunda ejecución, la misma orden.** (Las dos ejecuciones de `img`, `vbox` y `hyperv` preguntan primero a `scripts/weekly-guard.py` si la construcción semanal tiene la carpeta de construcción, y se detienen si es así: [[build-and-image#weekly]]; un programa del proyecto, no está en la imagen.) Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta
    nombre el sha256 de esta imagen, y luego publica la imagen de actualización, la imagen, la lista y los objetos, y el manifiesto
    **el último** (quien lo lea ya encuentra lo que nombra), comprobando desde fuera que el sitio web sirve los mismos
-   bytes. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip.
+   bytes. Una vez que la firma es buena, borra `build/pending-release`. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip.
 5. **¿Sin versión nueva en 90 días?** {{file:scripts/renew-manifest.sh}} hace el mismo manifiesto con un `EXPIRES` posterior,
    firmado de la misma forma (`sign-release.sh renew`).
 
 {{file:scripts/render-web.py}} rellena las plantillas del sitio web con lo publicado, y {{file:scripts/make-og.py}}
-hace la imagen de vista previa que muestran las redes sociales. {{file:scripts/release.sh}} firmaba etiquetas con una clave del servidor
+hace la imagen de vista previa que muestran las redes sociales.
+{{file:scripts/publish-prune.sh}} quita de `build/` lo que deja una publicación, y solo los ficheros que el sitio web
+ya sirve byte a byte (o más antiguos). {{file:scripts/release.sh}} firmaba etiquetas con una clave del servidor
 hasta la v0.40.0 y no se usa desde la v0.41.0.
 
 Las páginas que rellena son seis: la principal, acerca de, resultados (la comparación medida del modelo con uno mayor), ayuda, el registro de cambios y las descargas; `publish.sh` copia las mismas seis.

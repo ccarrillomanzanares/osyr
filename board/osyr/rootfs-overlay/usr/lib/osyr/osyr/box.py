@@ -91,7 +91,8 @@ SEARCH_WORD = re.compile(r"[\w+.][\w+.-]{1,39}")       # the whole word, and nev
 # the assistant's own configuration, conversations and logs, Falken's records and the
 # box itself. The list is the whole system's (osyr/zones.py); the last three of the
 # session's folder are the container engine's own.
-HIDDEN = zones.HIDDEN_DIRS
+# (not ~/osyr-keys, which hardly anyone has: covering it would make it in every home, check_folders)
+HIDDEN = tuple(d for d in zones.HIDDEN_DIRS if d != "osyr-keys")
 # What the session runs or loads from the home (zones.SESSION_FILES, SESSION_DIRS): read-only in the box, each mounted
 # onto itself. A missing one is made first (the mount's place), empty, or with these contents where an empty file
 # would not read as a missing one: bash reads ~/.bash_login or ~/.profile only when there is no ~/.bash_profile, and

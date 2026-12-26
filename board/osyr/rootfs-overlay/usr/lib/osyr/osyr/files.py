@@ -50,6 +50,8 @@ def check(p):
                     "(osyr memory chats, osyr ai status).", {"path": p})
     if not os.path.exists(p):
         return fail("FILES_NOT_FOUND", "Run: osyr files find <words>", {"path": p})
+    if zones.holds_private_key(p):
+        return fail("FILES_PRIVATE", "That file is a private key: OSYR never reads it.", {"path": p})
     return None
 
 
@@ -69,7 +71,8 @@ def walk(root):
     """Files under root, skipping hidden and secret folders, nearest first."""
     seen = 0
     for d, dirs, names in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("__pycache__", "node_modules"))
+        dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x not in ("__pycache__", "node_modules")
+                         and zones.hidden(os.path.join(d, x)) != "keys")
         for n in names:
             if n.startswith("."):
                 continue
@@ -139,7 +142,7 @@ def find(args):
             name = fold(os.path.basename(p))
             matched = sum(t in name for t in terms)
             ok = matched == len(terms)
-            if not ok and content and os.path.splitext(name)[1] in TEXT_EXT:
+            if not ok and content and os.path.splitext(name)[1] in TEXT_EXT and not zones.holds_private_key(p):
                 try:
                     if os.path.getsize(p) <= CONTENT_MAX_BYTES:
                         body = fold(open(p, encoding="utf-8", errors="ignore").read())

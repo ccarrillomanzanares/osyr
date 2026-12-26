@@ -3,7 +3,7 @@ id: osyr-cli
 title: O comando osyr e as suas respostas em JSON
 short: O comando osyr
 summary: Um só comando para a pessoa e para o assistente: como o cli.py despacha para cada espaço, a forma do resultado que cada comando devolve, a ajuda para o modelo e o rasto que cada execução deixa.
-commit: d6437925
+commit: 3de4f73d
 ---
 
 ## Porque existe esta peça {#why}
@@ -128,7 +128,7 @@ isso o chat pede ajuda ao `cli.py` só quando é preciso:
   subcomandos e as opções, cada um com o texto de ajuda do analisador, cortado aos 1500 caracteres. Esconde o que o
   modelo não deve ver: as opções cujo nome coincide com `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`,
   `insecure`, `yes`, `confirm`, `elevated`) e os passos que o sistema executa sozinho (um texto de ajuda que começa por
-  `(at boot)`, `(emergency` ou `(desktop start)`, ou suprimido).
+  `(at boot)`, `(emergency` ou `(desktop start)`, ou suprimido). O comando próprio do responsável pela manutenção (`release`, em `UNLISTED` de `cli.py`) não aparece em nenhuma linha de utilização, lista de escolhas ou ajuda, para ninguém: só se chega a ele escrevendo-o. O completamento da shell continua a oferecê-lo.
 
 O chat usa estas três no `osyr-chat` (as chamadas `osyr_cli`, veja [[assistant]]); o nome da ferramenta no rasto é
 construído por `command_words`, que guarda só nomes de subcomandos, nunca um argumento.
@@ -170,8 +170,8 @@ uma reversão ([[updates]]).
 
 | Ficheiro | O que dá |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: uma resposta escrita a uma pergunta nas sete línguas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Uma resposta vazia é a predefinição da pergunta. Escrito depois de "oui" e "ja" terem sido tomados como um não. `typed()` faz a pergunta de um comando em vez do `input()`: só contam as teclas premidas depois da pergunta, e um texto colado espera pelo Enter |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lê uma palavra-passe mostrando um `*` por caracter; Backspace e Ctrl+U funcionam |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` e `always()`: uma resposta escrita a uma pergunta nas sete línguas (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). Uma resposta vazia é a predefinição da pergunta. Escrito depois de "oui" e "ja" terem sido tomados como um não. `typed()` faz a pergunta de um comando em vez do `input()`: só contam as teclas premidas depois da pergunta, e um texto colado espera pelo Enter. Quando as teclas continuam a chegar, a resposta é `stuck` (vazia, ou "n" onde a predefinição é sim) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | lê uma palavra-passe mostrando um `*` por caracter; Backspace e Ctrl+U funcionam. O que foi escrito ou colado antes do pedido é deitado fora, e, se as teclas não param, espera-se que parem (v0.76.0), para que uma única colagem não possa responder a uma palavra-passe e à sua repetição |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | dá ao processo o seu próprio nome em `ps`, `pgrep` e `top`, para que `pkill python3` nunca termine o assistente nem os serviços do OSYR |
 
 `procname.own` escreve o nome curto do kernel (`/proc/self/comm`, 15 bytes) e depois a linha de comandos na própria

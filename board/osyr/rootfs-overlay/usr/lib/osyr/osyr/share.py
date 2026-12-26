@@ -120,6 +120,8 @@ def pick_files(names):
         if zones.hidden(p) == "keys" or zones.hidden(p) == "own":
             raise ShareError("SHARE_SECRET", f"{n} is kept private by OSYR (passwords, keys or its own "
                                              "settings): it is not sent.")
+        if zones.holds_private_key(p):
+            raise ShareError("SHARE_SECRET", f"{n} is a private key: it is not sent.")
         if not os.path.exists(p):
             raise ShareError("SHARE_NOT_FOUND", f"{n}: no such file.", "Find it first: osyr files find <words>")
         if os.path.isdir(p):

@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: 2abd9e81
+commit: 615a8550
 ---
 
 ## Why this piece exists {#why}
@@ -148,7 +148,8 @@ The assistant's fixed instructions name the commands but cannot hold every optio
   sub-commands and the options, each with the parser's help text, cut at 1,500 characters. It hides what the model
   must not see: options whose name matches `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`, `insecure`, `yes`,
   `confirm`, `elevated`) and the steps that the system runs by itself (a help text starting with `(at boot)`,
-  `(emergency` or `(desktop start)`, or suppressed).
+  `(emergency` or `(desktop start)`, or suppressed). The maintainer's own command (`release`, in `cli.py`'s `UNLISTED`) is in no
+  usage line, list of choices or help, for anyone: only typing it reaches it. Shell completion still offers it.
 
 The chat uses these three in `osyr-chat` (the `osyr_cli` calls, see [[assistant]]); the tool's name in the trace is
 built by `command_words`, which keeps only names of sub-commands, never an argument.
@@ -189,8 +190,8 @@ The version it shows is `newest()` from `changes.md`, falling back to the image'
 
 | File | What it gives |
 | --- | --- |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no. `typed()` asks a command's question in place of `input()`: only keys pressed after the question count, and a pasted text waits for Enter |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | reads a password showing one `*` per character; Backspace and Ctrl+U work |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/yesno.py}} | `yes()`, `no()` and `always()`: a typed answer to a question in the seven languages (`y`, `sí`, `oui`, `ja`, `sì`, `sim`...). An empty answer is the question's default. Written after "oui" and "ja" were taken as a no. `typed()` asks a command's question in place of `input()`: only keys pressed after the question count, and a pasted text waits for Enter. When keys keep coming, the answer is `stuck` (empty, or "n" where the default is yes) |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/term.py#read_password}} | reads a password showing one `*` per character; Backspace and Ctrl+U work. What was typed or pasted before the prompt is dropped, and keys that do not stop are waited out (v0.76.0), so one paste cannot answer a password and its repeat |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/procname.py#own}} | gives the process its own name in `ps`, `pgrep` and `top`, so that `pkill python3` never ends the assistant or OSYR's services |
 
 `procname.own` writes the kernel's short name (`/proc/self/comm`, 15 bytes) and then the command line in the process's

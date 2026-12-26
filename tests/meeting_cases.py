@@ -27,6 +27,7 @@ import time
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import nolock  # noqa: E402  (the lock check is this suite's own)
 import tmpclean  # noqa: E402,F401
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -194,6 +195,7 @@ for name, body in (("pw-record", RECORDER), ("parecord", RECORDER), ("asr-server
     with open(os.path.join(BIN, name), "w") as f:
         f.write(body)
     os.chmod(os.path.join(BIN, name), 0o755)
+nolock.pgrep_stand_in(BIN)
 for name in ("pactl",):
     os.symlink(os.path.join(DOUBLES, name), os.path.join(BIN, name))
 MODEL_FILE = os.path.join(HOME, "stt-test.gguf")
@@ -331,7 +333,7 @@ def lines(path):
         return []
 
 
-BEATING = []
+BEATING, BEATERS = [], []
 
 
 def band(on):
@@ -343,9 +345,12 @@ def band(on):
             while BEATING:
                 meeting.beat()
                 time.sleep(0.4)
-        threading.Thread(target=loop, daemon=True).start()
+        BEATERS.append(threading.Thread(target=loop, daemon=True))
+        BEATERS[-1].start()
     elif not on:
         BEATING.clear()
+        while BEATERS:          # (a beat under way would write the heartbeat again after it is removed)
+            BEATERS.pop().join()
         try:
             os.unlink(meeting.heartbeat_file())
         except OSError:
@@ -665,6 +670,10 @@ def main():
     os.makedirs(os.path.dirname(store.state_file()), exist_ok=True)
     with open(store.state_file(), "w") as f:
         json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "x"}}, f)
+    open(os.path.join(HOME, "swaylock-up"), "w").close()
+    r = osyr("meeting", "toggle")
+    os.unlink(os.path.join(HOME, "swaylock-up"))
+    check("key-behind-the-lock-refused", r.get("code") == "MEETING_LOCKED" and not meeting.active(), r)
     r = osyr("meeting", "toggle")
     foot = wait_for(lambda: lines(os.path.join(HOME, "foot.log")), 10)   # (foot starts detached: under load it logs late)
     check("key-during-call-opens-question", r.get("code") == "MEETING_ASKING" and not meeting.active() and foot

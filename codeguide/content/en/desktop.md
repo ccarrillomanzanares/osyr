@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 2abd9e81
+commit: da29697d
 ---
 
 ## Why this piece exists {#why}
@@ -110,7 +110,7 @@ touchpad, and Xwayland (a helper that lets old X11-only programs run; it starts 
 includes the look, binds the keys, and starts the session's helpers:
 
 - **Keys.** Super+Enter opens a terminal; Super+C the assistant; Super+D a launcher (`osyr-menu`); Super+O the
-  browser (Super+T a new tab); Super+Shift+B the other browser ([[the-box#other-browser]]); Super+V the clipboard history; Super+F1 the help; Alt+Tab the window switcher ([[desktop#switcher]]); Print Screen, Shift+Print Screen and Super+Shift+S screenshots ([[desktop#screenshots]]); Super+Space (held) speaks to
+  browser (Super+T a new tab); Super+Shift+B the other browser, which once installed also gets Super+O and Super+T ([[the-box#other-browser-main]]); Super+V the clipboard history; Super+F1 the help; Alt+Tab the window switcher ([[desktop#switcher]]); Print Screen, Shift+Print Screen and Super+Shift+S screenshots ([[desktop#screenshots]]); Super+Space (held) speaks to
   the assistant; Super+Left and Super+Right change the browser's tab (and move the focus on any other window), Super+Shift+O shows
   or hides the address line of the tab bar and Super+Shift+P pins the tab on show ([[falken-apps#tabbar]]); Super+Ctrl+L locks the screen; Super+Shift+E logs out (`osyr-logout`, which asks first and lists
   the open windows, [[login-and-session#logout]]); the volume and brightness keys call `osyr audio` and `osyr ui`. Keys
@@ -162,13 +162,14 @@ locked screen. Switches and failures are traced as `alttab`, never with a window
 floating or full screen as they were. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} is both the
 service (`osyr ui restore watch`, started by sway) and the command. It is on unless the person turns it off.
 
-It restores two kinds of window: **terminals** with the person's shell (each in its folder) and the windows of the
+It restores three kinds of window: **terminals** with the person's shell (each in its folder) and the windows of the
 **Falken applications** that have a view (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
+**The third kind: Firefox** (new in v0.76.0). Of it only this is kept: that it was open, and for each of its windows the desktop, order, floating, full screen and focus; no screen, title, address or profile. It comes after the terminals and views: its launcher ([[the-box#other-browser]]) is started once, with no address, in its quiet mode, and told the first window's desktop when that is a number (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox reopens its own windows and tabs if the person set it so; once the launcher has ended, the new windows are moved to the kept desktops in the order they came, as far as there are both. It is not started while it runs already. If it is no longer installed, its windows are dropped without a notice. The terminals and views are finished first, the focus too; the whole browser phase takes at most 40 seconds (`BROWSER_WAIT`). Firefox is never a window that could not be opened: no notice and nothing kept apart, and a window that comes late is still put on its desktop. This start shows no notice of any kind (`OSYR_OTHER_BROWSER_RESTORE`).
+
 **What does not come back:** what was written or running in a terminal, unsaved text, calls, recordings, programs of
-the box and other programs, and a photo or a mail chosen by its number in a list. The browsers restore their own
-windows ([[the-box#other-browser]]) and the chat opens by itself.
+the box and other programs, and a photo or a mail chosen by its number in a list. The built-in browser is not opened from here (it restores its own tabs) and the chat opens by itself.
 
 | Command | What it does |
 | --- | --- |
@@ -201,8 +202,7 @@ seen: windows that close as the computer goes off are not the person's choice.
 4. A window that could not be opened is kept in a file apart and tried again at the next login or by `now`.
 
 :::why
-The file is treated as untrusted: whatever it says, only two things are ever started, each with a fixed argument list
-and no shell: OSYR's terminal, and a Falken view for one of the listed read requests. And if the desktop goes down
+The file is treated as untrusted: whatever it says, only three things are ever started, each with a fixed argument list and no shell: the launcher of the other browser, OSYR's terminal, and a Falken view for one of the listed read requests. And if the desktop goes down
 during a restore or within 30 seconds after it (`GUARD`), it is not repeated by itself at every login: a notice offers
 `osyr ui restore now`, and nothing is recorded until the person decides.
 :::
@@ -233,8 +233,11 @@ go to the program, Alt+drag is the program's and Ctrl+drag selects a rectangle.
   not run anything. {{file:board/osyr/rootfs-overlay/etc/inputrc}} turns it on for every program that reads lines with
   [[glossary#readline|readline]], and `/etc/osyr/inputrc` for the chat. In the chat, `chatline.py` handles typing and
   pasting while the assistant works ([[assistant#waiting]]).
-- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a yes-or-no question, so only keys
-  pressed after it answer it (how the `osyr` commands ask is in [[osyr-cli]]).
+- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a question, so only keys
+  pressed after it answer it. Since v0.76.0 it waits for 150 ms of silence (a held key repeats every 33 to 40 ms), and
+  the same rule covers the first start, the hardware test, the console you get on leaving the assistant, password
+  prompts and the call window (how the `osyr` commands ask is in [[osyr-cli]]).
+A paste that is still arriving is dropped up to its end mark, until 3 s pass with no byte, or 6 s after its start.
 
 ## Screenshots {#screenshots}
 
@@ -350,7 +353,7 @@ only the claims that are true on this computer (an encrypted home, no online acc
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | starts foot with `/etc/xdg/foot/foot.ini` and the person's contrast and font size (`a11y.foot_command`); if anything fails it still opens plain foot. Its programs are ordinary ones when memory runs out (100, [[login-and-session#memory]]), except in the chat's own terminal |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | foot's settings: font, padding, scrollback of 5000 lines, the dark palette; OSC 52 (a program reading or filling the clipboard) off and the terminal's own notices showing nothing, and the copy, paste and drag keys of [[desktop#editkeys]], because a program of the box runs in foot too ([[the-box#terminal]]); `pipe-visible` bound to a key no keyboard has (for reading aloud) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | what foot runs when a person picks a link in URL mode (`[url] launch` in `foot.ini`). Only `http://` and `https://` go on (foot hands a `file:` link over as a bare path, which the browser would search for on the web); an address with a space, a backslash, a character that does not show, a non-ASCII character, or more than 2000 characters is refused. Before anything opens, a prompt (`osyr-menu`) names the site ("not secure" for plain `http`) and holds the whole address as its only item: Enter opens it with `osyr browser open --target=ADDRESS --new-tab`, Esc leaves, and typed text opens nothing. Every refusal is a desktop notice, because foot sends the program's output nowhere |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | what foot runs when a person picks a link in URL mode (`[url] launch` in `foot.ini`). Only `http://` and `https://` go on (foot hands a `file:` link over as a bare path, which the browser would search for on the web); an address with a space, a backslash, a character that does not show, a non-ASCII character, or more than 2000 characters is refused. Before anything opens, a prompt (`osyr-menu`) names the site ("not secure" for plain `http`) and holds the whole address as its only item: Enter opens it with `osyr browser open --target=ADDRESS --new-tab` (so in Firefox once that is installed, [[the-box#other-browser-main]]), Esc leaves, and typed text opens nothing. Every refusal is a desktop notice, because foot sends the program's output nowhere |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (or `wmenu-run` with `--run`) with the look's colours and font from `theme.menu_args`; if that fails, the classic colours. What it starts takes an ordinary program's place when memory runs out (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | the keys of the assistant's line editor (with undo and bracketed paste), read instead of `~/.inputrc` so a file in the home cannot change what a key types |
 | `usr/share/X11/locale/` | the Compose table of libX11 (MIT licence), without which dead keys (accents) do not work with the Spanish layout |

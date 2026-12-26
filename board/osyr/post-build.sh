@@ -36,6 +36,8 @@ for f in "$TARGET_DIR"/usr/share/osyr/skel/.[!.]*; do
 done
 [ -f "$TARGET_DIR/etc/skel/.bash_profile" ] || { echo "post-build: ERROR: no /etc/skel/.bash_profile" >&2; exit 1; }
 chmod 0644 "$TARGET_DIR"/usr/lib/osyr/osyr/*.py "$TARGET_DIR"/usr/lib/osyr/osyr/agent/*.py
+# The release's signing script (osyr release sign): one source, scripts/sign-release.sh
+install -m 0644 "$ROOT_DIR/scripts/sign-release.sh" "$TARGET_DIR/usr/lib/osyr/sign-release.sh"
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
 

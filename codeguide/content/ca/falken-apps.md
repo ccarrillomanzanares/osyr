@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: 4d608411
+commit: 1a440695
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -60,7 +60,7 @@ aplicació del sistema.
 
 A {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} una capacitat és una funció Python amb un decorador. El decorador pren:
 
-- `risk`: un de `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` a `falken/__init__.py`);
+- `risk`: un de `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (donar un permís, aprovar), `stop` (aturar, reiniciar, restablir) (`RISKS` a `falken/__init__.py`);
 - `params` i `required`: els arguments, com un esquema JSON;
 - `postcondition`: com comprovar després que ha funcionat;
 - `preview`: una funció que diu què *faria*, sense fer-ho;
@@ -83,8 +83,7 @@ Maildir).
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} i el `_call` de dins fan això, per ordre:
 
 1. **Arrencar** l'aplicació i llegir les seves capacitats.
-2. **Mirar el risc.** Es pregunta primer a l'usuari quan el risc és a `CONFIRM_RISKS` (`delete`, `send`, `spend`), quan
-   la capacitat no declara cap risc (`unknown`), o quan porta `falken/confirm`. Encara no s'executa res. L'amfitrió
+2. **Mirar el risc.** Només `read`, `create` i `modify` s'executen sense preguntar (`UNASKED_RISKS`). Es pregunta primer a l'usuari amb qualsevol altre (`delete`, `send`, `spend`, `grant`, `stop`, una capacitat que no declara cap risc, `unknown`, o un risc que aquest amfitrió no coneix), i quan la capacitat porta `falken/confirm`. Encara no s'executa res. L'amfitrió
    demana a l'aplicació la seva **vista prèvia**, fa un **testimoni** aleatori d'un sol ús, en desa *només un hash*
    (`_key`) a `pending.json` a la carpeta d'estat, i respon `CONFIRM_REQUIRED` amb el testimoni. El testimoni és vàlid
    durant `TOKEN_TTL` (300 s).
@@ -104,7 +103,7 @@ Maildir).
 7. **Mostrar** una vista si la resposta en té una (secció següent).
 
 Val la pena conèixer dos casos especials. Una capacitat marcada `risk_by_preview` (el «prémer un botó» del navegador) té el
-risc que informa la seva vista prèvia: un botó simple modifica, un formulari que envia dades és `send`, un pagament és `spend`; la
+risc que informa la seva vista prèvia (el que informa el navegador és a [[falken-apps#browser-asks]]); la
 vista prèvia es demana primer a cada crida que no porti testimoni, i pot pujar el risc però mai baixar-lo. I cada crida
 que arriba al navegador mitjançant el `call` de l'amfitrió (també una que una altra aplicació fa dins de la seva pròpia crida, com fa News
 per obrir una notícia) afegeix un byte a un fitxer de la sessió (`note_browser_reached`). El xat compara la seva mida abans i
@@ -206,7 +205,24 @@ assistent llegeix i actua mitjançant una **extensió web** que s'executa dins d
   pedaç cancel·la aquesta càrrega.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) és la tecla Súper+O: un menú petit on la persona escriu una adreça
-o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent. Amb la seva única opció, `--new-tab` (Súper+T, Ctrl+T en una finestra del navegador, el "+" de la barra de pestanyes), el menú surt buit, sense res de cap finestra, i el que s'escriu s'obre en una pestanya nova (`osyr browser open --new-tab`).
+o paraules, i després executa `osyr browser open`, el mateix punt d'entrada que l'assistent (quin navegador obre: [[falken-apps#routing]]). Quan s'ha engegat des d'una finestra del navegador Falken, posa `OSYR_BROWSER_KEEP=cog`, i la barra de pestanyes fa el mateix ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar}}): el que s'hi escriu es queda allà. Amb la seva única opció, `--new-tab` (Súper+T, Ctrl+T en una finestra del navegador, el "+" de la barra de pestanyes), el menú surt buit, sense res de cap finestra, i el que s'escriu s'obre en una pestanya nova (`osyr browser open --new-tab`).
+
+### A quin navegador va una obertura {#routing}
+
+*Nou a la v0.76.0.* Un cop instal·lat, el Firefox és «el navegador» ([[the-box#other-browser-main]]), i
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#open_}} encamina cada obertura. Sense Firefox,
+amb `OSYR_BROWSER_KEEP=cog`, o quan el Firefox no es pot fer servir, ho fa el navegador Falken com abans.
+
+| Qui obre, i què | On va |
+| --- | --- |
+| qualsevol, sense adreça o només amb el nom de l'altre navegador | es mostra el Firefox, engegant-lo si cal ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| la persona (Súper+O, un enllaç d'un terminal, `osyr browser open`, el botó d'una vista), una adreça | el `--open` del llançador ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}), en tots dos estats de l'ajust de més avall |
+| l'assistent, una adreça, l'ajust encès | el Firefox, a través de les eines; si és tancat, primer s'engega sense adreça ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), i mai no s'escriu damunt d'una pestanya restaurada |
+| l'assistent, una adreça, l'ajust apagat | el navegador Falken: el Firefox no accepta cap adreça de l'assistent |
+
+Una ordre compta com de l'assistent quan hi ha posades les variables d'entorn del xat, tret que vingui del botó d'una vista.
+Si l'obertura de la persona arriba a un Firefox en marxa a qui no es pot donar l'adreça, el resultat ho diu
+(`delivered: false`).
 
 **Quedar-se on és la persona.** Quan la persona ha parlat o escrit des d'una altra finestra ([[voice-anywhere#away]]), el xat
 posa `FALKEN_STAY=1` a l'entorn de l'aplicació. `quiet()` a
@@ -275,19 +291,51 @@ paraules fixes, mai contingut ni noms. El món aïllat de l'extensió és a cada
 marc que té el focus, sigui del lloc que sigui; una tecla mantinguda enganxa una vegada. Una casella marcada, una
 opció triada o un fitxer donat marquen la pestanya com a "typed", de manera que no s'adorm ([[falken-apps#tabbar]]).
 
+### Què pregunta el navegador {#browser-asks}
+
+El navegador decideix el risc d'una pulsació o d'un enllaç a partir del que l'element de la pàgina diu d'ell mateix ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **Només les paraules del mateix element**: el seu text, `aria-label`, `aria-labelledby`, `title` i l'`alt` d'una imatge que contingui (`own` a `reader.js`), mai el títol de la pàgina. `words_risk` les compara amb llistes de paraules en els set idiomes d'OSYR (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), sense tenir en compte majúscules, accents, caràcters invisibles ni lletres d'aspecte semblant. `judged_words` afegeix a la pregunta les paraules que han decidit quan no són les que es veuen.
+- **Botons i enllaços són diferents.** En un botó una paraula compta sigui on sigui. Un enllaç gairebé sempre és navegació, així que allà només compta com l'acció de l'etiqueta (al començament, o al començament d'una part; en alemany també al final). Algunes etiquetes senceres són innòcues, com «continue reading» (continuar llegint) o l'«accept all» d'un avís de galetes (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Formularis.** Un camp de targeta o una adreça de pagament és `spend`. Qualsevol altre formulari que envia és `send`, tret d'un `get` al mateix lloc sense cap camp sensible, que es jutja per les paraules del seu botó. Un botó sense cap d'aquestes paraules és `modify`.
+- **Els enllaços també per l'adreça.** `path_risk` busca paraules com delete, logout, confirm o subscribe al camí, en una ruta després de `#` i en valors com `action=` (`PATH_WORDS`). Llavors `follow` pregunta, mostrant l'adreça.
+- **Al Firefox es pregunta més**, perquè allà els comptes de la persona tenen la sessió iniciada ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): cada pulsació, cada casella o opció d'un formulari, i cada canvi o tancament de pestanya ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **Els números de pestanya** són els de l'última llista que s'ha mostrat a l'assistent: si les pestanyes han canviat, `switch` i `close` responen `TABS_CHANGED` i no es fa res.
+
+Les llistes de paraules són paraules, no comprensió: un botó amb un altre nom és un botó simple. El que el xat pregunta sobre adreces web després de llegir una pàgina al Firefox és a [[assistant#after-firefox]].
+
 ## L'altre navegador, Firefox {#firefox}
 
-L'assistent també pot treballar a l'altre navegador (el Firefox de Mozilla, [[the-box#other-browser]]), però només quan la persona ho activa. L'ajust és `browser.engine.firefox`, apagat per defecte, desat a `~/.local/share/falken/browser/engine.conf` (una carpeta que ni la caixa ni les eines de fitxers veuen). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} el dona per activat només quan aquest fitxer és un fitxer normal de la mateixa persona que ningú més pot escriure, de no més de 4.096 bytes, i l'última línia sobre l'ajust diu `on`. La persona el canvia amb `osyr browser engine firefox on` o `off`; `osyr browser engine` tot sol mostra l'estat. Aquesta ordre és només seva: `falkencli.py` respon `USER_ONLY` quan arriba amb `--json` o sense terminal, i `osyr-chat` refusa qualsevol paraula de més després de `browser engine` ([[assistant]]), perquè una pàgina podria convèncer l'assistent d'ampliar el seu propi abast. Amb l'ajust apagat res del que segueix s'executa i totes les eines funcionen com abans.
+L'assistent també pot treballar a l'altre navegador (el Firefox de Mozilla, [[the-box#other-browser]]), però només quan la persona ho activa. L'ajust és `browser.engine.firefox`, apagat per defecte, desat a `~/.local/share/falken/browser/engine.conf` (una carpeta que ni la caixa ni les eines de fitxers veuen). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} el dona per activat només quan aquest fitxer és un fitxer normal de la mateixa persona que ningú més pot escriure, de no més de 4.096 bytes, i l'última línia sobre l'ajust diu `on`. La persona el canvia amb `osyr browser engine firefox on` o `off`; `osyr browser engine` tot sol mostra l'estat. Aquesta ordre és només seva: `falkencli.py` respon `USER_ONLY` quan arriba amb `--json` o sense terminal, i `osyr-chat` refusa qualsevol paraula de més després de `browser engine` ([[assistant]]), perquè una pàgina podria convèncer l'assistent d'ampliar el seu propi abast. Amb l'ajust apagat les eines de l'assistent no toquen el Firefox i funcionen com abans; l'única cosa que queda és que una adreça que obre la persona arriba a un Firefox en marxa ([[falken-apps#person-open]]).
 
 - **L'extensió** és a {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, sense finestres privades, un script de fons que manté obert un port natiu i un port per pàgina. A cada pàgina amb adreça http(s) (només el marc principal) s'executen `policy.js` (un port de `policy.c`, de manera que es refusen els mateixos camps de contrasenya, codi i targeta), `reader.js` (el mateix fitxer que fa servir l'extensió de cog) i `content.js`. `rules.js` guarda les comprovacions com a funcions simples perquè les proves les puguin executar. `firefox/pack.py` les empaqueta en un sol fitxer, `/usr/share/osyr/firefox/falken-browser.xpi`, que instal·la la política de l'altre navegador ([[the-box#other-browser]]). Una pàgina que Firefox guarda per a «enrere» deixa anar el seu port (`pagehide`) i es torna a enllaçar quan es mostra (`pageshow`), de manera que una pestanya mai no té un segon document mut. El `create` del fons posa la pestanya nova al davant i respon si Firefox diu que és al davant; si no ho és, `browser open` ho diu (`FX_BEHIND`). L'obertura llegeix la pestanya nova pel seu id; la lectura següent diu que mostra la pestanya a la vista (`FX_READ_NOT_NEW`), i els elements numerats continuen lligats al document llegit per últim cop (`NO_SUCH_ITEM`, «llegeix de nou»). Com que aquesta finestra de benvinguda és apagada, una pestanya nova sol passar al davant; els avisos de «es queda darrere» són el recurs per a qualsevol altra finestra pròpia del navegador.
 - **L'amfitrió natiu**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, l'arrenca el mateix Firefox mitjançant el manifest {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, que només permet aquesta extensió. No escolta enlloc: es connecta cap enfora amb l'enllaç i retransmet un missatge JSON en cada sentit. Tot el que envia l'extensió es tracta com a no fiable: només passa una forma coneguda, una resposta a una petició que encara espera o una llista de documents, i les adreces han de ser http(s).
-- **L'enllaç** rep un tercer sòcol, `engine.sock`, a la mateixa carpeta privada que els altres. `Link.engine_came` refusa qualsevol amfitrió mentre l'ajust és apagat. Si no, `host_peer` accepta un procés només si té l'id d'usuari de la persona, és el Python del sistema executant exactament el fitxer de l'amfitrió amb el manifest i l'id de l'extensió com a arguments, i el seu pare és el Firefox de la persona: un programa a `/home/.osyr/firefox` que només posseeix el compte de l'instal·lador, arrencat amb exactament els arguments que dona el llançador. El fitxer `firefox` de Mozilla és un petit stub que es converteix en `firefox-bin` en el mateix procés, així que `firefox_launched_as` accepta el programa tal qual, o l'stub al costat del seu `firefox-bin`. Una pàgina de Firefox es coneix com `fx.<pestanya>.<document>`, la seva pestanya com `f<número>`, i l'enllaç emmascara el que ha omplert la caixa forta igual que amb cog.
-- **Quin navegador.** L'enllaç segueix els esdeveniments de finestra de sway (`Link.focus_event`) per saber quina finestra de navegador va mirar la persona per última vegada. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} tria el navegador un cop per crida a una eina: Firefox quan va ser l'últim que es va mirar, si no cog. La regla que mana és a {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: només dues coses signifiquen cog, l'ajust apagat, o cap amfitrió connectat mentre Firefox no era l'últim mirat. Tota la resta (una resposta lenta, ocupada o il·legible, o Firefox mirat en últim lloc sense amfitrió) falla amb un codi com `PAGE_NOT_ANSWERING`, i l'eina **mai passa a cog**. Firefox al davant sense pàgina d'una finestra normal dona `OTHER_BROWSER_NO_PAGE`. La primera crida a una eina arrenca l'enllaç i l'espera fins a 30 segons (`LINK_WAIT`), però deixa d'esperar tan bon punt respon, així que un ordinador lent ja no falla amb «l'enllaç no ha arrencat».
-- **Noms.** `browser open` amb només el nom d'un navegador no és una cerca web: `browser_name_only` respon `OTHER_BROWSER` per a Firefox i `NOT_ON_OSYR` per a Chrome, Edge o Safari, i la pista diu que s'obri amb `app run Other browser`. Amb més paraules («firefox download») continua sent una cerca.
+- **L'enllaç** rep un tercer sòcol, `engine.sock`, a la mateixa carpeta privada que els altres. `host_peer` accepta un procés només si té l'id d'usuari de la persona, és el Python del sistema executant exactament el fitxer de l'amfitrió amb el manifest i l'id de l'extensió com a arguments, i el seu pare és el Firefox de la persona: un programa a `/home/.osyr/firefox` que només posseeix el compte de l'instal·lador, arrencat amb exactament els arguments que dona el llançador. El fitxer `firefox` de Mozilla és un petit stub que es converteix en `firefox-bin` en el mateix procés, així que `firefox_launched_as` accepta el programa tal qual, o l'stub al costat del seu `firefox-bin`. Una pàgina de Firefox es coneix com `fx.<pestanya>.<document>`, la seva pestanya com `f<número>`, i l'enllaç emmascara el que ha omplert la caixa forta igual que amb cog. Mentre l'ajust és apagat, el mateix amfitrió s'accepta només per obrir adreces ([[falken-apps#person-open]]).
+- **Quin navegador.** L'enllaç segueix els esdeveniments de finestra de sway (`Link.focus_event`) per saber quina finestra de navegador va mirar la persona per última vegada. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} tria el navegador un cop per crida a una eina: Firefox quan va ser l'últim que es va mirar, cog quan ho va ser cog i té una pestanya, i si no el que tingui una pestanya: primer cog, o primer el Firefox un cop és «el navegador» (v0.76.0). Una crida marcada amb `OSYR_BROWSER_KEEP=cog` sempre rep cog. La regla que mana és a {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: només dues coses signifiquen cog, l'ajust apagat, o cap amfitrió connectat mentre Firefox no era l'últim mirat. Tota la resta (una resposta lenta, ocupada o il·legible, o Firefox mirat en últim lloc sense amfitrió) falla amb un codi com `PAGE_NOT_ANSWERING`, i l'eina **mai passa a cog**. Firefox al davant sense pàgina d'una finestra normal dona `OTHER_BROWSER_NO_PAGE`. La primera crida a una eina arrenca l'enllaç i l'espera fins a 30 segons (`LINK_WAIT`), però deixa d'esperar tan bon punt respon, així que un ordinador lent ja no falla amb «l'enllaç no ha arrencat».
+- **Noms.** `browser open` amb només el nom d'un navegador no és una cerca web: `browser_name_only` respon `OTHER_BROWSER` per a Firefox i `NOT_ON_OSYR` per a Chrome, Edge o Safari, i la pista diu que s'obri amb `app run Other browser`. Amb més paraules («firefox download») continua sent una cerca. Un cop el Firefox és «el navegador» (v0.76.0), n'hi ha prou amb el seu nom perquè, en canvi, es mostri el Firefox ([[falken-apps#routing]]).
 - **L'ajust és de la persona.** `osyr browser engine firefox on|off` es refusa a un programa (sense terminal). Al xat l'assistent el pot demanar, i la persona respon una pregunta amb paraules que fixa OSYR ([[assistant#tools]]); només el seu sí escriu l'ajust.
-- **L'enllaç diu què ha fet; l'amfitrió només ho registra.** Nou a la v0.72.0. Un enllaç que accepta un amfitrió li envia la línia `{"linked": true}` (`HOST_LINKED`), i un que el rebutja, `{"refused": WHY}` amb una paraula fixa (`refuse_word`; `setting_off` o `second_browser`, els únics rebutjos que troba el Firefox propi de la persona). L'amfitrió ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) registra `linked` quan sent `{"linked": true}` o la primera petició de l'enllaç, `refused` amb el motiu (`link_setting_off`, `link_second_browser`; una vegada, fins que un enllaç torna a acceptar l'amfitrió) quan sent un rebuig, i un enllaç que es tanca de seguida sense dir res (l'enllaç reiniciant-se, un programa que no és l'enllaç) com un sol `dropped` amb `link_closed`, mai com un rebuig. Abans, l'amfitrió registrava `linked` i `unlinked` cada dos segons amb l'ajust apagat, i després un sol `unlinked` amb `refused`.
+- **L'enllaç diu què ha fet; l'amfitrió només ho registra.** Nou a la v0.72.0. Un enllaç que accepta un amfitrió li envia la línia `{"linked": true}` (`HOST_LINKED`), i un que el rebutja, `{"refused": WHY}` amb una paraula fixa (`refuse_word`; `second_browser`, l'únic rebuig que troba ara el Firefox propi de la persona). L'amfitrió ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) registra `linked` quan sent `{"linked": true}` o la primera petició de l'enllaç, `refused` amb el motiu (com `link_second_browser`; una vegada, fins que un enllaç torna a acceptar l'amfitrió) quan sent un rebuig, i un enllaç que es tanca de seguida sense dir res (l'enllaç reiniciant-se, un programa que no és l'enllaç) com un sol `dropped` amb `link_closed`, mai com un rebuig. Abans, l'amfitrió registrava `linked` i `unlinked` cada dos segons amb l'ajust apagat, i després un sol `unlinked` amb `refused`.
 - **La caixa forta omple també allà**, amb l'ajust activat, per la tecla de la persona a la finestra de la caixa forta, només a la pestanya activa de la finestra normal de Firefox mirada per última vegada, el seu document superior, i només una entrada de l'origen exacte d'aquesta pestanya ([[everyday-tools#passwords]]). La contrasenya va caixa forta, enllaç, amfitrió, fons, script de la pàgina i camp només a la memòria; el camí `fill` de l'enllaç i l'amfitrió passen les negatives com a codis i emmascaren cada resposta. L'origen es comprova tres vegades amb fets nous: per la caixa forta, pel fons de l'extensió (`tabs.get`: activa, no privada, a l'última finestra normal amb el focus) i per l'script de la pàgina. Una finestra privada mai no es llista, es llegeix ni s'omple: amb una al davant la caixa forta es nega. Després d'un ompliment, valen les mateixes regles que a cog (el mateix lector, el mateix emmascarament, la mateixa pregunta d'enviament). Quan la finestra mateixa de la caixa és al davant (Super+P), l'emplenament és per a la finestra que tenia el focus just abans, i un rebuig porta ara una paraula curta que diu quina comprovació ha rebutjat, només a `passwords.log`. Nou a la v0.72.0: la finestra que segueix l'emplenament es busca només a l'àrea de treball de la finestra mateixa de la caixa, i només si aquesta finestra és de debò la de la caixa; i un enllaç que no és el propi d'OSYR dóna el rebuig `LINK_NOT_OURS`, mai «el navegador no és obert» (detalls a [[everyday-tools#passwords]]).
 - **Només per a l'eina `front`**, `browser tabs` afegeix `engine`, `firefox` i `looked_pid` quan el xat posa `FALKEN_FRONT=1`, i el xat els treu abans que res arribi al model ([[voice-anywhere#front-tool]]).
+
+### Una adreça que obre la persona: «person-open» {#person-open}
+
+*Nou a la v0.76.0.* Amb l'ajust apagat, l'enllaç abans refusava l'amfitrió del Firefox. Ara l'accepta **només per obrir**
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#OpenOnlyHost}}), perquè una adreça que obre la
+persona pugui ser una pestanya nova al Firefox que ja és en marxa. L'amfitrió de només obrir es desa a part (`Link.opener`,
+mai `Link.host`): totes les altres peticions responen com si no hi hagués amfitrió, només se li pot demanar que creï una pestanya, i del
+que envia només es llegeix la resposta a aquella petició, desada com a correcta o com un d'una llista fixa de codis (`OPEN_CODES`).
+Les altres línies, com les llistes de pàgines de l'extensió amb les seves adreces, es descarten sense analitzar-les. No
+manté l'enllaç en marxa. Quan canvia l'ajust, l'amfitrió es deixa anar i es torna a connectar en l'altre mode.
+
+La petició (`{"op": "firefox", "tabs": "person-open", "url": ...}` a `control.sock`) s'atén, en tots dos estats de
+l'ajust, només per al llançador de l'altre navegador
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#launcher_peer}}): el mateix usuari, el Python
+del sistema, la línia d'ordres exacta del llançador amb aquella mateixa adreça, i cap sessió de xat al seu entorn. Qualsevol altre
+rep `NOT_THE_LAUNCHER`. Després venen un límit d'`OPENS_MAX` (8) obertures en `OPENS_WINDOW` (10) segons (`TOO_MANY`), la
+regla d'adreces pròpia de l'enllaç (`BAD_ADDRESS`), i `HOST_GONE` quan no hi ha cap amfitrió connectat (el llançador torna a demanar, i això
+no es compta dues vegades). Un programa del mateix usuari podria imitar el llançador o senzillament executar-lo: el que aconsegueix és que s'obri
+una adreça, com quan el Firefox és tancat, i res del Firefox.
 
 ## La barra de pestanyes del navegador {#tabbar}
 
@@ -424,6 +472,6 @@ treballen les aplicacions **sense dir mai què contenen**. Té dues meitats:
   passa per el mateix amfitrió i rep la mateixa resposta `CONFIRM_REQUIRED`, però `falkencli.py` no hi fa cap pregunta de sí/no:
   la resposta en text pla mostra què passaria, i el testimoni només és al camp `confirm` de la resposta
   `--json`.
-- L'altre navegador només es maneja amb l'ajust de la persona activat i només la finestra que va mirar per última vegada; la caixa forta de contrasenyes no omple allà.
+- L'assistent només llegeix i maneja l'altre navegador amb l'ajust de la persona activat; amb l'ajust apagat, l'única cosa que arriba al Firefox és una adreça que obre la persona. La caixa forta de contrasenyes només hi omple amb l'ajust activat.
 - Una aplicació és codi de confiança de la imatge. L'amfitrió no la tanca en un sandbox; la regla és que fa el que declara.
 - El risc el declara cada aplicació; l'amfitrió se'n fia (excepte per a `risk_by_preview`, on decideix la vista prèvia).

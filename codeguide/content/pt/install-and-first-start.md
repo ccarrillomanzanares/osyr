@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 4d608411
+commit: ccd2d8a5
 ---
 
 ## Porque existe esta peça {#why}
@@ -206,6 +206,9 @@ de trabalho, antes do assistente ([[desktop]]). Não faz nada se o ficheiro de m
 `~/.local/state/osyr/firstboot-done` existir, a não ser que corra com `--force`. Escreve esse ficheiro quando termina
 bem; o instalador também o escreve, para a primeira pessoa, quando levou todas as respostas do primeiro arranque
 da pen ([[install-and-first-start#carry|acima]]), por isso não se volta a perguntar nada a essa pessoa.
+
+Cada pergunta só é respondida por teclas premidas depois dela (`ask` no programa, através de `yesno.typed`; v0.76.0). O
+"Press Enter" do primeiro aviso é pedido outra vez enquanto continuarem a chegar teclas, e uma pergunta "[Y/n]" conta então como não.
 
 Trabalha num de dois **modos**, vindos de `mode()`:
 

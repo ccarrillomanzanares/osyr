@@ -35,6 +35,8 @@ ANNOTATIONS = {
     "delete": {"readOnlyHint": False, "destructiveHint": True},
     "send":   {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
     "spend":  {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
+    "grant":  {"readOnlyHint": False, "destructiveHint": True, "openWorldHint": True},
+    "stop":   {"readOnlyHint": False, "destructiveHint": True},
 }
 
 JSON_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool,

@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Synchronisation entre appareils et partage de fichiers
 short: Synchronisation et partage
 summary: La synchronisation chiffrée des appareils d'une personne par le serveur de synchronisation, et l'envoi de fichiers vers un téléphone du réseau domestique.
-commit: 4d608411
+commit: 1a440695
 ---
 
 ## Pourquoi cette pièce existe {#why}
