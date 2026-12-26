@@ -4208,6 +4208,9 @@ one question per call, an agreed address not asked again.
 ## A paste never answers in the call window (26 Dec 2026)
 
 The call window asks the terminal to mark pastes and reads key by key (`privatecli.Keys`): a paste is dropped whole,
-also split across reads or without its end mark (1 s of quiet ends it), and the window says so. That covers admit,
+also split across reads or without its end mark (3 s with no byte ends it), and the window says so. That covers admit,
 verify, remove, the share picker and h/m. The mode is put back on every way out. A terminal that marks nothing (TERM
 dumb) is read as before. Cases in `tests/editkeys_cases.py` (pty); **not tried on a real desktop or a built image.**
+After review: a paste now ends only at its end mark or after 3 s with no byte (`editkeys.PASTE_QUIET`; foot may wait 2 s
+for each piece), also in `editkeys.fresh`, the typing during a turn and the floating prompt's key rule; an unfinished
+escape sequence no longer hides a paste's mark. The password vault's own window does not ask the terminal to mark pastes.

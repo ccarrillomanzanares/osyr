@@ -746,7 +746,7 @@ def window_cases():
 
 def window_paste_cases(put, window, private, group, path, state):
     """A paste in the call window, however it arrives, answers nothing and works as no command."""
-    START, END, NOTE = b"\x1b[200~", b"\x1b[201~", b"The paste was not taken"
+    START, END, NOTE = b"\x1b[200~", b"\x1b[201~", b"The pasted text was not taken"
 
     def at_the_question():
         t = window(group(["k1"]))
@@ -763,7 +763,8 @@ def window_paste_cases(put, window, private, group, path, state):
         for part in parts:
             os.write(t.fd, part)
             t.quiet(0.2)
-        t.quiet(1.5)
+        time.sleep(3.5 if name == "no-end" else 1.5)   # (no end mark: 3 s with no byte end it)
+        t.quiet()
         got = t.out
         check(f"window-paste-{name}-answers-nothing", b"[request:" not in got and NOTE in got, got[-600:])
         t.out = b""
@@ -774,9 +775,9 @@ def window_paste_cases(put, window, private, group, path, state):
     check("window-asks-for-paste-marks", b"\x1b[?2004h" in t.seen, t.seen)
     t.wait(b"Same emoji")
     time.sleep(0.4)
-    t.keys(START + b"y\n" + END)
+    t.keys(START + b"x\ny\n" + END)
     t.quiet(1.0)
-    check("window-paste-does-not-verify", b"[request:" not in t.out, t.out)
+    check("window-paste-does-not-verify", b"[request:" not in t.out and NOTE in t.out, t.out)
     t.keys(b"y", b"\r")
     check("window-typed-yes-after-a-paste-verifies", t.wait(b"[request:verify"), t.out)
     t.end()
@@ -790,14 +791,43 @@ def window_paste_cases(put, window, private, group, path, state):
     t.keys(b"\x03")
     check("window-ctrl-c-restores", t.wait(b"\x1b[?2004l") and t.wait(b"[left:True]"), (t.seen, t.out))
     t.end()
+    # a slow paste (foot waits up to 2 s for each piece), and a sequence left unfinished before a paste
+    for name, before, want, request in (("admit", group(["k1"]), b"a\n", b"[request:admit"),
+                                         ("verify", private(True), b"y\n", b"[request:verify")):
+        for how, parts in (("slow", [START, want + END]), ("after-alt-bracket", [b"\x1b[", START + want + END]),
+                           ("after-alt-o", [b"\x1bO", START + b"x\n" + want + END])):
+            t = window(before)
+            time.sleep(0.6)
+            for part in parts:
+                os.write(t.fd, part)
+                t.quiet(1.4)
+            t.quiet(1.0)
+            check(f"window-paste-{how}-{name}", request not in t.out, t.out[-600:])
+            t.out = b""
+            t.keys(want[:1], b"\r")
+            check(f"window-paste-{how}-{name}-then-typed", t.wait(request), t.out)
+            t.end()
+    # the notice is not glued to a half-typed line, and is still there when the window is drawn again at once
+    t = window(private(False))
+    time.sleep(0.4)
+    t.keys(b"m")
+    t.keys(START + b"z" + END)
+    t.quiet(0.5)
+    check("window-paste-notice-on-its-own-line", b"m\r\n" + NOTE in t.out, t.out)
+    t.out = b""
+    put(private(True))
+    ok = t.wait(b"Same emoji")
+    t.quiet(0.5)
+    check("window-paste-notice-survives-a-redraw", ok and NOTE in t.out, t.out)
+    t.end()
     # the share picker is a question too
     t = window(private(False))
     time.sleep(0.4)
     t.keys(b"w", b"\r")
     ok = t.wait(b"Number: ")
-    t.keys(START + b"0\n" + END)
+    t.keys(START + b"x\n0\n" + END)
     t.quiet(1.0)
-    check("window-paste-does-not-pick-a-share", ok and b"[request:" not in t.out, t.out)
+    check("window-paste-does-not-pick-a-share", ok and b"[request:" not in t.out and NOTE in t.out, t.out)
     t.keys(b"1", b"\r")
     check("window-typed-number-picks", t.wait(b"[request:share window:7]"), t.out)
     t.end()
@@ -826,6 +856,98 @@ def window_paste_cases(put, window, private, group, path, state):
     t.keys(b"y\r")
     check("window-dumb-terminal", ok and t.wait(b"[request:verify") and b"2004" not in t.seen, (t.seen, t.out))
     t.end()
+
+
+SLOW = r"""
+import importlib.machinery, importlib.util, sys, time, readline
+sys.path.insert(0, {lib!r})
+from osyr import chatline, editkeys, yesno
+loader = importlib.machinery.SourceFileLoader("osyr_chat", {chat!r})
+chat = importlib.util.module_from_spec(importlib.util.spec_from_loader("osyr_chat", loader))
+loader.exec_module(chat)
+chat.dbg = lambda *a, **k: None
+how = sys.argv[1]
+if how == "turn":
+    ta = chatline.TypeAhead(lambda line: print("[sent]", flush=True))
+    ta.start()
+    print("[now]", flush=True)
+    time.sleep(0.5)
+    with ta.paused():
+        print("[held:" + repr(ta.buf) + "]", flush=True)
+        print("[got:" + repr(chat._ask("Remove it?")) + "]", flush=True)
+elif how == "fresh":
+    import tty
+    tty.setcbreak(0)
+    sys.stdout.write("\x1b[?2004h[now]\n")
+    sys.stdout.flush()
+    time.sleep(0.5)
+    print("[got:" + repr(yesno.typed("Go on? [y/N] ")) + "]", flush=True)
+else:
+    print("[now]", flush=True)
+    ask = {{"typed": lambda: yesno.typed("Go on? [y/N] "), "chat": lambda: chat.typed_answer("Go on? [y/N] "),
+           "prompt": chat.typed_line}}[how]
+    print("[got:" + repr(ask()) + "]", flush=True)
+"""
+
+
+def slow_paste_cases():
+    """A paste that stalls between its marks (1.4 s; foot waits up to 2 s for each piece) answers no question."""
+    START, END = b"\x1b[200~", b"\x1b[201~"
+    path = os.path.join(TMP, "slow.py")
+    with open(path, "w") as fh:
+        fh.write(SLOW.format(lib=LIB, chat=os.path.join(OVERLAY, "usr", "bin", "osyr-chat")))
+    # readline's own questions: it reads a marked paste to its end mark, however long it takes
+    for how, mark in (("typed", b"Go on? [y/N] "), ("chat", b"Go on? [y/N] "), ("prompt", b"> ")):
+        t = Term([sys.executable, "-B", path, how], {"OSYR_LANG": "en"})
+        ok = t.wait(mark, 30)
+        t.quiet()
+        os.write(t.fd, START)
+        t.quiet(1.4)
+        os.write(t.fd, b"y\n" + END)
+        t.quiet(1.0)
+        check(f"slow-paste-readline-{how}", ok and b"[got:" not in t.out, t.out)
+        t.keys(b"\r")
+        check(f"slow-paste-readline-{how}-enter", t.wait(b"[got:'y"), t.out)
+        t.end()
+    # a paste already begun when a question comes (the terminal marking pastes): all of it goes
+    for how in ("turn", "fresh"):
+        t = Term([sys.executable, "-B", path, how], {"OSYR_LANG": "en"})
+        ok = t.wait(b"[now]", 30)
+        os.write(t.fd, START)
+        t.quiet(1.4)
+        os.write(t.fd, b"y\n" + END)
+        ok = ok and t.wait(b"[y/N] ")
+        t.quiet(0.5)
+        check(f"slow-paste-before-a-question-{how}", ok and b"[got:" not in t.out and b"[sent]" not in t.out, t.out)
+        t.keys(b"\r")
+        no = b"[got:('no', '')" if how == "turn" else b"[got:''"
+        check(f"slow-paste-before-a-question-{how}-is-a-no", t.wait(no), (t.seen, t.out))
+        t.end()
+    # the vault's key rule (the floating prompt's questions): a piece that comes late alone is not the key
+    from osyr.passwords import prompt
+    for name, parts, want in (("slow-paste", [START, b"y", END], None), ("typed", [b"y"], "Y")):
+        m, s = pty.openpty()
+        got = []
+        th = threading.Thread(target=lambda: got.append(prompt.wait_alone({"Y"}, s, focused=lambda: True, arm=0.3,
+                                                                          out=io.StringIO())))
+        th.start()
+        time.sleep(0.8)
+        for part in parts:
+            os.write(m, part)
+            time.sleep(1.4)
+        early = list(got)
+        os.write(m, b"\x1b")
+        th.join(10)
+        check(f"wait-alone-{name}", early == ([want] if want else []) and got == [want], (early, got))
+        os.close(m)
+        os.close(s)
+    # a sequence left unfinished hides no paste's mark: during a turn
+    for name, stale in (("bracket", b"\x1b["), ("o", b"\x1bO")):
+        ta = chatline.TypeAhead(lambda line: None, fd=0)
+        ta.BURST = 0
+        ta.feed(stale)
+        done = ta.feed(b"\x1b[200~one") + ta.feed(b"\r")
+        check(f"turn-paste-after-alt-{name}", done == [] and ta.pasting and ta.buf == "one ", (done, ta.buf))
 
 
 def ask_cases():
@@ -882,6 +1004,28 @@ def ask_cases():
     w.keys(b"\r")
     check("ask-question-in-a-paste", seen == [[]] and not w.pasting and sent[-1] == {"t": "line", "text": "first !"},
           (seen, sent[-2:]))
+    # a paste begun, and slow, when the question is answered: all of it goes
+    m, s = pty.openpty()
+    real, seen = prompt.wait_alone, []
+    prompt.wait_alone = lambda *a, **k: (seen.append(select.select([s], [], [], 0.1)[0]), "")[1]
+    try:
+        w.fd_in, w.question = s, {"q": 2, "choices": [{"key": "k"}]}
+        w.keys(b"\x1b[200~")
+        threading.Timer(1.4, os.write, (m, b"k\x1b[201~")).start()
+        w.answer_question()
+        time.sleep(1.6)
+        check("ask-question-in-a-slow-paste", seen == [[]] and not select.select([s], [], [], 0.1)[0], seen)
+    finally:
+        prompt.wait_alone = real
+        os.close(m)
+        os.close(s)
+    # an unfinished sequence, then a paste: it still is one, and does not send itself
+    for name, stale in (("bracket", [b"\x1b["]), ("o", [b"\x1bO"]), ("esc", [b"\x1b\x1b[200~x\n\x1b[201~"])):
+        w.keys(b"\x15")
+        n = len(sent)
+        for part in stale + [b"\x1b[200~one\ntwo\n\x1b[201~"]:
+            w.keys(part)
+        check(f"ask-paste-after-{name}-is-not-sent", sent[n:] == [] and not w.pasting, (sent[n:], w.text))
     src = text("board/osyr/rootfs-overlay/usr/bin/osyr-ask")
     check("ask-asks-for-bracketed-paste", "self.write(PASTE_ON)" in src and "self.write(PASTE_OFF + SHOW" in src)
 
@@ -947,7 +1091,7 @@ def help_cases():
     check("help-no-old-keys", not re.search(r"Ctrl\+Shift\+[CV]\b", h))
 
 
-for group in (shell_cases, chat_cases, turn_cases, paste_cases, question_cases, command_cases, prompt_cases, ask_cases, terminal_cases, help_cases):
+for group in (shell_cases, chat_cases, turn_cases, paste_cases, question_cases, command_cases, prompt_cases, slow_paste_cases, ask_cases, terminal_cases, help_cases):
     group()
 print(f"{len(names) - len(failed)}/{len(names)} cases passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
 sys.exit(1 if failed else 0)

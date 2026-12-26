@@ -358,9 +358,9 @@ class TypeAhead:
         is held and the terminal is still ours."""
         lines = []
         end = time.monotonic() + 2
-        while self.saved is not None and time.monotonic() < end:
+        while self.saved is not None and (self.pasting or time.monotonic() < end):
             try:
-                if not select.select([self.fd], [], [], 0.3 if self.pasting else 0.03)[0]:
+                if not select.select([self.fd], [], [], editkeys.PASTE_QUIET if self.pasting else 0.03)[0]:
                     break
                 data = os.read(self.fd, 1024)
             except (OSError, ValueError):
@@ -403,6 +403,9 @@ class TypeAhead:
         if len(chars) > 1:
             self.burst_at = now
         for ch in chars:
+            if ch == "\x1b":   # (it always starts anew: a sequence left unfinished never hides a paste's mark)
+                self.escape = ""
+                continue
             if self.escape is not None:
                 # ESC [ ... final (arrows, Home, Delete...) or ESC O x; a lone ESC ends at the next key, which counts
                 if self.escape == "" and ch not in "[O":
@@ -419,9 +422,7 @@ class TypeAhead:
                         self.escape = None
                     continue
             was = self.buf
-            if ch == "\x1b":
-                self.escape = ""
-            elif ch in "\r\n" and (self.pasting or not alone):
+            if ch in "\r\n" and (self.pasting or not alone):
                 if self.buf and not self.buf.endswith(" "):
                     self.buf += " "
             elif self.pasting and (ch < " " or ch == "\x7f") and ch != "\t":

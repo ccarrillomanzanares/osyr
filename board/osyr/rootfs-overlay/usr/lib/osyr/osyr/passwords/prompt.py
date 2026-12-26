@@ -20,6 +20,8 @@ import termios
 import time
 import tty
 
+from .. import editkeys
+
 SETTLE = 0.5   # seconds before a key counts
 
 
@@ -216,6 +218,16 @@ def wait_alone(keys, fd=0, focused=None, arm=None, out=None, other=False):
                 if not more:
                     return None
                 burst += more
+            if editkeys.PASTE_START in burst:   # (a paste answers nothing, nor any piece of it that comes later)
+                pasting, tail = editkeys.pasting_after(False, burst), burst[-5:]
+                while pasting and select.select([fd], [], [], editkeys.PASTE_QUIET)[0]:
+                    more = os.read(fd, 1024)
+                    if not more:
+                        return None
+                    pasting = editkeys.pasting_after(pasting, tail + more)
+                    tail = (tail + more)[-5:]
+                quiet_since = time.monotonic()
+                continue
             if FOCUS_OUT in burst:
                 has_focus = False
             if FOCUS_IN in burst and FOCUS_OUT not in burst.split(FOCUS_IN)[-1]:

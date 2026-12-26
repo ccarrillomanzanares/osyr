@@ -767,7 +767,8 @@ def typed_before(half, lines, answers):
 
 
 PASTE_ON, PASTE_OFF = "\x1b[?2004h", "\x1b[?2004l"
-PASTE_QUIET = 1.0   # (a paste whose end mark never comes ends after this long without a byte)
+ESCAPE_WAIT = 0.5   # (an escape sequence left unfinished, as Alt+[ does, is given up after this long)
+NOTE_TIME = 4.0     # (the notice of a dropped paste stays this long, also when the window is drawn again)
 
 
 class Keys:
@@ -782,7 +783,9 @@ class Keys:
         self.line = ""          # begun, not finished with Enter
         self.pasting = False    # between the marks of a paste
         self.pasted = False     # a paste was dropped: the window says so
+        self.note_until = 0.0
         self.escape = None      # the escape sequence being read
+        self.escape_at = 0.0
         self.tail = ""          # the end of what was pasted, to find its end mark
         self.signals = {}
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -838,11 +841,17 @@ class Keys:
     def feed(self, data):
         """Bytes of one read in -> the lines finished with Enter."""
         done = []
+        now = time.monotonic()
+        if self.escape is not None and now - self.escape_at > ESCAPE_WAIT:
+            self.escape = None
         for ch in self.decoder.decode(data):
             if self.pasting:
                 self.tail = (self.tail + ch)[-6:]
                 if self.tail == "\x1b[201~":
                     self.pasting = False
+                continue
+            if ch == "\x1b":   # (it always starts anew: a sequence left unfinished never hides a paste's mark)
+                self.escape, self.escape_at = "", now
                 continue
             if self.escape is not None:
                 # ESC [ ... final (arrows, the marks) or ESC O x; a lone ESC ends at the next key, which counts
@@ -856,11 +865,10 @@ class Keys:
                     if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
                         if self.escape == "[200~":
                             self.pasting, self.pasted, self.tail = True, True, ""
+                            self.note_until = now + NOTE_TIME
                         self.escape = None
                     continue
-            if ch == "\x1b":
-                self.escape = ""
-            elif ch in "\r\n":
+            if ch in "\r\n":
                 done.append(self.line)
                 self.line = ""
                 self.echo("\n")
@@ -882,17 +890,27 @@ class Keys:
 
     def read(self, secs):
         """Waits for keys -> the finished lines ([] when none), or None when nothing came."""
-        if not select.select([self.fd], [], [], PASTE_QUIET if self.pasting else secs)[0]:
+        if not select.select([self.fd], [], [], editkeys.PASTE_QUIET if self.pasting else secs)[0]:
             self.pasting = False
             return None
         data = os.read(self.fd, 1024)
         return self.feed(data) if data else None
 
-    def say_dropped(self):
+    def say_dropped(self, prompt=""):
+        """The notice, on a line of its own; then the question's prompt and what was half typed, as they were."""
         if self.pasted:
             self.pasted = False
+            if prompt or (self.raw and self.line):
+                self.echo("\n")
             print(pv.words("win_paste"), flush=True)
-            self.echo(self.line)
+            self.echo(prompt + self.line)
+
+    def redraw(self, text):
+        print("\033[2J\033[H" + text, flush=True)
+        if time.monotonic() < self.note_until:
+            print(pv.words("win_paste"), flush=True)
+            self.pasted = False
+        self.echo(self.line)
 
     def ask(self, prompt):
         """input() for a question in this window (what to share): a paste does not answer it."""
@@ -902,10 +920,7 @@ class Keys:
         self._write(prompt)
         while True:
             lines = self.read(1.0)
-            if self.pasted:
-                self.echo("\n")
-                self.say_dropped()
-                self._write(prompt)
+            self.say_dropped(prompt)
             if lines:
                 return lines[0]
 
@@ -946,8 +961,7 @@ def _window(keys, run):
             done = keys.feed(bytes(taken))
             early, keys.line = typed_before(keys.line, done, answers)
         if text != last or (changed and question == asked):
-            print("\033[2J\033[H" + text, flush=True)
-            keys.echo(keys.line)
+            keys.redraw(text)
             last = text
         keys.say_dropped()
         for line in early:

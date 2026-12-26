@@ -27,6 +27,10 @@ UNDO, REDO = "\x1a", "\x19"   # Ctrl+Z, Ctrl+Y
 # (never Exception: a signal's handler may raise its own while these run, and it must go on)
 NOT_A_TERMINAL = (OSError, ValueError, AttributeError) + ((termios.error,) if termios else ())
 KEEP = 200                    # changes kept
+PASTE_START, PASTE_END = b"\x1b[200~", b"\x1b[201~"
+# A paste ends at its end mark, or after this long with no byte at all (the mark is lost). Not shorter: foot sends the
+# start mark at once and may wait 2 s for each piece from whoever holds the clipboard (foot, selection.c).
+PASTE_QUIET = 3.0
 _KEPT = []                    # what readline calls must stay alive
 
 
@@ -83,11 +87,20 @@ def no_suspend(fd=None):
                 pass
 
 
-def fresh(fd=None, quiet=0.15, limit=5.0, taken=None):
+def pasting_after(was, data):
+    """Is a paste open after these bytes (was: before them). Bytes as read; a mark cut by a read is seen when the
+    caller keeps the last 5 bytes of what went before."""
+    start, end = data.rfind(PASTE_START), data.rfind(PASTE_END)
+    return was if start == end else start > end   # (equal: neither mark is there)
+
+
+def fresh(fd=None, quiet=0.15, limit=5.0, taken=None, pasting=False):
     """Just before a question: drops the keys and the pasted text that are waiting, and what is still coming of a long
     paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no.
     quiet: a held key repeats every 33 to 40 ms, and gaps of 70 to 80 ms were measured, so 50 ms took a held key for
     released; 150 ms is not noticed before a question.
+    A paste whose start mark is among them (or `pasting`: the caller has read it) is dropped up to its end mark,
+    however slow and long (PASTE_QUIET).
     taken: a bytearray that gets what is dropped, for a caller that must not lose all of it (the call window)."""
     old = None
     try:
@@ -96,19 +109,21 @@ def fresh(fd=None, quiet=0.15, limit=5.0, taken=None):
         attrs = termios.tcgetattr(fd)
         attrs[3] &= ~(termios.ICANON | termios.ECHO)   # (in line mode an unfinished line is not seen waiting)
         attrs[6][termios.VMIN], attrs[6][termios.VTIME] = 1, 0
-        how = termios.TCSAFLUSH if taken is None else termios.TCSANOW
-        termios.tcsetattr(fd, how, attrs)
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)   # (nothing flushed unread: a paste's start mark is seen)
         end = time.monotonic() + limit
-        while select.select([fd], [], [], quiet)[0]:
-            if time.monotonic() > end:
+        tail = b""
+        while select.select([fd], [], [], PASTE_QUIET if pasting else quiet)[0]:
+            if time.monotonic() > end and not pasting:
                 return False
-            if taken is None:
-                termios.tcflush(fd, termios.TCIFLUSH)
-                continue
             got = os.read(fd, 1024)
             if not got:
                 break
-            taken += got
+            if taken is not None:
+                taken += got
+            pasting = pasting_after(pasting, tail + got)
+            tail = (tail + got)[-5:]
+            if pasting:
+                end = time.monotonic() + limit
         return True
     except NOT_A_TERMINAL:
         return True   # (nothing typed or pasted comes this way: a pipe, a test)
