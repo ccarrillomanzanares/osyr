@@ -45,7 +45,7 @@ TRUST = ("etc/osyr/update-signers", "etc/osyr/update-revoked")
 # Changes outside the overlay that only arrive with a new image
 IMAGE_PATHS = ("configs/", "board/osyr/kernel/", "board/osyr/post-build.sh",
                "board/osyr/post-image.sh", "board/osyr/users.txt", "board/osyr/genimage.cfg",
-               "board/osyr/grub", "external.mk", "Config.in", "package/")
+               "board/osyr/grub", "external.mk", "Config.in", "package/", "scripts/sign-release.sh")
 
 
 # Why an update did what it did (8 Dec 2026: "Updating file by file was not possible (...)" was only on the

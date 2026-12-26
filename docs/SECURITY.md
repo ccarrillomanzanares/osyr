@@ -963,7 +963,10 @@ signatures again before it publishes (`scripts/publish.sh img`). Its public half
 offline, are in the repository (`board/osyr/rootfs-overlay/etc/osyr/update-signers`). Their fingerprints, to
 compare by another way (`ssh-keygen -lf`): `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` (osyr-release-2026) and
 `SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` (the spare). The first key, which was a file on the build server, signed up to
-v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. The server can still try
+v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. On an OSYR computer the script
+is in the image (`/usr/lib/osyr/sign-release.sh`) and run with `osyr release sign`, by the person at a terminal
+only: the assistant can never sign. The command answers `USER_ONLY` without a terminal and in the assistant's
+session, the chat does not run it, and the shell guard refuses it and the script by name. The server can still try
 to slip a bad image into a version the owner signs (he signs a hash, not what is inside); a second build that
 gives the same hash would close that, and is not done.
 

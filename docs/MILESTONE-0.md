@@ -4230,3 +4230,13 @@ pressed "Play sound" with `osyr browser press`, a script's click, and the browse
 The person is now asked to click it (90 s); not clicked is `skip`, not a failed sound, and `--auto` records `skip`
 ("needs a person's click"), which `vm-checks.sh` accepts. The browser's autoplay policy and the press are unchanged.
 Cases in `tests/browser_cases.py` (`hwtest_first_start`). Not verified on a VM or a laptop: the real click, the sound.
+
+## `osyr release sign` (26 Dec 2026)
+
+The maintainer's computer runs OSYR, so the image carries the signing script: `post-build.sh` installs
+`scripts/sign-release.sh`, the only source, as `/usr/lib/osyr/sign-release.sh` (a change to it arrives with a new image,
+not with a code update: `update.IMAGE_PATHS`). `osyr release sign` (`osyr/release.py`) runs it with the same arguments
+and environment (`OSYR_KEY`). The person's alone, at a terminal: `USER_ONLY` otherwise, the chat does not run it, the
+shell guard refuses it and the script by name (`RELEASE_OWN`), and the assistant's help and tool description do not
+list it (`cli.MAINTAINER`). Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`. Not verified on an image or
+with the real key.

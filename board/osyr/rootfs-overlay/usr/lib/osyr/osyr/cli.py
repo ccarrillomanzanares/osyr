@@ -10,7 +10,7 @@ import time
 import traceback
 
 from . import trace
-from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, remind, routine, \
+from . import a11y, ai, app, audio, backup, box, brief, bt, camera, clipboard, disk, doc, falkencli, files, meeting, memory, net, pdfform, printing, release, remind, routine, \
     scan, schedule, screen, secstatus, share, sys as osyr_sys, translate, ui, update, version
 from .result import FILE_ERRNOS, REPORT, fail, why_not
 from .passwords import cli as passwords_cli
@@ -39,7 +39,7 @@ def build_parser():
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="space", required=True)
     for space in (a11y, ai, app, audio, backup, box, brief, bt, call_cli, camera, clipboard, disk, doc, files, meeting, memory, net,
-                  passwords_cli, pdfform, printing, remind, routine, scan, schedule, screen, secstatus, share, sync_cli, osyr_sys, translate, ui, update, version):
+                  passwords_cli, pdfform, printing, release, remind, routine, scan, schedule, screen, secstatus, share, sync_cli, osyr_sys, translate, ui, update, version):
         space.register(sub)
     if people is not None:
         people.register(sub)
@@ -84,10 +84,16 @@ def validate(argv):
 # (a password, a key, a token; --insecure, --yes) and the steps the system runs by itself at boot
 HIDDEN_OPTION = re.compile(r"password|key|secret|token|insecure|yes|confirm|elevated")
 HIDDEN_STEP = ("(at boot)", "(emergency", "(desktop start)")
+# The maintainer's own commands: listed for a person (osyr --help, completion), never in the help the assistant reads
+MAINTAINER = "(maintainer)"
 
 
 def _hidden_step(help_text):
     return help_text == argparse.SUPPRESS or str(help_text or "").startswith(HIDDEN_STEP)
+
+
+def _not_for_assistant(help_text):
+    return _hidden_step(help_text) or str(help_text or "").startswith(MAINTAINER)
 
 
 def _walk(words):
@@ -98,7 +104,7 @@ def _walk(words):
         if w.startswith("-") or not subs or w not in subs[0].choices:
             break
         helped = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
-        if _hidden_step(helped):
+        if _not_for_assistant(helped):
             break
         p, about, n = subs[0].choices[w], helped, n + 1
     return p, about, n
@@ -130,7 +136,7 @@ def help_for(words, limit=1500):
     usage = " ".join(p.format_usage().split()).replace("usage: ", "Usage: ", 1).replace(" [-h]", "")
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
-            hidden = {c.dest for c in a._choices_actions if _hidden_step(c.help)}
+            hidden = {c.dest for c in a._choices_actions if _not_for_assistant(c.help)}
             shown = [name for name in a.choices if name not in hidden]
             if hidden:
                 usage = re.sub(r"\{[^{}]*\}", lambda m: "{" + ",".join(shown) + "}"
@@ -140,7 +146,7 @@ def help_for(words, limit=1500):
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
             lines += [f"- {c.dest}: {c.help}" if c.help else f"- {c.dest}" for c in a._choices_actions
-                      if not _hidden_step(c.help)]
+                      if not _not_for_assistant(c.help)]
         elif a.option_strings and a.help not in (argparse.SUPPRESS, None) and a.dest != "help":
             lines.append(f"{'/'.join(a.option_strings)}: {a.help}")
         elif not a.option_strings and a.help not in (argparse.SUPPRESS, None):

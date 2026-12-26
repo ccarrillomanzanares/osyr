@@ -1901,6 +1901,14 @@ TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken
 # exec, sh -c, a glob that may name it)
 FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"
                            r"|(?<![\w.-])osyr-fil[*?\[]")
+# Signing a release (osyr release sign, its script however it is started): the maintainer's alone. Named anywhere in
+# a line, it is refused (the script is also looked for in the words as bash reads them: quotes do not hide it)
+RELEASE_OWN = re.compile(r"\bosyr\s+(?:-\S+\s+)*release\s+(?:-\S+\s+)*sign\b|sign-release|\bosyr[./]release\b"
+                         r"|from\s+osyr\.release\b|from\s+osyr\s+import\s+[\w ,]*\brelease\b"
+                         r"|/usr/lib/osyr/sign[\w.-]*[*?\[]")
+RELEASE_REFUSED = "signing a release is the user's own, with their key: the assistant never does it"
+RELEASE_HINT = ("Not run, and do not try another way. Tell the user to open a terminal with Super+Return and run "
+                "osyr release sign there.")
 # The person's own voice and words (docs/VOICE-ANYWHERE.md, SECURITY.md 17b, 22 Dec 2026): what reaches the chat by
 # push to talk counts as the person's own words, so a line the assistant runs never starts, stops or drives the voice
 # (osyr-voice, by any road: setsid, nohup, env, exec, systemd-run, swaymsg exec, a glob that may name it), never asks
@@ -6555,6 +6563,9 @@ def _classify(command, cwd, home, _root, said):
     if VOICE_OWN.search(command):
         return block("push to talk and the conversation mode are the user's own: the assistant never starts, stops "
                      "or drives the voice", "USER_ONLY", hint=VOICE_HINT)
+    if RELEASE_OWN.search(command) or any("sign-release" in w for c in lex(command)[0]
+                                          for w in c.words + c.reads_from):
+        return block(RELEASE_REFUSED, "USER_ONLY", hint=RELEASE_HINT)
     cron = crontab_add_line(command)
     if cron:
         # a normal write to a file of the person's, with the usual question; the program that will run is judged as if

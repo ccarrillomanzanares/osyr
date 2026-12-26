@@ -68,6 +68,7 @@ HIDDEN = {
     ("people", "admin"): "the description names it: the people's own",
     ("people", "password"): "the description names it: the people's own",
     ("people", "recovery"): "the description names it: the people's own",
+    ("release", "sign"): "the maintainer's own, at a terminal (USER_ONLY): a signature is never the assistant's",
     ("sync",): "the person's own server, 'yours to run, in a terminal' (keys and devices)",
     ("ai", "add"): "provider keys: the user types /pair (the description says so)",
     ("ai", "pair"): "provider keys: the user types /pair",

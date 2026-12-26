@@ -11,6 +11,7 @@
 - A page's title no longer makes a button count as paying, sending or deleting, and neither do labels such as "Continue reading" or a cookie banner's "Accept all". After the assistant has read a page in the same request it still asks before a press, as before.
 - Security: with `osyr browser engine firefox on`, where your accounts are signed in, the assistant asks before every press, tick or choice, and before switching to or closing a tab.
 - Security: once it has read something in Firefox, for the rest of that conversation (also when you resume it) the assistant asks before using a web address that could carry it away (one with a `?` or a `#`, or of another site) and before saving anything to its memory. A look at the screen with Firefox on it counts as reading it, with that setting on or off.
+- For maintainers: `osyr release sign` signs a version on an OSYR computer that holds the release key; the image now carries the signing script, so nothing has to be copied by hand. You run it yourself in a terminal: the assistant cannot.
 ### fixes
 - Security: at the first start, in the hardware test, on the screen you get when you leave the assistant and at password prompts, what was typed or pasted before the question could answer it. Only keys pressed after it is on the screen count now, and a key held down from before no longer counts.
 - Security: in a call window, a "y" to verify, or an answer that lets in or removes someone in a group call, counts only for what was on the screen when you pressed it. Hang up and mute are never lost.

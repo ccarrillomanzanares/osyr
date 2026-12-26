@@ -2590,6 +2590,12 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                         "administrator, and passwords and recovery phrases are never run by the assistant, and you "
                         "never ask for a password or a recovery phrase in the chat. " + shellguard.people_hint(kind,
                                                                                                             name)}
+    if words[:1] == ["release"]:
+        # A release's signature, with the maintainer's key: the person's alone, in a terminal (osyr/release.py)
+        print(f"{DIM}[not run: the user's own command]{RESET}")
+        return {"ok": False, "code": "USER_ONLY", "data": {},
+                "hint": "Only the user signs a release, in a terminal of their own (Super+Return): osyr release sign. "
+                        "Tell them; do not try another way."}
     if words[:2] == ["backup", "key"]:
         # The recovery phrase opens every backup: shown and typed by the person alone, in a terminal
         print(f"{DIM}[not run: the user's own command]{RESET}")

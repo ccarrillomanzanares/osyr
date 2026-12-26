@@ -4,10 +4,16 @@
 Usage: tests/version_cases.py     prints the cases that fail; exit code 1 if any.
 Covers osyr/version.py (the command, sync after a code update), the part of board/osyr/post-build.sh that
 writes the version into build-info and os-release, and that the assistant runs the command without asking.
+And `osyr release sign` (osyr/release.py): the person's alone at a terminal, never the assistant's; the script it runs
+is scripts/sign-release.sh, byte for byte, installed by post-build.sh. A shim stands in for the script: nothing is
+signed or sent anywhere.
 """
+import filecmp
 import json
 import os
+import pty
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -23,7 +29,7 @@ os.environ.update(HOME=TMP, XDG_CONFIG_HOME=os.path.join(TMP, "cfg"), OSYR_UPDAT
                   OSYR_UPDATE_STATE=os.path.join(TMP, "state"), OSYR_LLAMA_PORT="9",
                   OSYR_CHANGES=os.path.join(TMP, "changes.md"), OSYR_HELP=os.path.join(SHIPPED, "share/osyr/help.md"))
 sys.path.insert(0, os.path.join(SHIPPED, "lib", "osyr"))
-from osyr import cli, doc, update, version  # noqa: E402
+from osyr import cli, doc, release, update, version  # noqa: E402
 
 INFO = os.path.join(FAKE, "etc/osyr/build-info")
 OSREL = os.path.join(FAKE, "etc/os-release")
@@ -32,6 +38,104 @@ OSREL = os.path.join(FAKE, "etc/os-release")
 def put(path, text):
     with open(path, "w") as f:
         f.write(text)
+
+
+# `python3 -c RELEASE_RUN SCRIPT words...`: osyr with the shim as the signing script
+RELEASE_RUN = ("import sys; from osyr import release, cli; release.SCRIPT = sys.argv[1]; "
+               "sys.exit(cli.main(sys.argv[2:]))")
+CHAT_RUN = r'''
+import importlib.machinery as m, importlib.util as u, json, os, sys
+sys.path.insert(0, os.environ["OSYR_LIB"])
+l = m.SourceFileLoader("osyr_chat", sys.argv[1])
+chat = u.module_from_spec(u.spec_from_loader("osyr_chat", l)); l.exec_module(chat)
+chat.ask_yes = lambda q: True
+print(json.dumps({c: chat.run_osyr(c, None) for c in json.loads(sys.argv[2])}))
+'''
+
+
+def at_terminal(argv, env):
+    """argv run with a pseudo-terminal as its input, output and error: (exit code, what it wrote)."""
+    master, slave = pty.openpty()
+    p = subprocess.Popen(argv, stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True)
+    os.close(slave)
+    out = b""
+    while True:
+        if not select.select([master], [], [], 60)[0]:
+            p.kill()
+            break
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        out += chunk
+    os.close(master)
+    return p.wait(), out.decode(errors="replace")
+
+
+def release_cases(check):
+    shim, seen = os.path.join(TMP, "shim.sh"), os.path.join(TMP, "seen")
+    put(shim, '{ for a in "$@"; do printf "ARG=%s\\n" "$a"; done; printf "KEY=%s\\n" "${OSYR_KEY:-}"; } > "$SEEN"\n'
+              'exit "${SHIM_EXIT:-0}"\n')
+    lib = os.path.join(SHIPPED, "lib", "osyr")
+    env = {k: v for k, v in os.environ.items() if k not in ("OSYR_CHAT_SESSION", "OSYR_KEY")}
+    env |= {"PYTHONPATH": lib, "SEEN": seen, "OSYR_KEY": "/nowhere/a key"}
+
+    def ran():
+        if not os.path.exists(seen):
+            return None
+        with open(seen) as fh:
+            text = fh.read()
+        os.remove(seen)
+        return text.splitlines()
+
+    cmd = [sys.executable, "-B", "-c", RELEASE_RUN, shim]
+    words = ["v9.8.7", "a" * 40, "b" * 64]
+    for name, args in (("no arguments", []), ("the three values", words), ("renew", ["renew", "c" * 64])):
+        code_, out = at_terminal(cmd + ["release", "sign", *args], env)
+        got = ran()
+        check(f"release-passes-{name}", code_ == 0 and got == [f"ARG={a}" for a in args] + ["KEY=/nowhere/a key"],
+              (code_, got, out))
+    code_, out = at_terminal(cmd + ["release", "sign"], env | {"SHIM_EXIT": "1"})
+    check("release-says-a-script-that-stopped", code_ == 1 and "SIGN_STOPPED" not in out and "did not finish" in out
+          and ran() is not None, (code_, out))
+    p = subprocess.run(cmd + ["release", "sign"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+    check("release-refused-without-a-terminal", p.returncode == 1 and "USER_ONLY" in p.stderr and ran() is None,
+          (p.returncode, p.stdout, p.stderr))
+    p = subprocess.run(cmd + ["release", "sign", "--json"], capture_output=True, text=True, env=env)
+    check("release-refused-as-json", json.loads(p.stdout or "{}").get("code") == "USER_ONLY" and ran() is None, p.stdout)
+    code_, out = at_terminal(cmd + ["release", "sign"], env | {"OSYR_CHAT_SESSION": os.path.join(TMP, "chat")})
+    check("release-refused-in-the-assistants-session", code_ == 1 and "USER_ONLY" in out and ran() is None, out)
+
+    chat = os.path.join(SHIPPED, "bin", "osyr-chat")
+    asked = ["release sign", "--json release sign", "release sign v9.8.7", "release sign --help", "release"]
+    p = subprocess.run([sys.executable, "-I", "-c", CHAT_RUN, chat, json.dumps(asked)], capture_output=True,
+                       text=True, env=env | {"OSYR_LIB": lib}, timeout=120, stdin=subprocess.DEVNULL)
+    try:
+        r = json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        r = {}
+    for c in asked:
+        check(f"chat-refuses: {c}", r.get(c, {}).get("code") == "USER_ONLY", (r.get(c), p.stderr[-400:]))
+
+    check("assistants-help-does-not-list-release", "release" not in cli.help_for([]) and
+          "sign" not in cli.help_for(["release", "sign"]).split("\n")[0], cli.help_for([]))
+    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "--help"], capture_output=True, text=True, env=env)
+    check("persons-help-lists-release", "(maintainer) sign a version" in " ".join(p.stdout.split()), p.stdout)
+
+    # the image's script: post-build.sh's own line, run on a scratch target; no other copy in the tree it builds from
+    source = os.path.join(ROOT, "scripts", "sign-release.sh")
+    post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
+    line = next((l for l in post.splitlines() if "sign-release.sh" in l and l.startswith("install ")), "false")
+    target = os.path.join(TMP, "target")
+    os.makedirs(os.path.join(target, "usr/lib/osyr"))
+    subprocess.run(["sh", "-ec", line], env=env | {"ROOT_DIR": ROOT, "TARGET_DIR": target})
+    installed = os.path.join(target, release.SCRIPT.lstrip("/"))
+    check("installed-script-is-the-source-byte-for-byte", os.path.isfile(installed)
+          and filecmp.cmp(installed, source, shallow=False), line)
+    copy = os.path.join(SHIPPED, "lib", "osyr", "sign-release.sh")
+    check("no-second-copy-in-the-overlay", not os.path.lexists(copy), copy)
 
 
 def main():
@@ -181,6 +285,7 @@ def main():
     chat = open(os.path.join(SHIPPED, "bin", "osyr-chat")).read()
     check("chat-runs-it-without-asking", '("version",)' in chat.split("READ_ONLY = [", 1)[1].split("]\n", 1)[0])
     check("chat-index-has-it", re.search(r"\| version: which OSYR this is", chat) is not None)
+    release_cases(check)
     print(f"{len(names) - len(failed)}/{len(names)} cases pass")
     return 1 if failed else 0
 
