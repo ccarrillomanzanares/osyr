@@ -513,18 +513,29 @@ print("[got:" + repr(ask()) + "]", flush=True)
 """
 
 WINDOW = r"""
-import json, sys
+import json, os, sys
 sys.path.insert(0, {lib!r})
 from osyr.call import group, privatecli as pc
 pc.store.read_private = lambda run=None: json.load(open({state!r}))
 pc.pv.private_pid = lambda run=None: 1
 pc.pv.verify_token = lambda *a: "t"
-pc.pv.request = lambda op, run=None, **k: print("[request:" + " ".join([op] + [str(k[x]) for x in ("knock", "slot")
+pc.pv.request = lambda op, run=None, **k: print("[request:" + " ".join([op] + [str(k[x]) for x in ("knock", "slot", "target")
                                                                                if x in k]) + "]", flush=True)
 group.op_token = lambda *a: "t"
 group.render = lambda s: ("lobby " + ",".join(k["knock"] for k in s["group"]["lobby"]) + " [members "
                           + ",".join(m["name"] for m in s["group"]["members"]) + "]")
-pc.window_main()
+if {boom!r} and os.path.exists({boom!r}):
+    def bad(*a, **k):
+        raise RuntimeError("boom")
+    pc.window_line = bad
+pc.pv.list_windows = lambda: [{{"id": 7, "title": "Editor"}}]
+pc.pv.video_token = lambda *a: "t"
+import signal, termios
+before = termios.tcgetattr(0)
+try:
+    pc.window_main()
+finally:
+    print("[left:" + str(termios.tcgetattr(0) == before) + "]", flush=True)
 """
 
 
@@ -674,7 +685,7 @@ def disclaimer_case():
 def window_cases():
     state, path = os.path.join(TMP, "private.json"), os.path.join(TMP, "window.py")
     with open(path, "w") as fh:
-        fh.write(WINDOW.format(lib=LIB, state=state))
+        fh.write(WINDOW.format(lib=LIB, state=state, boom=""))
 
     def put(data):
         with open(state + ".new", "w") as fh:
@@ -730,6 +741,91 @@ def window_cases():
             t.keys(b"\r")
             check(f"window-{name}-{key.decode()}-is-never-lost", ok and t.wait(request), (ok, t.seen, t.out))
             t.end()
+    window_paste_cases(put, window, private, group, path, state)
+
+
+def window_paste_cases(put, window, private, group, path, state):
+    """A paste in the call window, however it arrives, answers nothing and works as no command."""
+    START, END, NOTE = b"\x1b[200~", b"\x1b[201~", b"The paste was not taken"
+
+    def at_the_question():
+        t = window(group(["k1"]))
+        t.wait(b"lobby k1 ")
+        time.sleep(0.4)
+        t.quiet()
+        return t
+
+    for name, parts in (("one-read", [START + b"a\n" + END]),
+                        ("three-reads", [START[:3], START[3:] + b"a\n" + END[:2], END[2:]]),
+                        ("long", [START + b"words\n" * 900, b"a\nh\n" + END]),
+                        ("no-end", [START + b"a\nh\n"])):
+        t = at_the_question()
+        for part in parts:
+            os.write(t.fd, part)
+            t.quiet(0.2)
+        t.quiet(1.5)
+        got = t.out
+        check(f"window-paste-{name}-answers-nothing", b"[request:" not in got and NOTE in got, got[-600:])
+        t.out = b""
+        t.keys(b"a", b"\r")
+        check(f"window-paste-{name}-then-typed-answers", t.wait(b"[request:admit k1]"), t.out)
+        t.end()
+    t = window(private(True))
+    check("window-asks-for-paste-marks", b"\x1b[?2004h" in t.seen, t.seen)
+    t.wait(b"Same emoji")
+    time.sleep(0.4)
+    t.keys(START + b"y\n" + END)
+    t.quiet(1.0)
+    check("window-paste-does-not-verify", b"[request:" not in t.out, t.out)
+    t.keys(b"y", b"\r")
+    check("window-typed-yes-after-a-paste-verifies", t.wait(b"[request:verify"), t.out)
+    t.end()
+    t = window(private(False))
+    time.sleep(0.4)
+    t.keys(START + b"h\nm\n\x03" + END, b"\r")
+    t.quiet(1.0)
+    check("window-paste-is-no-command", b"[request:" not in t.out and b"[left:" not in t.out, t.out)
+    t.keys(b"x\x7fm", b"\r")
+    check("window-line-editing", t.wait(b"[request:mute]"), t.out)
+    t.keys(b"\x03")
+    check("window-ctrl-c-restores", t.wait(b"\x1b[?2004l") and t.wait(b"[left:True]"), (t.seen, t.out))
+    t.end()
+    # the share picker is a question too
+    t = window(private(False))
+    time.sleep(0.4)
+    t.keys(b"w", b"\r")
+    ok = t.wait(b"Number: ")
+    t.keys(START + b"0\n" + END)
+    t.quiet(1.0)
+    check("window-paste-does-not-pick-a-share", ok and b"[request:" not in t.out, t.out)
+    t.keys(b"1", b"\r")
+    check("window-typed-number-picks", t.wait(b"[request:share window:7]"), t.out)
+    t.end()
+    # the mode is put back also on a failure and on a signal
+    boom = os.path.join(TMP, "boom")
+    with open(path, "w") as fh:
+        fh.write(WINDOW.format(lib=LIB, state=state, boom=boom))
+    open(boom, "w").close()
+    t = window(private(False))
+    time.sleep(0.4)
+    t.keys(b"m", b"\r")
+    check("window-exception-restores", t.wait(b"\x1b[?2004l") and t.wait(b"[left:True]"), (t.seen, t.out))
+    t.end()
+    os.unlink(boom)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        t = window(private(False))
+        time.sleep(0.4)
+        os.kill(t.pid, number)
+        check(f"window-{number.name}-restores", t.wait(b"\x1b[?2004l") and t.wait(b"[left:True]"), (t.seen, t.out))
+        t.end()
+    # a terminal without marks (TERM dumb): as before
+    put(private(True))
+    t = Term([sys.executable, "-B", path], {"OSYR_LANG": "en", "LANG": "en_US.UTF-8", "TERM": "dumb"})
+    ok = t.wait(b"Same emoji", 30)
+    time.sleep(0.4)
+    t.keys(b"y\r")
+    check("window-dumb-terminal", ok and t.wait(b"[request:verify") and b"2004" not in t.seen, (t.seen, t.out))
+    t.end()
 
 
 def ask_cases():
