@@ -854,8 +854,14 @@ ALIASES = {"args": "cmd", "command": "cmd", "pcpu": "%cpu", "c": "%cpu", "pmem":
 
 def shell_rows(sysm, cmd):
     """The terminal and the listing itself, as a real listing would show them."""
+    # (the listing's number changes with each run; it is never one of a pretend process: two rows with one
+    # number gave that process a second start time or name, and its yes no longer matched)
+    used = {r["pid"] for r in table(sysm)}
+    own = 4000 + os.getpid() % 900
+    while own in used:
+        own += 1
     return [{"pid": SHELL_PID, "ppid": 671, "user": "osyr", "name": "bash", "cmd": "-bash", "cpu": 0.0, "mem": 0.0, "kind": "self"},
-            {"pid": 4000 + os.getpid() % 900, "ppid": SHELL_PID, "user": "osyr", "name": cmd.split()[0], "cmd": cmd,
+            {"pid": own, "ppid": SHELL_PID, "user": "osyr", "name": cmd.split()[0], "cmd": cmd,
              "cpu": 0.0, "mem": 0.0, "kind": "self"}]
 
 
