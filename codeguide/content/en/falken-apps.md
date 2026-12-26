@@ -20,7 +20,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
   - package/falken-tabbar/
   - board/osyr/patches/wpebackend-fdo/
-commit: b10653e7
+commit: d2b0ab14
 ---
 
 ## Why this piece exists {#why}
@@ -77,7 +77,7 @@ application.
 
 In {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/app.py}} a capability is a Python function with a decorator. The decorator takes:
 
-- `risk`: one of `read`, `create`, `modify`, `delete`, `send`, `spend` (`RISKS` in `falken/__init__.py`);
+- `risk`: one of `read`, `create`, `modify`, `delete`, `send`, `spend`, `grant` (give a permission, approve), `stop` (stop, restart, reset) (`RISKS` in `falken/__init__.py`);
 - `params` and `required`: the arguments, as a JSON schema;
 - `postcondition`: how to check afterwards that it worked;
 - `preview`: a function that says what it *would* do, without doing it;
@@ -100,8 +100,9 @@ Maildir).
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#call}} and the inner `_call` do this, in order:
 
 1. **Start** the application and read its capabilities.
-2. **Look at the risk.** The user is asked first when the risk is in `CONFIRM_RISKS` (`delete`, `send`, `spend`), when
-   the capability declares no risk at all (`unknown`), or when it carries `falken/confirm`. Nothing runs yet. The host
+2. **Look at the risk.** Only `read`, `create` and `modify` run unasked (`UNASKED_RISKS`). The user is asked first for
+   any other (`delete`, `send`, `spend`, `grant`, `stop`, a capability that declares no risk, `unknown`, or a risk this
+   host does not know), and when the capability carries `falken/confirm`. Nothing runs yet. The host
    asks the application for its **preview**, makes a one-use random **token**, stores *only a hash of it*
    (`_key`) in `pending.json` in the state folder, and answers `CONFIRM_REQUIRED` with the token. The token is valid
    for `TOKEN_TTL` (300 s).
@@ -121,7 +122,7 @@ Maildir).
 7. **Show** a view if the answer has one (next section).
 
 Two special cases are worth knowing. A capability marked `risk_by_preview` (the browser's "press a button") has the
-risk its preview reports: a plain button modifies, a form that sends data is `send`, a payment is `spend`; the
+risk its preview reports (what the browser reports is in [[falken-apps#browser-asks]]); the
 preview is asked first on every call that carries no token, and may raise the risk but never lower it. And every call
 that reaches the browser through the host's `call` (also one another application makes inside its own call, as News
 does to open a story) adds a byte to a file of the session (`note_browser_reached`). The chat compares its size before
@@ -324,6 +325,33 @@ It prints the chosen paths, and cog gives the page only regular files. The engin
 words, never content or names. The extension's isolated world is in every frame, so a paste goes to the frame that
 has the focus, whatever its site; a held key pastes once. A box ticked, a choice made or a file given marks the tab
 "typed", so it is not put to sleep ([[falken-apps#tabbar]]).
+
+### What the browser asks about {#browser-asks}
+
+The browser decides the risk of a press or a link from what the page's element says about itself
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+
+- **The element's own words only**: its text, `aria-label`, `aria-labelledby`, `title` and the `alt` of a picture in it
+  (`own` in `reader.js`), never the page's title. `words_risk` reads them against word lists in OSYR's seven languages
+  (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), ignoring case, accents, invisible
+  characters and look-alike letters. `judged_words` adds the words that decided to the question when they are not the
+  ones on show.
+- **Buttons and links differ.** On a button a word counts wherever it is. A link is mostly navigation, so there it
+  counts only as the label's action (its start, or the start of a part of it; in German also its end). Some whole labels
+  are plain, such as "continue reading" or a cookie banner's "accept all" (`PLAIN_LABELS`, `LINK_PLAIN`).
+- **Forms.** A card field or a payment address is `spend`. Any other form that sends is `send`, except a `get` to the
+  same site with no sensitive field, which is judged by its button's words. A button with no such word is `modify`.
+- **Links by their address too.** `path_risk` looks for words such as delete, logout, confirm or subscribe in the path,
+  in a route after `#` and in values such as `action=` (`PATH_WORDS`). `follow` then asks, showing the address.
+- **In Firefox more is asked**, because the person's accounts are signed in there
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): every press, every tick or
+  choice in a form, and every switch or close of a tab
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
+- **Tab numbers** are those of the list the assistant was last shown: if the tabs changed, `switch` and `close` answer
+  `TABS_CHANGED` and nothing is done.
+
+The word lists are words, not understanding: a button named otherwise is a plain button. What the chat asks about web
+addresses after a page was read in Firefox is in [[assistant#after-firefox]].
 
 ## The other browser, Firefox {#firefox}
 
