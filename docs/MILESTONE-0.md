@@ -4201,3 +4201,6 @@ are under the Firefox rule, and a resumed conversation keeps it.
 After an independent review: links are judged by their words and address, only the element's own words count, a word
 counts only as the label's action, the Firefox rule covers every tool call with an address, `look` at a Firefox window,
 scheme and port, and every way a conversation is loaded; a tab number is bound to the list shown.
+After a second review: a tab switch or close on Firefox is always asked; the note about the last chat and `memory chat`
+bring the saved record; a button's risk word counts anywhere (links keep the action rule); addresses without a scheme,
+one question per call, an agreed address not asked again.

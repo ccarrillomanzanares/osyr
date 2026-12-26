@@ -1757,15 +1757,19 @@ class Chat(agent.Agent):
         # (its own `browser tabs` call must not take the place of the real call's errors in the log)
         kept = APP_STDERR[0]
         sess.front_probe = True   # (the chat's own list: the model is not shown it, so its tab numbers stay)
+        sess.own_list = True      # (and it is not a read of Firefox by the model)
         try:
             return super().tab_state(sess)
         finally:
-            sess.front_probe = False
+            sess.front_probe = sess.own_list = False
             APP_STDERR[0] = kept
 
     def application_env(self, sess):
         env = super().application_env(sess)
         env.pop("FALKEN_FRONT", None)
+        env.pop("FALKEN_OWN", None)
+        if getattr(sess, "own_list", False) is True:
+            env["FALKEN_OWN"] = "1"
         if getattr(sess, "front_probe", False) is True:
             env["FALKEN_FRONT"] = "1"   # (the front tool's own `browser tabs`: front_run)
         return env

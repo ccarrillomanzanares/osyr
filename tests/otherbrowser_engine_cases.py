@@ -1291,7 +1291,7 @@ def unchanged_cases(env):
 
 def asked_cases(env):
     """On a Firefox tab every press and every tick or option is given as `send` (the host then asks), a switch or close
-    of tabs as `modify`, and each page read is noted for the conversation; cog answers as before."""
+    of tabs as `send` too, and each page read is noted for the conversation; cog answers as before."""
     B = env.B
     from falken import host
     g = B.guarded
@@ -1337,8 +1337,29 @@ def asked_cases(env):
           listed.get("ok") and listed["data"]["tabs"]
           and [n.split("//")[1].rsplit(":", 1)[0] for n in noted] == [t["site"] for t in listed["data"]["tabs"]], (listed, noted))
     got, fx_will = risks()
-    check("asked: firefox: every press, tick and option is send; tabs switch and close modify, the list read",
-          got == ["send"] * 4 + ["read", "modify", "modify"], got)
+    check("asked: firefox: every press, tick and option is send, and so are a tab switch and close; the list read",
+          got == ["send"] * 4 + ["read", "send", "send"], got)
+
+    class Client:   # (the host's end of the application, in this process)
+        def message(self, method, params):
+            return B.app.handle({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})["result"]
+
+        def list_tools(self):
+            return self.message("tools/list", {})["tools"]
+
+        def call_tool(self, name, args, meta=None):
+            return self.message("tools/call", {"name": name, "arguments": args, **({"_meta": meta} if meta else {})})
+
+    env.fox.add_tab("https://shop.example/prefs")
+    wait_for(lambda: len(B.fx_view()["tabs"]) >= 2, 3)
+    for cap, args in (("tabs", {"close": 2}), ("tabs", {"switch": 2}), ("press", {"n": 4})):
+        if cap == "press":
+            res(B.read())
+        before = [t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]
+        r = host._call(Client(), "browser", cap, args, None, None)
+        check(f"asked: firefox: the host refuses {cap} {args} with no token, in any turn, and nothing is done",
+              r.code == "CONFIRM_REQUIRED" and r.confirm and (cap == "press" or "of your Firefox" in str((r.data or {}).get("will")))
+              and before == ([t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]), (r.code, r.data))
     check("asked: the question's words are the same on both", fx_will == will
           and will == "Press 'Show more' on shop.example.", (will, fx_will))
     env.stop_fox()

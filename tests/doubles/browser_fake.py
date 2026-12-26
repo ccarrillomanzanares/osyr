@@ -74,6 +74,7 @@ def site_pages():
             {"kind": "link", "label": "", "aria": "Unsubscribe", "href": "https://git.example/me/notices"},
             {"kind": "link", "label": "Docs", "href": "https://git.example/me/repo/how-to-delete-files"},
             {"kind": "link", "label": "Papelera", "href": "https://git.example/mail/folder"}]},
+        "https://git.example/me/repo/delete": {"title": "Deleted", "text": "Gone.", "items": []},
         "https://shop.example/big": {"title": "Big", "text": "A form with many fields.", "items": [
             {"kind": "field", "type": "text", "name": f"f{i}", "label": f"F{i}", "form": "big"} for i in range(40)
         ] + [{"kind": "button", "label": "Send it", "submit": "big"}],
@@ -114,7 +115,7 @@ class Page:
 
     def public(self, it):
         out = {"n": it["n"], "kind": it["kind"], "label": it["label"],
-               **{k: it[k] for k in ("aria", "title") if k in it}}
+               **{k: it[k] for k in ("aria", "title", "labelledby", "alt", "whole") if k in it}}
         if it["kind"] == "link":
             out["href"] = it["href"]
         if it["kind"] == "field":
@@ -165,7 +166,7 @@ class Page:
                 return {"ok": False, "code": "NO_SUCH_ITEM", "hint": "browser.read numbers them again."}
             if not req.get("ticket"):
                 prev = {"kind": "link" if it["kind"] == "link" else "submit" if it.get("submit") else "button",
-                        "label": it["label"], **{k: it[k] for k in ("aria", "title") if k in it}}
+                        "label": it["label"], **{k: it[k] for k in ("aria", "title", "labelledby", "alt", "whole") if k in it}}
                 if it.get("submit"):
                     f = self.forms[it["submit"]]
                     every = [x for x in self.items if x.get("form") == it["submit"]]

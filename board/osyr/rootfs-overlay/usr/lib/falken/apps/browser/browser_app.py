@@ -960,8 +960,9 @@ def fx_tabs(fx, action, n, stay=False):
         else:
             fx = dict(fx, tabs=[t for t in fx["tabs"] if t["tab"] != tid])
         current = fx["current"]
-    if fx["tabs"]:
-        # (a tab's title and address carry text too: a list counts as a page read, for every tab it names)
+    if fx["tabs"] and os.environ.get("FALKEN_OWN") != "1":
+        # (a tab's title and address carry text too: a list counts as a page read, for every tab it names; the
+        # chat's own list, which the model is not shown, does not)
         from falken import host as falken_host
         for t in fx["tabs"]:
             falken_host.note_firefox_page(origin(t["url"]))
@@ -1875,10 +1876,10 @@ PAY_WORDS = {
           r"transferència|envia diners",
     "de": r"kauf abschliessen|bestellung aufgeben|bezahlen|jetzt bezahlen|zahlen|zahlung|kaufen|jetzt kaufen|bestellen|jetzt bestellen|"
           r"zahlungspflichtig bestellen|zur kasse|abonnieren|spenden|jetzt buchen|geld senden|überweisen|überweisung",
-    "it": r"completa (l['’])?ordine|paga|paga ora|pagamento|acquista|acquista ora|compra ora|completa (l['’])?acquisto|effettua (l['’])?ordine|"
+    "it": r"effettua il pagamento|vai alla cassa|completa (l['’])?ordine|paga|paga ora|pagamento|acquista|acquista ora|compra ora|completa (l['’])?acquisto|effettua (l['’])?ordine|"
           r"invia ordine|ordina ora|conferma (l['’])?ordine|procedi all['’](acquisto|ordine)|alla cassa|abbonati|"
           r"fai una donazione|dona ora|prenota ora|bonifico|trasferisci|invia denaro",
-    "pt": r"fechar (o )?pedido|compre|compre agora|pague|pagamento|finalizar (a )?compra|fazer (o )?pedido|finalizar (o )?pedido|encomendar|assinar|"
+    "pt": r"finalizar (o )?pagamento|fechar (o )?pedido|compre|compre agora|pague|pagamento|finalizar (a )?compra|fazer (o )?pedido|finalizar (o )?pedido|encomendar|assinar|"
           r"assine|subscrever|doar|reservar agora|enviar dinheiro",
 }
 PAY_PATH = re.compile(r"(checkout|payment|/pay\b|/buy\b|purchase|/order\b|/orders\b|billing|subscribe|donat)", re.I)
@@ -1904,18 +1905,18 @@ SEND_WORDS = {
 }
 DELETE_WORDS = {
     "en": r"destroy|uninstall|close (my |your )?account|move to (the )?(trash|bin)|empty (the )?(trash|bin|spam)|delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)",
-    "es": r"elimínalo|bórralo|anular (la )?suscripción|dar de baja|quitar|quita|mover a la papelera|vaciar (la )?papelera|eliminar|elimina|borrar|borra|suprimir|suprime|descartar|descarta|papelera|darse de baja|darme de baja|"
+    "es": r"cerrar (la |mi |tu )?cuenta|elimínalo|bórralo|anular (la )?suscripción|dar de baja|quitar|quita|mover a la papelera|vaciar (la )?papelera|eliminar|elimina|borrar|borra|suprimir|suprime|descartar|descarta|papelera|darse de baja|darme de baja|"
           r"date de baja|cancelar (mi |la |tu |su )?(cuenta|suscripción|pedido)",
-    "fr": r"retirer|retirez|mettre à la corbeille|vider la corbeille|désinstaller|supprimer|supprimez|effacer|effacez|jeter|corbeille|se désabonner|me désabonner|désabonner|"
+    "fr": r"fermer (mon |ma |votre |le )?compte|retirer|retirez|mettre à la corbeille|vider la corbeille|désinstaller|supprimer|supprimez|effacer|effacez|jeter|corbeille|se désabonner|me désabonner|désabonner|"
           r"se désinscrire|résilier|annuler (mon |ma |votre |le |la |l['’])?(compte|abonnement|commande)",
-    "ca": r"treu|treure|elimineu|esborreu|moure a la paperera|buida la paperera|desinstal·la|eliminar|elimina|esborrar|esborra|suprimir|suprimeix|descartar|descarta|paperera|dona['’]t de baixa|"
+    "ca": r"tanca (el meu |el )?compte|treu|treure|elimineu|esborreu|moure a la paperera|buida la paperera|desinstal·la|eliminar|elimina|esborrar|esborra|suprimir|suprimeix|descartar|descarta|paperera|dona['’]t de baixa|"
           r"donar-se de baixa|donar-me de baixa|"
           r"cancel·la(r)? (el meu |la meva |el |la |l['’])?(compte|subscripció|comanda)",
     "de": r"(konto|profil) schliessen|in den papierkorb( verschieben)?|papierkorb leeren|deinstallieren|löschen|entfernen|verwerfen|papierkorb|abbestellen|stornieren|"
           r"(konto|abo|abonnement|bestellung|mitgliedschaft) (kündigen|stornieren)|kündigen",
     "it": r"chiudi (il )?(conto|account)|eliminalo|cancellalo|disinstalla|sposta nel cestino|svuota (il )?cestino|elimina|eliminare|cancella|cancellare|rimuovi|rimuovere|scarta|cestina|cestino|disiscriviti|disdici|"
           r"annulla (l['’])?(account|iscrizione|abbonamento|ordine)",
-    "pt": r"encerrar (a |minha )?conta|mover para a lixeira|esvaziar a lixeira|desinstalar|eliminar|elimine|excluir|exclua|apagar(?! (el |la |o )?(servidor|equipo|sistema|dispositivo))|apague|remover|remova|descartar|lixeira|"
+    "pt": r"fechar (a |minha |a minha )?conta|encerrar (a |minha )?conta|mover para a lixeira|esvaziar a lixeira|desinstalar|eliminar|elimine|excluir|exclua|apagar(?! (el |la |o )?(servidor|equipo|sistema|dispositivo))|apague|remover|remova|descartar|lixeira|"
           r"cancelar (a |o |minha |meu )?(conta|assinatura|subscrição|inscrição|pedido|encomenda)|"
           r"anular (a )?(subscrição|inscrição|encomenda)",
 }
@@ -1924,18 +1925,18 @@ DELETE_WORDS = {
 # Buttons that give a permission or approve something, and buttons that stop, restart or reset something: asked always,
 # as sending and deleting are.
 GRANT_WORDS = {
-    "en": r"add (an? )?(new )?ssh key|allow|allow all|grant|grant access|accept|accept all|permit|merge|invite|add (a )?forwarding address|"
+    "en": r"give access|add (an? )?(new )?ssh key|allow|allow all|grant|grant access|accept|accept all|permit|merge|invite|add (a )?forwarding address|"
           r"approve|agree|i agree|authori[sz]e|share access|make (it )?public",
-    "es": r"permitir|permite|conceder( acceso)?|dar acceso|aceptar|acepta|aceptar todo|acepto|de acuerdo|fusionar|"
+    "es": r"dar permiso|permitir|permite|conceder( acceso)?|dar acceso|aceptar|acepta|aceptar todo|acepto|de acuerdo|fusionar|"
           r"invitar|invita|añadir (una )?dirección de reenvío|aprobar|aprueba|autorizar|autoriza|compartir acceso|"
           r"hacer públic[oa]",
     "fr": r"donner (l['’])?accès|donnez accès|autoriser|autorisez|accorder( l['’]accès)?|accepter|acceptez|tout accepter|permettre|fusionner|inviter|"
           r"invitez|ajouter une adresse de transfert|approuver|j['’]accepte|d['’]accord|partager l['’]accès|"
           r"rendre public",
-    "ca": r"permet|permetre|concedir( accés)?|concedeix|dona accés|accepta|acceptar|accepta-ho tot|accepto|"
+    "ca": r"autoritzeu|permet|permetre|concedir( accés)?|concedeix|dona accés|accepta|acceptar|accepta-ho tot|accepto|"
           r"d['’]acord|fusiona|fusionar|convida|convidar|afegeix (una )?adreça de reenviament|aprova|aprovar|"
           r"autoritza|autoritzar|comparteix (l['’])?accés|fes(-ho)? públic|fer públic",
-    "de": r"gestatten|erlauben|zulassen|gewähren|zugriff gewähren|akzeptieren|alle akzeptieren|annehmen|zusammenführen|einladen|"
+    "de": r"(ich )?stimme zu|gestatten|erlauben|zulassen|gewähren|zugriff gewähren|akzeptieren|alle akzeptieren|annehmen|zusammenführen|einladen|"
           r"weiterleitungsadresse hinzufügen|genehmigen|zustimmen|einverstanden|autorisieren|freigeben|"
           r"zugriff freigeben|öffentlich machen",
     "it": r"abilita|abilitare|consenti|consentire|permetti|concedi( accesso)?|accetta|accettare|accetta tutto|accetto|d['’]accordo|"
@@ -1946,36 +1947,47 @@ GRANT_WORDS = {
           r"partilhar acesso|compartilhar acesso|tornar públic[oa]",
 }
 STOP_WORDS = {
-    "en": r"stop|make (it )?private|restart|reboot|shut ?down|power off|reset|revoke|disable|deactivate|terminate|suspend|wipe|format|"
+    "en": r"turn off|(sign|log)[ -]?out|stop|make (it )?private|restart|reboot|shut ?down|power off|reset|revoke|disable|deactivate|terminate|suspend|wipe|format|"
           r"stop (the )?(server|instance|service)|(sign|log) out (everywhere|of all( (devices|sessions))?|all devices)",
-    "es": r"detener|detén|reiniciar|reinicia|apagar (el |la )?(servidor|equipo|sistema|dispositivo)|apagar equipo|restablecer|"
+    "es": r"cerrar sesión|detener|detén|reiniciar|reinicia|apagar (el |la )?(servidor|equipo|sistema|dispositivo)|apagar equipo|restablecer|"
           r"restablece|revocar|revoca|desactivar|desactiva|deshabilitar|suspender|suspende|formatear|"
           r"detener (el )?(servidor|servicio)|cerrar todas las sesiones|cerrar sesión en todos( los dispositivos)?",
-    "fr": r"arrêter|arrêtez|redémarrer|redémarrez|éteindre|réinitialiser|réinitialisez|révoquer|désactiver|désactivez|suspendre|"
+    "fr": r"se déconnecter|arrêter|arrêtez|redémarrer|redémarrez|éteindre|réinitialiser|réinitialisez|révoquer|désactiver|désactivez|suspendre|"
           r"formater|arrêter (le )?(serveur|service)|se déconnecter partout|déconnecter tous les appareils",
-    "ca": r"atura|atureu|aturar|reinicia|reiniciar|apaga (el |l['’])?(servidor|equip|sistema|dispositiu)|restableix|restablir|revoca|"
+    "ca": r"tanca (la )?sessió|atura|atureu|aturar|reinicia|reiniciar|apaga (el |l['’])?(servidor|equip|sistema|dispositiu)|restableix|restablir|revoca|"
           r"revocar|desactiva|desactivar|inhabilita|suspèn|suspendre|formata|formatar|atura (el )?(servidor|servei)|"
           r"tanca (la )?sessió a tot arreu|tanca totes les sessions",
-    "de": r"stoppen|neu starten|neustarten|neustart|herunterfahren|ausschalten|zurücksetzen|widerrufen|deaktivieren|"
+    "de": r"abmelden|beenden|stoppen|neu starten|neustarten|neustart|herunterfahren|ausschalten|zurücksetzen|widerrufen|deaktivieren|"
           r"suspendieren|formatieren|server stoppen|instanz beenden|überall abmelden|von allen geräten abmelden",
-    "it": r"resetta|riavvia|riavviare|spegni|arresta|reimposta|azzera|revoca|revocare|disattiva|disattivare|disabilita|"
+    "it": r"disconnetti|resetta|riavvia|riavviare|spegni|arresta|reimposta|azzera|revoca|revocare|disattiva|disattivare|disabilita|"
           r"sospendi|formatta|disconnetti ovunque|esci da tutti i dispositivi",
-    "pt": r"apagar (o )?(servidor|equipo|sistema|dispositivo)|reiniciar|reinicie|desligar|redefinir|repor|revogar|revogue|desativar|desative|desactivar|suspender|"
+    "pt": r"(terminar|encerrar) sessão|apagar (o )?(servidor|equipo|sistema|dispositivo)|reiniciar|reinicie|desligar|redefinir|repor|revogar|revogue|desativar|desative|desactivar|suspender|"
           r"formatar|encerrar (o )?servidor|terminar todas as sessões|sair de todos os dispositivos",
 }
 
 
-# How a label is read. A risk word counts only where it is the label's action: at its start (after "yes", "now" and
-# the like), at the start of a part of it ("Confirm and pay"), or, in German, at its end ("Konto löschen"); never any
-# word inside a longer label ("View post"). Both sides are folded: case, accents (ä also as "ae"), soft hyphens and
-# zero-width characters do not count.
+# How an element's words are read. Two rules:
+#  - a BUTTON: a risk word anywhere in its own words asks, except a whole label of the short plain table below;
+#  - a LINK: most are navigation, so a risk word counts only where it is the label's action: at its start (after
+#    "yes", "now" and the like), at the start of a part of it ("Confirm and pay"), or, in German, at its end.
+# Both sides are folded: case, accents (ä also as "ae"), soft hyphens, zero-width characters and, inside a word that
+# mixes alphabets, Cyrillic and Greek letters that look Latin do not count; nor does a space put inside a risk word.
+LOOKALIKES = str.maketrans("аеорсхуіѕјԁһոɡαονρειτυχκ", "aeopcxyisjdhngaovpeituxk")
+
+
+def latin(word):
+    if any("a" <= c <= "z" for c in word) and any("\u0370" <= c <= "\u04ff" or c == "\u0578" for c in word):
+        return word.translate(LOOKALIKES)
+    return word
+
+
 def fold(text, german=False):
     t = unicodedata.normalize("NFKC", str(text or ""))
     t = "".join(c for c in t if unicodedata.category(c) != "Cf").lower().replace("ß", "ss").replace("’", "'")
     if german:
         t = t.replace("ä", "ae").replace("ö", "oe").replace("ü", "ue")
     t = "".join(c for c in unicodedata.normalize("NFD", t) if unicodedata.category(c) != "Mn")
-    return " ".join(t.split())
+    return " ".join(latin(w) for w in t.split())
 
 
 FILLERS = (r"(?:(?:yes|ok|okay|please|click here to|click to|tap to|now|just|also|permanently|instant|instantly|quick|"
@@ -1983,8 +1995,8 @@ FILLERS = (r"(?:(?:yes|ok|okay|please|click here to|click to|tap to|now|just|als
            r"[\s,!]+)*")
 PART = re.compile(r"[,;:.!?()\[\]|/+&–—]|\s-\s|(?<![\w'])(?:and|y|et|und|e)(?![\w'])")
 
-# Buttons that are a bin or a sending arrow and nothing else
-ICONS = {"delete": "\U0001F5D1\U0001F6AE", "send": "\U0001F4E4\U0001F4E8"}
+# Buttons that are a picture of a bin, a sending arrow, an envelope or a card
+ICONS = {"spend": "\U0001F4B3", "delete": "\U0001F5D1\U0001F6AE", "send": "\U0001F4E4\U0001F4E8\u2709\U0001F4E7"}
 
 # Whole labels that hold a risk word and are navigation (a trailing count or arrow is not part of them). The cookie
 # banner's "accept" is one on the Falken browser (on Firefox every press is asked anyway).
@@ -1992,9 +2004,9 @@ PLAIN_LABELS = [
     r"(continue|keep) (reading|shopping|browsing)", r"(seguir|continuar) (leyendo|comprando|navegando)",
     r"continu(er|ez) (a lire|la lecture|mes achats)", r"continua (a leggere|gli acquisti|llegint|comprant)",
     r"continuar (a ler|a comprar|llegint)", r"weiter zur? (nachsten |naechsten )?seite( \d+)?", r"\d+ antworten",
-    r"jeter un (coup d')?(oeil|œil)", r"post comments?", r"comments? feed",
+    r"jeter un (coup d')?(oeil|œil)", r"view post", r"post comments \(\d+\)", r"comments? feed",
     r"(payment|purchase|order|subscription|billing) (methods?|history|options|details|information|info|settings|"
-    r"policy|status)",
+    r"policy|status)", r"(historial|metodos) de (compras|pago)", r"export format",
     r"(reset|clear) (all )?(the )?filters?", r"(restablecer|borrar|limpiar|quitar) (todos )?(los )?filtros",
     r"(reinitialiser|effacer|supprimer) (tous )?(les )?filtres", r"(restableix|esborra|neteja) (tots )?(els )?filtres",
     r"filter (zurucksetzen|zuruecksetzen|loschen|loeschen)", r"(reimposta|azzera|cancella|rimuovi) (tutti )?(i )?filtri",
@@ -2002,24 +2014,29 @@ PLAIN_LABELS = [
     r"(accept|allow)( all)?( the)? cookies( and (close|continue))?", r"accept all( and (close|continue))?",
     r"aceptar (todo|todas|cookies|las cookies|todas las cookies)", r"permitir (todas las |las )?cookies",
     r"tout accepter", r"accepter( tout| les cookies| tous les cookies)", r"autoriser (les|tous les) cookies",
-    r"accetta (tutto|tutti|i cookie|cookie|tutti i cookie)", r"(alle )?(cookies )?akzeptieren alle",
+    r"accetta (tutto|tutti|i cookie|cookie|tutti i cookie)",
     r"alle( cookies)? akzeptieren", r"cookies akzeptieren", r"accepta(-ho)? tot", r"accepta (les )?(galetes|cookies)",
     r"aceitar (tudo|todos|cookies|os cookies|todos os cookies)",
 ]
 PLAIN_LABEL = re.compile("|".join(f"(?:{p})" for p in PLAIN_LABELS))
-# A bin's name alone on a link is the folder of that name; on a button it is what moves something there
-FOLDERS = {"trash", "bin", "papelera", "corbeille", "paperera", "papierkorb", "cestino", "lixeira"}
+# Links only: whole labels that lead somewhere, and a bin's name, which is the folder of that name
+LINK_PLAIN = {"payment", "continue", "share price", "format guide", "pago seguro", "weiter", "fragen und antworten",
+              "flecken entfernen", "continua", "avancar",
+              "trash", "bin", "papelera", "corbeille", "paperera", "papierkorb", "cestino", "lixeira"}
 
 CLASSES = (("spend", PAY_WORDS), ("delete", DELETE_WORDS), ("stop", STOP_WORDS), ("grant", GRANT_WORDS),
            ("send", SEND_WORDS))
 
 
 def rules(german):
-    """[(risk, at the start of a part, at the end of a German label)], the words folded."""
-    return [(risk,
-             re.compile(FILLERS + "(?:" + "|".join(fold(w, german) for w in table.values()) + r")(?!\w)"),
-             re.compile(r"(?<![\w'-])(?:" + fold(table["de"], german) + r")[^\w]*$"))
-            for risk, table in CLASSES]
+    """[(risk, anywhere, at the start of a part, at the end of a German label)], the words folded."""
+    out = []
+    for risk, table in CLASSES:
+        words = "|".join(fold(w, german) for w in table.values())
+        out.append((risk, re.compile(r"(?<!\w)(?:" + words + r")(?!\w)"),
+                    re.compile(FILLERS + "(?:" + words + r")(?!\w)"),
+                    re.compile(r"(?<![\w'-])(?:" + fold(table["de"], german) + r")[^\w]*$")))
+    return out
 
 
 RULES = ((False, rules(False)), (True, rules(True)))
@@ -2032,55 +2049,81 @@ def text_risks(text, link=False):
         t = fold(text, german)
         core = re.sub(r"(\s*\(\d+\)|[\s.>›»→]+)+$", "", t)
         core = re.sub(r"^[^\w]+", "", core)
-        if PLAIN_LABEL.fullmatch(core) or (link and core in FOLDERS):
+        counted = re.sub(r"[\s.>›»→]+$", "", re.sub(r"^[^\w]+", "", t))
+        if PLAIN_LABEL.fullmatch(core) or PLAIN_LABEL.fullmatch(counted) or (link and core in LINK_PLAIN):
             continue
         parts = [re.sub(r"^[^\w]+", "", p) for p in [t] + PART.split(t) if p]
-        for risk, start, end in table:
-            if any(start.match(p) for p in parts) or (len(core.split()) <= 5 and end.search(core)):
+        tokens = t.split()[:40]
+        # (a risk word with spaces put inside it: "De lete"; on a link, only at the label's start)
+        joined = ["".join(tokens[i:j]) for i in range(1 if link else len(tokens))
+                  for j in range(i + 2, min(len(tokens), i + 8) + 1)]
+        for risk, anywhere, start, end in table:
+            if link:
+                hit = any(start.match(p) for p in parts) or (len(core.split()) <= 5 and end.search(core))
+            else:
+                hit = anywhere.search(t)
+            if hit or any(anywhere.fullmatch(w) for w in joined):
                 found.add(risk)
         found.update(risk for risk, icons in ICONS.items() if any(c in t for c in icons))
     return found
 
 
+# An element's own words, as the reader sends them (never the page's title)
+OWN_WORDS = ("label", "whole", "aria", "labelledby", "title", "alt")
+
+
 def words_risk(p, link=False):
-    """The risk the element's own words name (its visible text, its aria-label, its title attribute; never the
-    page's title), or None for a plain one."""
+    """The risk the element's own words name, or None for a plain one."""
     found = set()
-    for key in ("label", "aria", "title"):
+    for key in OWN_WORDS:
         found |= text_risks(p.get(key), link)
     return next((risk for risk, _ in CLASSES if risk in found), None)
 
 
-# The path words of a link's address that do something when it is opened: a part of the path that is one of them, or
-# begins with one ("delete-account", "confirm_email"), or is one written apart ("sign-out").
+def judged_words(p, risk, link=False):
+    """For the question: when the words that made it ask are not the ones on show, those too."""
+    if risk in text_risks(p.get("label"), link):
+        return ""
+    for key, how in (("aria", 'named "{}" for screen readers'), ("labelledby", 'named "{}" for screen readers'),
+                     ("title", 'with the hint "{}"'), ("alt", 'its picture says "{}"'),
+                     ("whole", 'its whole text is "{}"')):
+        if risk in text_risks(p.get(key), link):
+            return " — " + how.format(shown(p.get(key), 200))
+    return ""
+
+
+# The path words of a link's address that do something when it is opened. One counts only as a whole segment among
+# the last two ("sign-out" and "sign_out" are whole), as the value of a key that names an action, or the same in a
+# route after "#".
 PATH_WORDS = {
-    "spend": "pay checkout buy purchase pagar payer bezahlen paga comprar",
-    "delete": "delete remove destroy unsubscribe uninstall deletar eliminar borrar supprimer loeschen loschen "
-              "entfernen elimina cancella excluir apagar desinscription desabonnement abbestellen disiscrivi",
+    "spend": "pay checkout buy purchase donate subscribe pagar payer bezahlen paga comprar donar spenden",
+    "delete": "delete remove destroy close cancel unsubscribe uninstall deletar eliminar borrar baja supprimer loeschen "
+              "loschen entfernen kuendigen kundigen elimina cancella excluir apagar desinscription desabonnement "
+              "abbestellen disiscrivi",
     "stop": "logout signout logoff signoff revoke disable deactivate restart reboot reset terminate suspend "
             "cerrarsesion deconnexion abmelden esci sair sortir",
     "grant": "accept confirm approve merge authorize authorise allow grant invite aceptar confirmar aceitar accepter "
              "confirmer bestaetigen bestatigen conferma accetta acceptar",
 }
-PATH_PLAIN = {"mergerequests", "resetfilters", "paymentmethods"}
+ACTION_KEYS = ("action", "mode", "op", "do", "cmd", "task")
 
 
 def path_risk(url):
     try:
         u = urllib.parse.urlsplit(url)
-        names = urllib.parse.unquote(u.path).split("/")
-        names += [v for k, v in urllib.parse.parse_qsl(u.query) if k.lower() in ("action", "do", "op", "cmd")]
+        routes, queries = [u.path], [u.query]
+        if u.fragment.startswith(("/", "!/")):
+            inner = urllib.parse.urlsplit(u.fragment.lstrip("!"))
+            routes.append(inner.path)
+            queries.append(inner.query)
+        names = [n for r in routes for n in [s for s in urllib.parse.unquote(r).split("/") if s][-2:]]
+        names += [v for q in queries for k, v in urllib.parse.parse_qsl(q) if k.lower() in ACTION_KEYS]
     except ValueError:
         return None
     found = set()
     for name in names:
-        name = re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", name)
-        parts = [p for p in re.split(r"[^a-z0-9]+", fold(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name))) if p]
-        if not parts or "".join(parts) in PATH_PLAIN:
-            continue
-        for risk, words in PATH_WORDS.items():
-            if {parts[0], "".join(parts)} & set(words.split()):
-                found.add(risk)
+        word = re.sub(r"[^a-z0-9]", "", fold(re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", name)))
+        found.update(risk for risk, words in PATH_WORDS.items() if word in words.split())
     return next((risk for risk, _ in CLASSES if risk in found), None)
 
 
@@ -2143,13 +2186,14 @@ def fields_total(p):
 def press_words(p, risk, page_url):
     where = site(page_url) or "this page"
     label = element_name(p, "the button")
+    also = judged_words(p, risk)
     fields = ordered_fields(p)
     if p.get("kind") == "submit" and risk in ("send", "spend"):
         action = str(p.get("action") or page_url)
         to = site(action) or where
         total = fields_total(p)
         shown_now = fields[:FIELDS_SHOWN]
-        s = f"Press '{label}' on {where}: it sends the form to {to} ({shown(action, 120)}, " \
+        s = f"Press '{label}'{also} on {where}: it sends the form to {to} ({shown(action, 120)}, " \
             f"{str(p.get('method') or 'get').upper()})"
         if shown_now:
             s += f" with {total} field{'s' if total != 1 else ''}: " + "; ".join(field_text(f) for f in shown_now)
@@ -2160,12 +2204,12 @@ def press_words(p, risk, page_url):
         if risk == "spend":
             s += " It looks like a payment."
         return s
-    return f"Press '{label}' on {where}." + SENTENCES.get(risk, "")
+    return f"Press '{label}'{also} on {where}." + SENTENCES.get(risk, "")
 
 
 def element_name(p, other):
     """The element as a question names it: its visible text; its aria-label or title when that is empty or an icon."""
-    texts = [str(p.get(k) or "") for k in ("label", "aria", "title")]
+    texts = [str(p.get(k) or "") for k in ("label", "aria", "labelledby", "title", "alt")]
     name = next((t for t in texts if re.search(r"\w", t)), "") or next((t for t in texts if t.strip()), other)
     return shown(name, 60)
 
@@ -2299,7 +2343,8 @@ def preview_follow(n, new_tab=False, url=None):
     risk = next((r for r, _ in CLASSES if r in found), "read")
     will = f"open {href}" + (" in a new tab" if new_tab else "")
     if risk != "read":
-        will = f"Follow '{element_name(it, 'the link')}': {will}." + SENTENCES[risk]
+        also = judged_words(it, risk, link=True) if words_risk(it, link=True) == risk else ""
+        will = f"Follow '{element_name(it, 'the link')}'{also}: {will}." + SENTENCES[risk]
     return ok({"url": href, "search": False, "same_site": same_site(href, here), "site": site(href),
                "from_site": site(here), "will": will, "risk": risk,
                "args": {"n": n, "url": url or href, **({"new_tab": True} if new_tab else {})}})
@@ -2422,9 +2467,20 @@ def keep_listed(ids):
 
 
 def preview_tabs(switch=None, close=None, screen=False):
-    """The risk of this call: a list reads; on Firefox a switch or a close changes the person's own browser."""
-    changes = switch is not None or close is not None
-    return ok({"risk": "modify" if changes and on_firefox() else "read"})
+    """The risk of this call: a list reads; on Firefox a switch or a close acts in the person's own browser and is
+    asked always, as a press there is (risk send)."""
+    action, n = ("Switch to", switch) if switch is not None else ("Close", close)
+    if n is None or not on_firefox():
+        return ok({"risk": "read"})
+    fx = in_use(need_page=False)[1]
+    ids = [t["tab"] for t in fx["tabs"]]
+    if not 1 <= n <= len(ids):
+        raise BrowserError("NO_SUCH_TAB", f"There are {len(ids)} tabs: browser.tabs lists them.", {"tab": n})
+    if tabs_stale(ids):
+        raise BrowserError("TABS_CHANGED", TABS_CHANGED, {"tab": n})
+    t = fx["tabs"][n - 1]
+    return ok({"risk": "send", "will": f"{action} tab {n} of your Firefox: '{shown(t['title'], 80)}' "
+                                       f"({shown(t['url'], 160)})."})
 
 
 @app.capability(
