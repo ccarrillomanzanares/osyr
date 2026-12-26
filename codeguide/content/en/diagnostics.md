@@ -31,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: b10653e7
+commit: a28f6915
 ---
 
 ## Why this piece exists {#why}
@@ -316,7 +316,7 @@ browser answers `PAGE_NOT_READY` (its engine is still starting), the page usuall
 `read_until` reads it again for up to `READY_WAIT` (150 seconds) until the page's own words are there. A browser that
 is not open, an error page or a page that never comes still fail.
 
-The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check until the page reports the sound (at most `SOUND_WAIT` = 20 seconds after the press; "AUDIO blocked" fails at once), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
+The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check asks the person to click "Play sound" on the page (the browser starts sound only after a real click), waits at most `CLICK_WAIT` = 90 seconds for it and then at most `SOUND_WAIT` = 20 seconds for the sound ("AUDIO blocked" fails at once; no click, or `--auto`, is `skip`), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
 
 ## The problem report: `osyr-diag` {#diag}
 
