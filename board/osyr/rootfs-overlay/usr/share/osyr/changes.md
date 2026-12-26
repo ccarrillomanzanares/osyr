@@ -1,7 +1,7 @@
 # OSYR: what each version brought
 
 
-## v0.76.0 — DATE-AT-RELEASE
+## v0.76.0 — 2026-12-26
 ### changes
 - If Firefox was open, it opens again when you log in, after your terminals and the assistant's windows, and its windows go back to their desktops. Firefox brings back its own tabs, if it is set to. Nothing of what was in it is kept: no address and no title.
 - Once the second browser, Firefox, is installed, it is your browser. "Open the browser", Super+O, Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system open it, starting it if it is closed. Without Firefox, or when it cannot be used, the built-in browser does this as before. What you type in a window of the built-in browser or in its tab bar stays there.
