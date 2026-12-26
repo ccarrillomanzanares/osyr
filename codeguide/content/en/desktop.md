@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: f51e0b54
+commit: 6032b789
 ---
 
 ## Why this piece exists {#why}
@@ -162,13 +162,14 @@ locked screen. Switches and failures are traced as `alttab`, never with a window
 floating or full screen as they were. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} is both the
 service (`osyr ui restore watch`, started by sway) and the command. It is on unless the person turns it off.
 
-It restores two kinds of window: **terminals** with the person's shell (each in its folder) and the windows of the
+It restores three kinds of window: **terminals** with the person's shell (each in its folder) and the windows of the
 **Falken applications** that have a view (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
+**The third kind: Firefox** (new in v0.76.0). Of it only this is kept: that it was open, and for each of its windows the desktop, order, floating, full screen and focus; no screen, title, address or profile. It comes after the terminals and views: its launcher ([[the-box#other-browser]]) is started once, with no address, in its quiet mode, and told the first window's desktop when that is a number (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox reopens its own windows and tabs if the person set it so; once the launcher has ended, the new windows are moved to the kept desktops in the order they came, as far as there are both. It is not started while it runs already. If it is no longer installed, its windows are dropped without a notice.
+
 **What does not come back:** what was written or running in a terminal, unsaved text, calls, recordings, programs of
-the box and other programs, and a photo or a mail chosen by its number in a list. The browsers restore their own
-windows ([[the-box#other-browser]]) and the chat opens by itself.
+the box and other programs, and a photo or a mail chosen by its number in a list. The built-in browser is not opened from here (it restores its own tabs) and the chat opens by itself.
 
 | Command | What it does |
 | --- | --- |
@@ -201,8 +202,7 @@ seen: windows that close as the computer goes off are not the person's choice.
 4. A window that could not be opened is kept in a file apart and tried again at the next login or by `now`.
 
 :::why
-The file is treated as untrusted: whatever it says, only two things are ever started, each with a fixed argument list
-and no shell: OSYR's terminal, and a Falken view for one of the listed read requests. And if the desktop goes down
+The file is treated as untrusted: whatever it says, only three things are ever started, each with a fixed argument list and no shell: the launcher of the other browser, OSYR's terminal, and a Falken view for one of the listed read requests. And if the desktop goes down
 during a restore or within 30 seconds after it (`GUARD`), it is not repeated by itself at every login: a notice offers
 `osyr ui restore now`, and nothing is recorded until the person decides.
 :::
