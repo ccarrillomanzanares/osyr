@@ -781,7 +781,7 @@ class Keys:
         self.raw = False        # this reads key by key, and the terminal marks pastes
         self.saved = None
         self.line = ""          # begun, not finished with Enter
-        self.pasting = False    # between the marks of a paste
+        self.paste = editkeys.Paste()
         self.pasted = False     # a paste was dropped: the window says so
         self.note_until = 0.0
         self.escape = None      # the escape sequence being read
@@ -789,6 +789,21 @@ class Keys:
         self.tail = ""          # the end of what was pasted, to find its end mark
         self.signals = {}
         self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    @property
+    def pasting(self):
+        """Between the marks of a paste."""
+        return self.paste.open
+
+    def tell_dropped(self):
+        self.pasted = True
+        self.note_until = time.monotonic() + NOTE_TIME
+
+    def late(self):
+        """A paste whose end mark did not come in time is over: what comes now is typed, and the window says so."""
+        self.paste.late = False
+        self.escape = None
+        self.tell_dropped()
 
     def __enter__(self):
         if termios is None or os.environ.get("TERM", "dumb") in ("dumb", ""):
@@ -838,17 +853,24 @@ class Keys:
         if self.raw:
             self._write(text)
 
-    def feed(self, data):
-        """Bytes of one read in -> the lines finished with Enter."""
+    def feed(self, data, timed=True):
+        """Bytes of one read in -> the lines finished with Enter. timed=False: bytes read earlier (editkeys.fresh),
+        whose time has been watched already."""
         done = []
         now = time.monotonic()
+        if timed:
+            if self.paste.expired():
+                self.late()
+            if self.pasting and data == b"\x03":   # (pressed, not pasted: a paste does not come one such byte alone)
+                raise KeyboardInterrupt
+        self.paste.last = now
         if self.escape is not None and now - self.escape_at > ESCAPE_WAIT:
             self.escape = None
         for ch in self.decoder.decode(data):
             if self.pasting:
                 self.tail = (self.tail + ch)[-6:]
                 if self.tail == "\x1b[201~":
-                    self.pasting = False
+                    self.paste.end()
                 continue
             if ch == "\x1b":   # (it always starts anew: a sequence left unfinished never hides a paste's mark)
                 self.escape, self.escape_at = "", now
@@ -864,8 +886,9 @@ class Keys:
                     self.escape += ch
                     if len(self.escape) > 1 and (ch.isalpha() or ch == "~") or len(self.escape) > 8:
                         if self.escape == "[200~":
-                            self.pasting, self.pasted, self.tail = True, True, ""
-                            self.note_until = now + NOTE_TIME
+                            self.paste.begin()
+                            self.tail = ""
+                            self.tell_dropped()
                         self.escape = None
                     continue
             if ch in "\r\n":
@@ -890,8 +913,9 @@ class Keys:
 
     def read(self, secs):
         """Waits for keys -> the finished lines ([] when none), or None when nothing came."""
-        if not select.select([self.fd], [], [], editkeys.PASTE_QUIET if self.pasting else secs)[0]:
-            self.pasting = False
+        if not select.select([self.fd], [], [], min(self.paste.left(), secs) if self.pasting else secs)[0]:
+            if self.paste.expired():
+                self.late()
             return None
         data = os.read(self.fd, 1024)
         return self.feed(data) if data else None
@@ -956,9 +980,15 @@ def _window(keys, run):
         early = []
         if changed:
             taken = bytearray()
-            if not question or editkeys.fresh(keys.fd, taken=taken):
+            paste = editkeys.Paste()   # (one wait for a paste, shared: what fresh waited out is not waited again)
+            if keys.pasting:
+                paste.open, paste.began, paste.last = True, keys.paste.began, keys.paste.last
+            if not question or editkeys.fresh(keys.fd, taken=taken, paste=paste):
                 asked = question
-            done = keys.feed(bytes(taken))
+            done = keys.feed(bytes(taken), timed=False)
+            if paste.late:
+                keys.paste.end()
+                keys.late()
             early, keys.line = typed_before(keys.line, done, answers)
         if text != last or (changed and question == asked):
             keys.redraw(text)

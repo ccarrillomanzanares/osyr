@@ -12,11 +12,14 @@ other key does nothing; Esc or q cancels). Only the letter goes back. No passwor
 What was typed before the window came up is thrown away, and keys are not taken for the first half second, so an
 Enter meant for the page cannot confirm here.
 """
+import contextlib
 import json
 import os
+import signal
 import socket
 import sys
 import termios
+import threading
 import time
 import tty
 
@@ -111,22 +114,88 @@ def show(question):
     sys.stdout.flush()
 
 
-def wait_key(keys, fd=0):
-    """The letter pressed (one of keys), or None for Esc, q, Ctrl+C or the end of input."""
+@contextlib.contextmanager
+def marked_pastes(out):
+    """The terminal says what is a paste while a key is waited for in the vault's window; off again on every way out,
+    a signal that closes the window included."""
+    def gone(number, frame):
+        raise SystemExit(128 + number)
+
+    def write(text):
+        try:
+            out.write(text)
+            out.flush()
+        except (OSError, ValueError):
+            pass
+    was = {}
+    if threading.current_thread() is threading.main_thread():
+        was = {n: signal.signal(n, gone) for n in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        write("\x1b[?2004h")
+        yield
+    finally:
+        write("\x1b[?2004l")
+        for number, handler in was.items():
+            signal.signal(number, handler)
+
+
+def drop_paste(fd, got):
+    """A paste that begins in `got`, waited out: (what was typed before it, what came after its end mark, whether it
+    ended by time). None when Ctrl+C is pressed meanwhile, or the input ends."""
+    import select
+    paste = editkeys.Paste()
+    paste.begin()
+    start = got.find(editkeys.PASTE_START)
+    before, rest = got[:start], got[start + len(editkeys.PASTE_START):]
+    while True:
+        end = rest.find(editkeys.PASTE_END)
+        if end >= 0:
+            return before, rest[end + len(editkeys.PASTE_END):], False
+        if paste.expired():
+            return before, b"", True
+        if not select.select([fd], [], [], paste.left())[0]:
+            continue
+        more = os.read(fd, 1024)
+        if not more or more == b"\x03":
+            return None
+        paste.last = time.monotonic()
+        rest = rest[-5:] + more
+
+
+def wait_key(keys, fd=0, out=None):
+    """The letter pressed (one of keys), or None for Esc, q, Ctrl+C or the end of input. A paste is never the key."""
     old = termios.tcgetattr(fd)
+    out = out or sys.stdout
     try:
         tty.setraw(fd)
         termios.tcflush(fd, termios.TCIFLUSH)
         start = time.monotonic()
-        while True:
-            b = os.read(fd, 1)
-            if not b or b in (b"\x1b", b"\x03", b"\x04", b"q", b"Q"):
-                return None
-            if time.monotonic() - start < SETTLE:
-                continue
-            k = b.decode("ascii", "replace").upper()
-            if k in keys:
-                return k
+        with marked_pastes(out):
+            while True:
+                got = os.read(fd, 1024)
+                if not got:
+                    return None
+                typed, after, pasted = got, b"", False
+                if editkeys.PASTE_START in got:
+                    dropped = drop_paste(fd, got)
+                    if dropped is None:
+                        return None
+                    typed, after, late = dropped
+                    pasted = True
+                for part in (typed, after):
+                    for i in range(len(part)):
+                        b = part[i:i + 1]
+                        if b in (b"\x1b", b"\x03", b"\x04", b"q", b"Q"):
+                            return None
+                        if time.monotonic() - start < SETTLE:
+                            continue
+                        k = b.decode("ascii", "replace").upper()
+                        if k in keys:
+                            return k
+                if pasted:
+                    out.write("\r\n  " + ("The paste did not end" if late else "The pasted text was not taken")
+                              + ": press the key.\r\n")
+                    out.flush()
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
@@ -213,30 +282,32 @@ def wait_alone(keys, fd=0, focused=None, arm=None, out=None, other=False):
             began = time.monotonic()
             if not burst:
                 return None
-            while select.select([fd], [], [], ALONE)[0]:
+            while editkeys.PASTE_START not in burst and select.select([fd], [], [], ALONE)[0]:
                 more = os.read(fd, 64)
                 if not more:
                     return None
                 burst += more
-            if editkeys.PASTE_START in burst:   # (a paste answers nothing, nor any piece of it that comes later)
-                pasting, tail = editkeys.pasting_after(False, burst), burst[-5:]
-                while pasting and select.select([fd], [], [], editkeys.PASTE_QUIET)[0]:
-                    more = os.read(fd, 1024)
-                    if not more:
-                        return None
-                    pasting = editkeys.pasting_after(pasting, tail + more)
-                    tail = (tail + more)[-5:]
-                quiet_since = time.monotonic()
-                continue
+            pasted = editkeys.PASTE_START in burst
+            if pasted:   # (a paste answers nothing, nor any piece of it that comes later; what is around it counts)
+                dropped = drop_paste(fd, burst)
+                if dropped is None:
+                    return None
+                burst = dropped[0] + dropped[1]
+                if dropped[2]:
+                    say("the paste did not end: it was not taken; press one key alone")
+                    told = True
+                began = time.monotonic()
             if FOCUS_OUT in burst:
                 has_focus = False
             if FOCUS_IN in burst and FOCUS_OUT not in burst.split(FOCUS_IN)[-1]:
                 has_focus, quiet_since = True, began
             keys_pressed = burst.replace(FOCUS_IN, b"").replace(FOCUS_OUT, b"")
-            if not keys_pressed:
+            if not keys_pressed and not pasted:
                 continue
             if keys_pressed in (b"\x1b", b"\x03", b"\x04"):
                 return None
+            if pasted:
+                keys_pressed = b""
             armed = has_focus and began - quiet_since >= arm
             if armed and len(keys_pressed) == 1 and keys_pressed.decode("ascii", "replace").upper() in keys:
                 return keys_pressed.decode("ascii").upper()
@@ -272,7 +343,11 @@ def main(argv):
         question = json.loads(f.readline(65536).decode("utf-8"))
         show(question)
         keys = {str(c["key"]) for c in question.get("choices") or []}
-        key = wait_alone(keys) if question.get("action") == "send" else wait_key(keys)
+        if question.get("action") == "send":
+            with marked_pastes(sys.stdout):
+                key = wait_alone(keys)
+        else:
+            key = wait_key(keys)
         f.write(json.dumps({"key": key}).encode() + b"\n")
         f.flush()
     except (OSError, ValueError, KeyError, termios.error):

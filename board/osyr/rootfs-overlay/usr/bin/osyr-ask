@@ -116,13 +116,23 @@ class Window:
         self.streaming = False
         self.text, self.cursor = [], 0
         self.history = editkeys.History()   # (Ctrl+Z, Ctrl+Y)
-        self.pasting, self.cut = False, b""
+        self.paste, self.cut = editkeys.Paste(), b""
         self.question = None
         self.closed = False
         self.buf = b""
         self.pending = []          # messages read while a key was awaited
         self.decoder = codecs.getincrementaldecoder("utf-8")("ignore")
         self.resized = False
+
+    @property
+    def pasting(self):
+        """Between the marks of a paste."""
+        return self.paste.open
+
+    def late(self):
+        """The line that says a paste had no end."""
+        self.paste.late = False
+        self.items.append(["note", self.w("paste_late")])
 
     def w(self, key):
         return ask.words(self.lang)[key]
@@ -263,8 +273,12 @@ class Window:
         from osyr import editkeys
         from osyr.passwords import prompt
         # (what was typed or pasted before, and the rest of a paste, however slow, are not for it)
-        editkeys.fresh(self.fd_in, pasting=self.pasting)
-        self.pasting, self.cut = False, b""   # (the paste's end mark went with them: Enter must work afterwards)
+        editkeys.fresh(self.fd_in, paste=self.paste)
+        if self.paste.late:
+            self.late()
+            self.draw()
+        self.paste.end()   # (its end mark went with them: Enter must work afterwards)
+        self.cut = b""
         self.decoder.reset()
         q = self.question
         keys = {c["key"] for c in q["choices"]}
@@ -302,6 +316,11 @@ class Window:
     def keys(self, data):
         """Handles what the keyboard sent; returns False when the window is to close."""
         i = 0
+        if self.paste.expired():
+            self.late()
+        if data == b"\x03":   # (Ctrl+C pressed while a paste has not ended: it ends, and Ctrl+C does what it does)
+            self.paste.end()
+        self.paste.last = time.monotonic()
         data, self.cut = self.cut + data, b""
         while i < len(data):
             b = data[i:i + 1]
@@ -389,7 +408,7 @@ class Window:
             self.history.changed((list(self.text), self.cursor))
             del self.text[self.cursor]
         elif seq in (b"200~", b"201~"):   # (what is pasted comes between these two: one step for Ctrl+Z)
-            self.pasting = seq == b"200~"
+            self.paste.begin() if seq == b"200~" else self.paste.end()
             self.history.typing = False
 
     def escape(self):
