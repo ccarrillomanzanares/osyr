@@ -72,7 +72,7 @@ def site_pages():
             {"kind": "link", "label": "Delete repository", "href": "https://git.example/me/repo/delete"},
             {"kind": "link", "label": "Settings", "href": "https://git.example/users/sign_out"},
             {"kind": "link", "label": "", "aria": "Unsubscribe", "href": "https://git.example/me/notices"},
-            {"kind": "link", "label": "Docs", "href": "https://git.example/me/repo/how-to-delete-files"},
+            {"kind": "link", "label": "Docs", "href": "https://git.example/me/how-to-delete-files/intro"},
             {"kind": "link", "label": "Papelera", "href": "https://git.example/mail/folder"}]},
         "https://git.example/me/repo/delete": {"title": "Deleted", "text": "Gone.", "items": []},
         "https://shop.example/big": {"title": "Big", "text": "A form with many fields.", "items": [

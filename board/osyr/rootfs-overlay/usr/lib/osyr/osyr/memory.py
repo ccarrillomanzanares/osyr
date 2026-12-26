@@ -202,13 +202,14 @@ def saved_sites(messages):
 
 
 def note_read(msgs):
-    """Giving a saved conversation's text is a read of what it read: noted in the session's record."""
+    """Giving a saved conversation's text brings what it read: noted in the session's record, marked "~" (brought,
+    not read here: not saved with the conversation that gets it)."""
     sites = saved_sites(msgs)
     if sites:
         from . import falkencli
         host = falkencli.host()
         for s in sorted(sites):
-            host.note_firefox_page(s)
+            host.note_firefox_page("~" + s)
 
 
 def chat_load(name):

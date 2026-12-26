@@ -1362,6 +1362,21 @@ def asked_cases(env):
               and before == ([t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]), (r.code, r.data))
     check("asked: the question's words are the same on both", fx_will == will
           and will == "Press 'Show more' on shop.example.", (will, fx_will))
+    # The yes is for the tab at the address the question showed: gone elsewhere since, nothing is done
+    env.fox.add_tab("https://shop.example/prefs")
+    wait_for(lambda: len(B.fx_view()["tabs"]) >= 3, 3)
+    for cap, args in (("tabs", {"close": 2}), ("tabs", {"switch": 2})):
+        r = host._call(Client(), "browser", cap, args, None, None)
+        tid = B.fx_view()["tabs"][1]["tab"]
+        env.fox.ftabs[int(tid[1:])]["page"] = fake.Page("https://news.example/")
+        wait_for(lambda: B.fx_view()["tabs"][1]["url"] == "https://news.example/", 3)
+        before = [t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]
+        done = host._call(Client(), "browser", cap, args, r.confirm, None)
+        check(f"asked: firefox: {cap} {args} agreed to, then the tab went elsewhere: TABS_CHANGED, nothing done",
+              done.code == "TABS_CHANGED" and before == ([t["tab"] for t in B.fx_view()["tabs"]],
+                                                         B.fx_view()["current"]), (r.code, done.code, done.data))
+        env.fox.ftabs[int(tid[1:])]["page"] = fake.Page("https://shop.example/prefs")
+        wait_for(lambda: B.fx_view()["tabs"][1]["url"] == "https://shop.example/prefs", 3)
     env.stop_fox()
 
 

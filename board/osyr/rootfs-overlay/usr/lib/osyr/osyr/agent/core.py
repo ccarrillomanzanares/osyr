@@ -1004,9 +1004,13 @@ def browser_reached():
         return None
 
 
-WEB_ADDRESS = re.compile(r"https?://[^\s\"']+", re.I)
-# A name with a dot and an ending, a path and then a query or a fragment: an address written without its scheme
-BARE_ADDRESS = re.compile(r"(?<![\w@./:\\-])(?:[^\W_](?:[\w-]*[^\W_])?\.)+[^\W\d_]{2,}(?::\d+)?/[^\s\"']*[?#][^\s\"']*")
+# (an address ends at white space or a quote, and where the next one begins: each is judged alone)
+ADDRESS_REST = r"(?:(?!https?://)[^\s\"'])*"
+WEB_ADDRESS = re.compile(r"https?://" + ADDRESS_REST, re.I)
+# Written without its scheme: a name with a dot and an ending, or an IPv4 number, with or without "//" before it and a
+# path after it, then a query or a fragment that holds "=" ("example.com/about?" and "main.py/#12" are not one)
+BARE_ADDRESS = re.compile(r"(?<![\w@./:\\-])(?://)?(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[^\W_](?:[\w-]*[^\W_])?\.)+[^\W\d_]{2,})"
+                          r"(?::\d+)?(?:/[^\s\"'?#]*)?[?#](?:(?!https?://)[^\s\"'=])*=" + ADDRESS_REST)
 
 
 def argument_texts(value):
@@ -1025,7 +1029,7 @@ def web_addresses(value):
 
 def bare_addresses(value):
     """The addresses written without a scheme, as https ones."""
-    return ["https://" + a for t in argument_texts(value) for a in BARE_ADDRESS.findall(t)]
+    return ["https://" + a.lstrip("/") for t in argument_texts(value) for a in BARE_ADDRESS.findall(t)]
 
 
 def firefox_pages(since=None):
@@ -1199,7 +1203,9 @@ class Session:
         self.applications, self.withheld = set(), set()
         self.ever_used = set()
         self.fx_sites = set()
-        self.agreed = set()      # web addresses the person said yes to, exactly
+        self.fx_inherited = set()  # the same, brought by saved text (the note about the last chat, 'memory chat'):
+        #                            asked about as what was read, never saved with this conversation
+        self.agreed = set()      # (app, capability, exact address) the person said yes to
 
 
 # --- The agent ---------------------------------------------------------------------
@@ -1574,7 +1580,7 @@ class Agent:
         messages = self.with_digest(messages, sess.provider)
         if self.digest_goes(sess.provider) and getattr(self, "digest_sites", None):
             # (the note carries text of a saved conversation into this one: its doubt comes with it)
-            sess.fx_sites = getattr(sess, "fx_sites", set()) | self.digest_sites
+            sess.fx_inherited = getattr(sess, "fx_inherited", set()) | self.digest_sites
         messages = self.kept_here(messages, sess)
         if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
             messages = handover_view(messages, getattr(sess, "handover_task", ""))
@@ -2100,8 +2106,12 @@ class Agent:
         (firefox_pages() taken before the tool call). Not known: taken as read, with no site. It only grows."""
         now = firefox_pages(before[0]) if before else None
         sites = now[1] if now else [""]
-        if sites:
-            sess.fx_sites = getattr(sess, "fx_sites", set()) | set(sites)
+        read = {s for s in sites if not s.startswith("~")}
+        brought = {s[1:] for s in sites if s.startswith("~")}   # (memory.note_read)
+        if read:
+            sess.fx_sites = getattr(sess, "fx_sites", set()) | read
+        if brought:
+            sess.fx_inherited = getattr(sess, "fx_inherited", set()) | brought
 
     resumed_sites = staticmethod(memory.saved_sites)
 
@@ -2109,6 +2119,11 @@ class Agent:
         """Every way a saved conversation's messages are taken up (/resume, --continue) comes through here; the
         note about the last one (outgoing) and 'memory chat' use the same function (memory.saved_sites)."""
         sess.fx_sites = getattr(sess, "fx_sites", set()) | self.resumed_sites(messages)
+
+    @staticmethod
+    def firefox_doubt(sess):
+        """The sites of the pages read from Firefox whose text may be in this conversation: read here, or brought."""
+        return getattr(sess, "fx_sites", set()) | getattr(sess, "fx_inherited", set())
 
     @staticmethod
     def place(url):
@@ -2126,7 +2141,7 @@ class Agent:
         """Once a page was read from a Firefox tab (the person's own logins): can this address carry it away? It has
         a query or a fragment, or its scheme, host or port is not that of the page read (with pages of several sites
         read, any address is another site than one of them)."""
-        sites = getattr(sess, "fx_sites", None)
+        sites = self.firefox_doubt(sess)
         if not sites:
             return False
         here = self.place(url)
@@ -2137,7 +2152,7 @@ class Agent:
         every such address whole (a feed to add, a command, a note's text). An address the person agreed to in this
         conversation is not asked again. browser open, follow and download have their own question (address_asked).
         None, or the refusal."""
-        if not getattr(sess, "fx_sites", None):
+        if not self.firefox_doubt(sess):
             return None
         tool = (getattr(self.apps, "tools", None) or {}).get(name)
         words = []
@@ -2149,9 +2164,11 @@ class Agent:
             words = [w for w in str(args.get("command") or "").split() if w != "osyr"][:2]
         if words[:1] == ["browser"] and words[1:2] and words[1] in ("open", "follow", "download"):
             return None
+        # (a yes is for one tool's use of an address: saving it in a note does not let the browser open it)
+        use = (words[0], str(words[1]) if words[1:] else "") if words else (name, "")
         agreed = getattr(sess, "agreed", set())
         doubtful = [url for url in dict.fromkeys(web_addresses(args) + bare_addresses(args))
-                    if url not in agreed and self.leaves_firefox(url, sess)]
+                    if (*use, url) not in agreed and self.leaves_firefox(url, sess)]
         if not doubtful:
             return None
         one = len(doubtful) == 1
@@ -2160,7 +2177,7 @@ class Agent:
         answer, said = self.ui.ask("Let it be used?" if one else "Let them be used?")
         if answer == "no":
             return declined("using this address", said)
-        sess.agreed = agreed | set(doubtful)
+        sess.agreed = agreed | {(*use, url) for url in doubtful}
         return None
 
     def ask_address(self, url, why, sess=None, remember=True, also=""):
@@ -2186,11 +2203,16 @@ class Agent:
             return declined("opening this address", said)
         if keep:
             sess.sites = getattr(sess, "sites", set()) | {self.origin_of(url)}
-        if sess is not None:
-            sess.agreed = getattr(sess, "agreed", set()) | {url}
-            if also:
-                sess.answered = also  # (run_app: the host's own question, word for word this, is answered)
+        if sess is not None and also:
+            sess.answered = also  # (run_app: the host's own question, word for word this, is answered)
         return None
+
+    @staticmethod
+    def agreed_use(use, url, sess, refusal):
+        """A yes (no refusal) is kept for this tool's use of this exact address."""
+        if refusal is None and sess is not None:
+            sess.agreed = getattr(sess, "agreed", set()) | {(*use, url)}
+        return refusal
 
     def address_asked(self, app, capability, args, sess):
         """A Falken capability that opens a web address (falken/address: the browser's open and follow)
@@ -2212,8 +2234,9 @@ class Agent:
         if failure is not None:
             self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
             return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
-        if str((data or {}).get("url") or "") in getattr(sess, "agreed", ()):
-            return None  # (the person agreed to this exact address in this conversation: not asked again)
+        use = (app, capability)
+        if (*use, str((data or {}).get("url") or "")) in getattr(sess, "agreed", ()):
+            return None  # (the person agreed to this use of this exact address in this conversation)
         # (a follow the host asks about anyway: one question, with its words and the address's reason)
         also = str(data.get("will") or "") if data and app == "browser" and capability == "follow" \
             and data.get("risk") not in (None, "read") else ""
@@ -2223,7 +2246,8 @@ class Agent:
             # (before every exception below: a search, the page's own site, a site typed or agreed to earlier)
             url = str(data.get("url") or "")
             why = shellguard.site_doubt(url, getattr(sess, "said", None)) or "firefox"
-            return self.ask_address(url, why, sess, remember=False, **({"also": also} if also else {}))
+            return self.agreed_use(use, url, sess, self.ask_address(url, why, sess, remember=False,
+                                                                    **({"also": also} if also else {})))
         if not data or data.get("search") or data.get("same_site"):
             return None
         url = str(data.get("url") or "")
@@ -2231,7 +2255,9 @@ class Agent:
         if why and why != "odd" and not getattr(sess, "tainted", False) and self.plain_page(url) \
                 and self.origin_of(url) in getattr(sess, "sites", ()):
             return None  # (a page of a site the person agreed to open in this conversation)
-        return self.ask_address(url, why, sess, **({"also": also} if also else {})) if why else None
+        if not why:
+            return None
+        return self.agreed_use(use, url, sess, self.ask_address(url, why, sess, **({"also": also} if also else {})))
 
     def after_outside(self, app, capability, shown, text, args=(), sess=None):
         """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
@@ -2284,7 +2310,8 @@ class Agent:
         return None, False
 
     def kept_for_later(self, space, kept, when, sess):
-        """'memory add' and 'remind add' in a tainted turn (1.3): what is kept comes back later (a note in
+        """'memory add' and 'remind add' in a tainted turn (1.3), and 'memory add' in a conversation with any Firefox
+        doubt (memory_doubt): what is kept comes back later (a note in
         the prompt of every conversation), so an instruction read in a note must not be saved unseen.
         Asked, with the exact text, never "always". (With a remote provider 'memory add' already asks by
         itself, with the text: not asked twice.) space: "memory" or "remind"; kept: what is kept;
@@ -2292,7 +2319,8 @@ class Agent:
         D, R = self.ui.DIM, self.ui.RESET
         if space == "memory" and not sess.provider["local"]:
             return None
-        self.ui.say(f"{D}  {TAINTED_SAID}{R}")
+        said = TAINTED_SAID if getattr(sess, "tainted", False) else "A page was read in Firefox in this conversation."
+        self.ui.say(f"{D}  {said}{R}")
         if space == "memory":
             self.ui.say(f"{D}  It wants to remember this in every later conversation:{R}\n  {kept}")
             question = "Remember it?"
@@ -2302,6 +2330,12 @@ class Agent:
         if not self.ui.ask_yes(question):
             return declined("keeping this for later", "")
         return None
+
+    def keep_asked(self, space, sess):
+        """Is 'memory add' or 'remind add' asked? In a tainted turn; what is kept for every later prompt, also
+        once a page was read in Firefox, or saved text of such a conversation came in."""
+        return sess is not None and bool(getattr(sess, "tainted", False)
+                                         or (space == "memory" and self.firefox_doubt(sess)))
 
     def report_changes(self, sess):
         """At the end of a tainted turn: what the applications changed with no question, and how to
@@ -2640,7 +2674,7 @@ class Agent:
         if not text:
             return {"ok": False, "code": "USAGE", "data": {"error": "remember needs the text"}}
         self.ui.say(f"{self.ui.DIM}[osyr memory add {shlex.quote(text)}]{self.ui.RESET}")
-        if sess is not None and getattr(sess, "tainted", False):
+        if self.keep_asked("memory", sess):
             refusal = self.kept_for_later("memory", text, None, sess)
             if refusal:
                 return refusal

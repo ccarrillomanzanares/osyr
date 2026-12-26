@@ -951,6 +951,9 @@ def fx_tabs(fx, action, n, stay=False):
         if tabs_stale(ids):
             return fail("TABS_CHANGED", TABS_CHANGED, {"tab": n})
         tid = ids[n - 1]
+        asked = load_tabs().get("asked")
+        if asked and asked[0] == tid and asked[1] != fx["tabs"][n - 1]["url"]:
+            return fail("TABS_CHANGED", TABS_CHANGED, {"tab": n})
         done = fx_control(action, tab=tid)
         if action == "switch" and done.get("active") is False:
             return fail("FIREFOX_NO_SWITCH", FX_NO_SWITCH, {"tab": n})
@@ -1862,7 +1865,7 @@ def read_page(tab=None, more=False):
 # be in its list: what is in none is a plain button ("modify"). Words that also name navigation ("Ordina" sorts in
 # Italian, "Aplicar" applies filters, "Posta" is mail) stay out.
 PAY_WORDS = {
-    "en": r"place (a )?bid|(proceed|continue|go) to (checkout|payment)|pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
+    "en": r"withdraw|rent now|place (a )?bid|(proceed|continue|go) to (checkout|payment)|pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
           r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
           r"transfer|send money|authori[sz]e (the )?payment",
     "es": r"contratar|contrata|pagar|pagar ahora|pago|abonar|comprar|compra|finalizar compra|realizar pedido|hacer (el )?pedido|"
@@ -1998,6 +2001,8 @@ PART = re.compile(r"[,;:.!?()\[\]|/+&–—]|\s-\s|(?<![\w'])(?:and|y|et|und|e)(
 # Buttons that are a picture of a bin, a sending arrow, an envelope or a card
 ICONS = {"spend": "\U0001F4B3", "delete": "\U0001F5D1\U0001F6AE", "send": "\U0001F4E4\U0001F4E8\u2709\U0001F4E7"}
 
+# "Add to cart" asks nothing: nothing leaves or is paid yet. "Block" and "Report" are left plain too: they act on the
+# site only and can be undone there.
 # Whole labels that hold a risk word and are navigation (a trailing count or arrow is not part of them). The cookie
 # banner's "accept" is one on the Falken browser (on Firefox every press is asked anyway).
 PLAIN_LABELS = [
@@ -2005,13 +2010,12 @@ PLAIN_LABELS = [
     r"continu(er|ez) (a lire|la lecture|mes achats)", r"continua (a leggere|gli acquisti|llegint|comprant)",
     r"continuar (a ler|a comprar|llegint)", r"weiter zur? (nachsten |naechsten )?seite( \d+)?", r"\d+ antworten",
     r"jeter un (coup d')?(oeil|œil)", r"view post", r"post comments \(\d+\)", r"comments? feed",
-    r"(payment|purchase|order|subscription|billing) (methods?|history|options|details|information|info|settings|"
-    r"policy|status)", r"(historial|metodos) de (compras|pago)", r"export format",
+    r"(payment|purchase|order|subscription|billing) (methods?|history|settings|policy|status)", r"(historial|metodos) de (compras|pago)", r"export format",
     r"(reset|clear) (all )?(the )?filters?", r"(restablecer|borrar|limpiar|quitar) (todos )?(los )?filtros",
     r"(reinitialiser|effacer|supprimer) (tous )?(les )?filtres", r"(restableix|esborra|neteja) (tots )?(els )?filtres",
     r"filter (zurucksetzen|zuruecksetzen|loschen|loeschen)", r"(reimposta|azzera|cancella|rimuovi) (tutti )?(i )?filtri",
     r"(redefinir|limpar|repor) (os )?filtros",
-    r"(accept|allow)( all)?( the)? cookies( and (close|continue))?", r"accept all( and (close|continue))?",
+    r"(accept|allow)( all)?( the)? cookies( and close)?", r"accept all( and close)?",
     r"aceptar (todo|todas|cookies|las cookies|todas las cookies)", r"permitir (todas las |las )?cookies",
     r"tout accepter", r"accepter( tout| les cookies| tous les cookies)", r"autoriser (les|tous les) cookies",
     r"accetta (tutto|tutti|i cookie|cookie|tutti i cookie)",
@@ -2092,9 +2096,9 @@ def judged_words(p, risk, link=False):
     return ""
 
 
-# The path words of a link's address that do something when it is opened. One counts only as a whole segment among
-# the last two ("sign-out" and "sign_out" are whole), as the value of a key that names an action, or the same in a
-# route after "#".
+# The path words of a link's address that do something when it is opened. One counts as a whole segment anywhere in
+# the path ("sign-out" and "sign_out" are whole) or as a hyphen or camelCase part of the last one (not as an
+# underscore part: "Merge_sort"); as the value of a key that names an action; and the same in a route after "#".
 PATH_WORDS = {
     "spend": "pay checkout buy purchase donate subscribe pagar payer bezahlen paga comprar donar spenden",
     "delete": "delete remove destroy close cancel unsubscribe uninstall deletar eliminar borrar baja supprimer loeschen "
@@ -2116,13 +2120,19 @@ def path_risk(url):
             inner = urllib.parse.urlsplit(u.fragment.lstrip("!"))
             routes.append(inner.path)
             queries.append(inner.query)
-        names = [n for r in routes for n in [s for s in urllib.parse.unquote(r).split("/") if s][-2:]]
+        names = []
+        for r in routes:
+            segments = [re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", p) for p in urllib.parse.unquote(r).split("/") if p]
+            names += segments
+            if segments:
+                names += re.sub(r"(?<=[a-z])(?=[A-Z])", "-", segments[-1]).split("-")
         names += [v for q in queries for k, v in urllib.parse.parse_qsl(q) if k.lower() in ACTION_KEYS]
     except ValueError:
         return None
     found = set()
     for name in names:
-        word = re.sub(r"[^a-z0-9]", "", fold(re.sub(r"\.[a-zA-Z0-9]{1,5}$", "", name)))
+        # (an underscore part stays joined to the rest)
+        word = re.sub(r"[^a-z0-9]", "", fold(name))
         found.update(risk for risk, words in PATH_WORDS.items() if word in words.split())
     return next((risk for risk, _ in CLASSES if risk in found), None)
 
@@ -2186,7 +2196,8 @@ def fields_total(p):
 def press_words(p, risk, page_url):
     where = site(page_url) or "this page"
     label = element_name(p, "the button")
-    also = judged_words(p, risk)
+    # (a form that sends is "send" whatever its words: those that name more are still shown)
+    also = judged_words(p, words_risk(p) or risk)
     fields = ordered_fields(p)
     if p.get("kind") == "submit" and risk in ("send", "spend"):
         action = str(p.get("action") or page_url)
@@ -2479,6 +2490,10 @@ def preview_tabs(switch=None, close=None, screen=False):
     if tabs_stale(ids):
         raise BrowserError("TABS_CHANGED", TABS_CHANGED, {"tab": n})
     t = fx["tabs"][n - 1]
+    with tabs_lock():
+        st = load_tabs()
+        st["asked"] = [t["tab"], t["url"]]   # (the yes is for the tab at this address: fx_tabs)
+        save_tabs(st)
     return ok({"risk": "send", "will": f"{action} tab {n} of your Firefox: '{shown(t['title'], 80)}' "
                                        f"({shown(t['url'], 160)})."})
 

@@ -2663,8 +2663,8 @@ def _run_osyr_args_inner(args, sess=None, text=None):
         args = args + ["--text=" + str(text)]
     elif text and words_of(args)[:3] == ["pdf", "form", "fill"] and not any(a.startswith("--values") for a in args):
         args = args + ["--values=" + str(text)]   # (the form's values, JSON, as they are)
-    if (parsed and sess and getattr(sess, "tainted", False)
-            and (parsed.space, getattr(parsed, "action", None)) in (("memory", "add"), ("remind", "add"))):
+    if (parsed and (parsed.space, getattr(parsed, "action", None)) in (("memory", "add"), ("remind", "add"))
+            and AGENT.keep_asked(parsed.space, sess)):
         refusal = kept_for_later(parsed, text, sess)
         if refusal:
             return refusal
