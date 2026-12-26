@@ -8,6 +8,8 @@ No root, no network, no build: Mozilla is played by a key made here (the trust c
 the archives are made here, hostile ones included. What only a booted image shows is in tests/vm-checks.sh,
 section [other-browser].
 """
+import contextlib
+import errno
 import fcntl
 import hashlib
 import io
@@ -15,12 +17,15 @@ import json
 import os
 import re
 import shutil
+import socket
+import ssl
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+import urllib.error
 
 import tmpclean  # noqa: F401  (removes this suite's temporary folders at exit)
 
@@ -195,8 +200,9 @@ class World:
         old = fu.FLOOR_FILE
         fu.FLOOR_FILE = os.path.join(self.share, "min-version")
         try:
-            return fu.run(by, get=moz.get, base=self.base, pinned=self.pinned, key_file=self.key_file,
-                          policies=self.policies, loc=moz.loc)
+            with contextlib.redirect_stderr(io.StringIO()):     # (the journal's lines)
+                return fu.run(by, get=moz.get, base=self.base, pinned=self.pinned, key_file=self.key_file,
+                              policies=self.policies, loc=moz.loc)
         finally:
             fu.FLOOR_FILE = old
 
@@ -316,6 +322,177 @@ def updater_cases(tmp, moz_key, attacker):
     state_cases(tmp, moz_key)
     archive_cases(tmp, moz_key)
     interrupted_cases(tmp, moz_key)
+
+
+class Offline:
+    """get() with no network for the first `fails` requests: fu.fetch's own path, the opener raising as urllib does."""
+
+    def __init__(self, moz, fails, error=None):
+        self.moz, self.fails = moz, fails
+        self.error = error or urllib.error.URLError(socket.gaierror(-3, "Temporary failure in name resolution"))
+
+    def open(self, req, timeout=None):
+        raise self.error
+
+    def get(self, url, limit, out=None):
+        if self.fails:
+            self.fails -= 1
+            old, fu._OPENER = fu._OPENER, self
+            try:
+                return fu.fetch(url, limit, out)
+            finally:
+                fu._OPENER = old
+        return self.moz.get(url, limit, out)
+
+
+def network_cases(tmp, moz_key):
+    """No network at the moment the timer catches up (26 Dec 2026): tried again, and told late."""
+    E = urllib.error.URLError
+    for label, error, want in (
+            ("names", E(socket.gaierror(-3, "x")), True), ("no-route", E(OSError(errno.ENETUNREACH, "x")), True),
+            ("refused", E(ConnectionRefusedError(111, "x")), True), ("reset", ConnectionResetError(104, "x"), True),
+            ("timeout", TimeoutError("timed out"), True), ("tls-cut", E(ssl.SSLEOFError(8, "x")), True),
+            ("certificate", E(ssl.SSLCertVerificationError(1, "x")), False), ("tls", E(ssl.SSLError(1, "x")), False),
+            ("http-500", urllib.error.HTTPError(fu.VERSIONS_URL, 500, "x", {}, None), False),
+            ("disk-full", OSError(errno.ENOSPC, "x"), False), ("not-permitted", E(PermissionError(1, "x")), False)):
+        check(f"network-down-{label}", fu.network_down(error) is want)
+
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    slept = []
+
+    def go(get, by="timer", sleep=None):
+        old = fu.FLOOR_FILE
+        fu.FLOOR_FILE = os.path.join(w.share, "min-version")
+        slept.clear()
+        log = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(log):
+                st = fu.run(by, get=get, base=w.base, pinned=w.pinned, key_file=w.key_file, policies=w.policies,
+                            loc=m.loc, sleep=sleep or slept.append, clock=lambda: sum(slept))
+        finally:
+            fu.FLOOR_FILE = old
+        return st, log.getvalue()
+
+    def aged(hours):
+        st = fu.read_state(w.base)
+        st.pop("error", None)
+        st["last_ok"] = int(time.time()) - hours * 3600
+        fu.write_state(w.base, st)
+
+    aged(20)
+    st, log = go(Offline(m, 2).get)
+    check("retry-then-ok", not code(st) and slept == [20, 40] and code(fu.read_state(w.base)) is None, f"{slept} {st}")
+    check("retry-logged", "check try 1: NET_FAILED" in log and "again in 40 s" in log and "check try 3: done" in log,
+          log)
+    check("retry-then-ok-no-notice", ob.condition(fu.read_state(w.base), "153.9.0esr")["state"] == "ok")
+
+    for hours, quiet in ((20, True), (47, True), (50, False)):
+        aged(hours)
+        st, log = go(Offline(m, 99).get)
+        saved = fu.read_state(w.base)
+        c = ob.condition(saved, "153.9.0esr")
+        check(f"offline-{hours}h-window", slept == [20, 40, 80, 160, 300] and code(saved) == "NET_FAILED"
+              and isinstance(saved["error"].get("at"), int) and c["state"] == "failed", f"{slept} {saved}")
+        check(f"offline-{hours}h-quiet-{quiet}", c.get("quiet", False) is quiet, str(c))
+
+    aged(20)
+    st, log = go(Offline(m, 99).get, by="person")
+    check("person-one-short-retry", slept == [5] and code(st) == "NET_FAILED" and code(fu.read_state(w.base))
+          == "NET_FAILED", f"{slept} {st}")
+
+    def midway(pause):       # (a person's run records nothing until its last try)
+        slept.append(pause)
+        check("person-silent-until-last-try", code(fu.read_state(w.base)) is None)
+
+    aged(20)
+    st, log = go(Offline(m, 1).get, by="person", sleep=midway)
+    check("person-retry-ok", not code(st) and slept == [5], f"{slept} {st}")
+
+    # the lock is free while it waits, and another run's good check ends the waiting
+    w.recheck()
+
+    def other(pause):
+        slept.append(pause)
+        fu.FLOOR_FILE, old = os.path.join(w.share, "min-version"), fu.FLOOR_FILE
+        fu.run("person", get=m.get, base=w.base, pinned=w.pinned, key_file=w.key_file, policies=w.policies, loc=m.loc)
+        fu.FLOOR_FILE = old
+
+    st, log = go(Offline(m, 1).get, sleep=other)
+    check("other-run-meanwhile", slept == [20] and not code(st) and isinstance(st.get("last_ok"), int), f"{slept} {st}")
+
+    # anything but the network: one try, told at once, also after or before network failures
+    m.release("153.10.0esr", sign_with=Signer(tmp, "stranger"))
+    aged(20)
+    st, log = go(Offline(m, 0).get)
+    c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+    check("signature-at-once", slept == [] and code(st).startswith("SIG_") and not c.get("quiet"), f"{slept} {st}")
+    st, log = go(Offline(m, 99).get)
+    c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+    check("signature-not-hidden-by-network", code(st) == "NET_FAILED" and c["state"] == "failed"
+          and not c.get("quiet"), str(c))
+    aged(20)
+    st, log = go(Offline(m, 2).get)
+    check("signature-after-network", slept == [20, 40] and code(st).startswith("SIG_")
+          and "network" not in st["error"], f"{slept} {st}")
+    aged(20)
+    st, log = go(Offline(m, 99, urllib.error.URLError(ssl.SSLCertVerificationError(1, "x"))).get)
+    check("certificate-at-once", slept == [] and not ob.condition(st, "153.9.0esr").get("quiet"), f"{slept} {st}")
+
+    # quiet never covers a late or old release
+    st = {"version": "153.9.0esr", "last_ok": int(time.time()) - 3600, "signed":
+          {"153.9.0esr": int(time.time()) - (fu.STALE_DAYS + 1) * 86400},
+          "error": {"code": "NET_FAILED", "network": True, "at": 1}}
+    check("old-release-not-quiet", not ob.condition(st, "153.9.0esr").get("quiet"))
+
+def notice_cases(tmp, moz_key):
+    """The desktop notice: quiet for a day without network, shown after two, withdrawn after a good check."""
+    from osyr import notify
+    w, m = World(tmp, moz_key), Mozilla(moz_key)
+    m.release("153.9.0esr")
+    w.run(m)
+    os.chmod(w.dir, 0o755)
+    sent, closed, watched = [], [], []
+    real = notify.send, notify.close, ob.watch_start
+    notify.send = lambda *a, **k: sent.append(a) or True
+    notify.close = closed.append
+    ob.watch_start = lambda: watched.append(1)
+    os.environ["OSYR_FIREFOX_BASE"], os.environ["OSYR_FIREFOX_UID"] = w.base, str(os.getuid())
+    try:
+        ok = fu.read_state(w.base)
+
+        def failed(hours):
+            fu.write_state(w.base, dict(ok, last_ok=int(time.time()) - hours * 3600,
+                                        error={"code": "NET_FAILED", "at": int(time.time()), "network": True}))
+
+        failed(20)
+        r = ob.notice()
+        check("notice-quiet-20h", not sent and not watched and r.data == {"notice": False}, str(r.data))
+        st = ob.status()
+        check("status-truthful-while-quiet", st.code == "OTHER_BROWSER_FAILED" and "quiet" not in st.data
+              and "NET_FAILED" in st.text and "NET_FAILED" in (ob.warning() or ""), str(st.data))
+        failed(50)
+        ob.notice()
+        check("notice-shown-50h", len(sent) == 1 and "NET_FAILED" in sent[0][1] and watched == [1], str(sent))
+        waits = []
+
+        def sleep(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                fu.write_state(w.base, ok)
+
+        ob.watch_notice(sleep=sleep, clock=lambda: sum(waits))
+        check("notice-withdrawn", closed == ["other-browser"] and len(waits) == 3, f"{closed} {waits}")
+        failed(50)
+        closed.clear()
+        waits.clear()
+        ob.watch_notice(sleep=waits.append, clock=lambda: sum(waits))
+        check("notice-watch-ends", not closed and sum(waits) == ob.WATCH_FOR)
+    finally:
+        notify.send, notify.close, ob.watch_start = real
+        os.environ.pop("OSYR_FIREFOX_BASE", None)
+        os.environ.pop("OSYR_FIREFOX_UID", None)
 
 
 def freeze_cases(tmp, moz_key):
@@ -1831,6 +2008,8 @@ def main():
         image_key_cases(tmp)
         gpg_cases(tmp, moz_key)
         updater_cases(tmp, moz_key, attacker)
+        network_cases(tmp, moz_key)
+        notice_cases(tmp, moz_key)
         launcher_cases(tmp, moz_key)
         browser_cases(tmp)
         launcher_path_cases(tmp)

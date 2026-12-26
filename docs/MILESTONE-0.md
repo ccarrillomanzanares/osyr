@@ -4246,3 +4246,11 @@ that would make the folder in every home and remake every box. The file tools re
 wherever it is (the shell does not: names, not contents), command lines get no `SSH_AUTH_SOCK`, and no "always" is saved
 for `ssh-keygen`, `ssh-add` or `gpg`. Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`, `tests/zones_cases.py`. Not verified
 on an image or with a real key.
+
+## Firefox's daily check without a network (26 Dec 2026, v0.76.0)
+
+Real failure, two mornings running: the persistent timer caught up before Wi-Fi resolved names, and a red notice
+followed although the day before was good. Now the run retries network failures (about 10 minutes for the timer, one
+short retry for a person), the notice for them waits for 48 h without a good check, and a shown notice is withdrawn
+after a good one (before, nothing withdrew it). Signature, hash and certificate failures are told at once. Tests:
+`tests/otherbrowser_cases.py` (network_cases, notice_cases). Not yet seen on a real computer.

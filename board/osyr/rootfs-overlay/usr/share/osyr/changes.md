@@ -17,6 +17,7 @@
 - Security: at the first start, in the hardware test, on the screen you get when you leave the assistant and at password prompts, what was typed or pasted before the question could answer it. Only keys pressed after it is on the screen count now, and a key held down from before no longer counts.
 - Security: in a call window, a "y" to verify, or an answer that lets in or removes someone in a group call, counts only for what was on the screen when you pressed it. Hang up and mute are never lost.
 - Security: in a call window, pasted text no longer answers anything (letting someone in, verifying, picking what to share) and no longer hangs up or mutes: the window says the paste was not taken.
+- The daily check for a new Firefox no longer gives up because the network was not up yet: it waits and tries again, and you are told "could not be updated" for lack of network only after two days without a good check. The notice goes away once a check succeeds.
 - The hardware test's browser sound check failed on every computer (the browser starts sound only after a real click): it now asks you to click "Play sound" on its test page.
 
 ## v0.75.0 — 2026-12-25

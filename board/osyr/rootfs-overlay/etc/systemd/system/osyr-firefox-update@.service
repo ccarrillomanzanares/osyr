@@ -4,7 +4,8 @@ Documentation=file:/usr/share/doc/osyr/SECURITY.md
 # docs/SECURITY.md "17. The other browser": Mozilla's Firefox ESR, unchanged, outside the A/B image. %i is who asked:
 # "timer" (osyr-firefox-update.timer: daily, and only once a person asked for it) or "person" (the launcher's first
 # start, `osyr update other-browser now`, through the one sudo rule of /etc/sudoers.d/zz-osyr-firefox). The program checks it.
-# No network-online.target (see osyr-update-check.service): without a network it fails, says so, and tries tomorrow.
+# No network-online.target (see osyr-update-check.service): without a network the run itself waits and tries again (the
+# timer's for about 10 minutes, a person's once), then fails, says so, and tries tomorrow.
 RequiresMountsFor=/home
 After=systemd-tmpfiles-setup.service
 

@@ -2864,7 +2864,15 @@ personal). A failure (any step above, no network, no room) or no good check for 
 release may be missed) is told to the person: a notice at login (`osyr update other-browser notice` from the sway
 config), a notice each time it is opened, a line in `osyr sys status`, and the state and the installer's journal in
 the problem report (`osyr-diag`, `other-browser.txt`, and the launcher's own log of codes). A failed update never
-removes the version that runs. `state.json` belongs to the installer's account, but every value is checked when it
+removes the version that runs.
+
+**Without a network** (name resolution, route, timeout, connection refused or reset: `network_down`; never a
+certificate or other TLS fault, an HTTP answer, a signature or a hash) the run waits and tries again: the timer's
+after 20, 40, 80, 160 and 300 s, a person's once after 5 s, each try in the journal. If it still fails, the error is
+recorded at once (`status`, `osyr sys status`), but the desktop notice (at login and on opening) waits until the last
+good check is more than 48 hours old. It does not wait when any other failure happened since that check, or when the
+browser is also late or old. A notice shown at login or on opening is closed by the session once a later check
+succeeds (it looks once a minute). `state.json` belongs to the installer's account, but every value is checked when it
 is read (times are whole numbers, versions are versions); a garbled value is dropped, never trusted.
 
 **A frozen version.** Whoever can answer for `product-details.mozilla.org` (a broken TLS path, a hostile network

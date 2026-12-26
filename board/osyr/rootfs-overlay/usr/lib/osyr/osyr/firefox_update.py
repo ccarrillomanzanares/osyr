@@ -10,9 +10,11 @@ assistant's box run as the people and cannot change a file of it; the image stay
 person of the computer. Two ways in:
 
     osyr-firefox-update run --by person   first use (the launcher, `osyr update other-browser now`): installs or
-                                          updates; skips the network when a check succeeded less than 10 min ago
+                                          updates; skips the network when a check succeeded less than 10 min ago;
+                                          a network failure is tried once more, then said
     osyr-firefox-update run --by timer    daily (osyr-firefox-update.timer): updates an installed copy; does
-                                          nothing on a computer where nobody asked for it yet
+                                          nothing on a computer where nobody asked for it yet. A network failure
+                                          is tried again in the same run for about 10 minutes (RETRY_PAUSES)
     osyr-firefox-update rollback          the administrator's: back to the version before, and that newer
                                           version is held (not installed again; a later one is)
     osyr-firefox-update status            the state file, as JSON
@@ -41,6 +43,8 @@ import lzma
 import os
 import re
 import shutil
+import socket
+import ssl
 import stat
 import subprocess
 import sys
@@ -80,6 +84,13 @@ RECENT = 600            # seconds: a person's run within this of a good check do
 # and leaves room for one 28-day gap. docs/SECURITY.md 17.
 STALE_DAYS = 56
 TIMEOUT = 60            # seconds per network read
+# A check that failed for want of a network is tried again by the same run: the daily timer catches up the moment the
+# computer starts or wakes, before the Wi-Fi resolves names. The pauses (10 minutes in all) and, for a person who
+# asked and is waiting, one short one; no new try starts later than RETRY_WINDOW after the first began.
+RETRY_PAUSES = {"timer": (20, 40, 80, 160, 300), "person": (5,)}
+RETRY_WINDOW = 660
+NO_NETWORK = {errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL,
+              errno.ETIMEDOUT}
 REQUIRED = ("firefox/firefox", "firefox/libxul.so", "firefox/application.ini")
 # The computer's language (the login screen's) → Mozilla's build of that language
 LOCALES = {"es": "es-ES", "en": "en-US", "fr": "fr", "ca": "ca", "de": "de", "it": "it", "pt": "pt-PT"}
@@ -91,9 +102,10 @@ NAME_PART = re.compile(r"[A-Za-z0-9._+@-]{1,255}")
 
 
 class UpdateError(Exception):
-    def __init__(self, code, detail=""):
+    def __init__(self, code, detail="", network=False):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code, self.detail = code, str(detail)[:300]
+        self.network = network      # the network was not there (network_down): tried again, told later
 
 
 def parse_version(text):
@@ -134,6 +146,21 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects())
 
 
+def network_down(e):
+    """Whether a failed request says only that the network is not there: no name resolution, no route, a timeout, a
+    connection refused, reset or cut. A certificate that is refused, any other TLS fault, an HTTP answer and a fault
+    of this computer (a full disk) are not: they are told at once."""
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    if isinstance(e, urllib.error.URLError):
+        e = e.reason
+    if isinstance(e, ssl.SSLError):
+        return isinstance(e, ssl.SSLEOFError) or "timed out" in str(e)
+    if isinstance(e, (socket.gaierror, TimeoutError, ConnectionError)):
+        return True
+    return isinstance(e, OSError) and e.errno in NO_NETWORK
+
+
 def fetch(url, limit, out=None):
     """The body of an HTTPS address of Mozilla's (bytes), or, with out (a file open for writing), written there;
     then the SHA-512 of what was written is returned. More than limit bytes is refused."""
@@ -165,7 +192,7 @@ def fetch(url, limit, out=None):
     except urllib.error.HTTPError as e:
         raise UpdateError("NOT_FOUND" if e.code == 404 else "NET_FAILED", f"HTTP {e.code} {url.rsplit('/', 1)[-1]}")
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise UpdateError("NET_FAILED", f"{type(e).__name__}: {e}")
+        raise UpdateError("NET_FAILED", f"{type(e).__name__}: {e}", network=network_down(e))
     return b"".join(chunks) if out is None else h.hexdigest()
 
 
@@ -562,12 +589,51 @@ def install(base, version, loc, get, pinned=PINNED, key_file=None, policies=None
     return signed
 
 
-def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, loc=None):
-    """One check, and an install when there is something newer. Returns the state written."""
+def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, loc=None, sleep=time.sleep,
+        clock=time.monotonic):
+    """A check, and an install when there is something newer; tried again when the network is not there
+    (RETRY_PAUSES). The lock is free during the pauses: a person's run is never refused because this one waits.
+    Each try is said in the journal. Returns the state written."""
     base = base or BASE
     if by not in ("person", "timer"):
         raise UpdateError("USAGE", by)
+    pauses, start, good = RETRY_PAUSES[by], clock(), None
+    for n in range(len(pauses) + 1):
+        pause = pauses[n] if n < len(pauses) and clock() - start + pauses[n] <= RETRY_WINDOW else None
+        if n:
+            st = read_state(base)
+            if st.get("last_ok") != good:
+                return st       # (another run checked well meanwhile: nothing is left to try)
+        else:
+            good = read_state(base).get("last_ok")
+        try:
+            # (a person's run records its failure only after its last try: the launcher reads the state meanwhile)
+            st, failed = check_once(by, get, base, pinned, key_file, policies, loc,
+                                    keep_quiet=by == "person" and pause is not None)
+        except UpdateError as e:
+            if n and e.code == "BUSY":
+                return read_state(base)     # (the other run is checking now)
+            raise
+        if failed is None:
+            if n:
+                log(f"check try {n + 1}: done")
+            return st
+        again = failed.network and pause is not None
+        log(f"check try {n + 1}: {failed.code} {failed.detail}" + (f"; again in {pause} s" if again else ""))
+        if not again:
+            return st
+        sleep(pause)
+
+
+def log(text):
+    """A line in the journal (stderr: stdout is the answer); codes, versions and the network's own words."""
+    print(f"osyr-firefox-update: {text}", file=sys.stderr, flush=True)
+
+
+def check_once(by, get, base, pinned, key_file, policies, loc, keep_quiet=False):
+    """One try under the lock: (the state, the failure or None). With keep_quiet a network failure is not written."""
     lock = open(os.path.join(base, ".lock"), "a")
+    failed = None
     try:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -576,12 +642,12 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
         st = read_state(base)
         current = target(base, "current")
         if by == "timer" and not current and not st.get("wanted"):
-            return st      # nobody asked for it on this computer: the timer downloads nothing
+            return st, None      # nobody asked for it on this computer: the timer downloads nothing
         if by == "person":
             st["wanted"] = True
             if current and st.get("last_ok") and 0 <= now() - st["last_ok"] < RECENT:
                 write_state(base, st)
-                return st
+                return st, None
         st["last_try"] = now()
         try:
             tidy(base)
@@ -607,9 +673,16 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
             st["last_ok"] = now()
             st.pop("error", None)
         except UpdateError as e:
+            failed = e
+            # "network": every failure since the last good check was the network's. Any other failure keeps it off
+            # until a good check, so a later try without a network never makes the desktop keep quiet about it.
+            before = st.get("error")
             st["error"] = {"code": e.code, "detail": e.detail, "at": now()}
+            if e.network and (before is None or before.get("network") is True):
+                st["error"]["network"] = True
             shutil.rmtree(os.path.join(base, ".work"), ignore_errors=True)
         except Exception as e:  # (a fault of ours is still a failed update the person must hear about)
+            failed = UpdateError("CRASH", f"{type(e).__name__}: {e}")
             st["error"] = {"code": "CRASH", "detail": f"{type(e).__name__}: {e}"[:300], "at": now()}
             shutil.rmtree(os.path.join(base, ".work"), ignore_errors=True)
         st["version"] = target(base, "current")
@@ -618,8 +691,9 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
         st["signed_at"] = signed_time(st, st["version"])
         if st["signed_at"] is None:
             st.pop("signed_at")
-        write_state(base, st)
-        return st
+        if not (keep_quiet and failed and failed.network):
+            write_state(base, st)
+        return st, failed
     finally:
         lock.close()
 
