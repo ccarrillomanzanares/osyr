@@ -16,7 +16,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/line_exec.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/no-editor
 commands: [sys sudo, files undo]
-commit: 6661e780
+commit: 40c34cc2
 ---
 
 ## Why this piece exists {#why}
@@ -186,7 +186,7 @@ time, for:
 
 - administrator commands (`sudo`) and anything that cannot be analysed;
 - lines that change things with more than one program;
-- programs whose arguments can run or send anything (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `rsync`, `dd`...);
+- programs whose arguments can run or send anything (`NO_RULE`: `sed`, `awk`, `find`, `curl`, `ssh`, `ssh-keygen`, `ssh-add`, `gpg`, `rsync`, `dd`...);
 - the home folder itself, anything outside the user zone, hidden or login places, and `.git` folders;
 - `git` commands that are asked about because of the repository's settings.
 

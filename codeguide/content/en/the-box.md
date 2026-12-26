@@ -32,7 +32,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 6661e780
+commit: 40c34cc2
 ---
 
 ## Why this piece exists {#why}
@@ -77,12 +77,12 @@ what it sees is the list of {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/b
   `/tmp/.X11-unix`) so that programs that only speak X11 can reach the session's Xwayland.
 
 **Hidden** from it is the list `HIDDEN` in `box.py`, which comes from `HIDDEN_DIRS` in
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, `~/osyr-keys`, the keyrings,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, the keyrings,
 OSYR's settings, conversations and logs, Falken's records, the box's own storage, podman's own settings
 (`~/.config/containers`), and the folders where the other
 browser finds programs to run or load (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` and its kin,
 [[the-box#other-browser]]). Each is covered by an empty
-in-memory folder (`COVER`, a small `tmpfs` mounted with `notmpcopyup`, so what is under it is not copied in).
+in-memory folder (`COVER`, a small `tmpfs` mounted with `notmpcopyup`, so what is under it is not copied in). `~/osyr-keys`, a folder of keys for the shell and the file tools, is the one the box does not cover.
 
 Two details make the cover hold:
 
@@ -176,8 +176,8 @@ noted once per start in the log (`BOX_PODMAN_CONFIG_IGNORED`).
 ### The layout number {#layout}
 
 What the box hides can change between OSYR versions. The box carries a label, `osyr.box.layout`, and `box.py` has
-`LAYOUT` (now 5: layout 3 added the other browser's folders, layout 4 the box's own runtime folder and the
-read-only session files, layout 5 `~/osyr-keys`). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
+`LAYOUT` (now 4: layout 3 added the other browser's folders, layout 4 the box's own runtime folder and the
+read-only session files). A mount cannot be added to a box that exists, so when the label is lower than `LAYOUT`, the next
 command that uses the box makes it again with {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}},
 keeping its programs (`ensure`). A box that only lacks the X11 folder is not made again by itself: `osyr box status`
 and `osyr app run` point to `osyr box upgrade`, which remakes it by hand. A box gets its place when memory runs out

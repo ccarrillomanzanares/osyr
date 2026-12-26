@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update, release]
-commit: 6661e780
+commit: 40c34cc2
 ---
 
 ## Why this piece exists {#why}
@@ -343,8 +343,7 @@ This part runs on the build server and on the owner's computer, not on computers
 3. **Signing, on the owner's computer.** On an OSYR computer the owner runs `osyr release sign`: the image carries
    the script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} runs it, only for a person at a
    terminal; the assistant cannot). Elsewhere it is `sh sign-release.sh`. With no arguments the script reads that note from the server (three
-   lines, each checked for its exact shape); the values can also be written out. The key is looked for in `~/.ssh`,
-   then in `~/osyr-keys`. {{file:scripts/sign-release.sh}} then fetches the commit from GitHub, shows it and
+   lines, each checked for its exact shape); the values can also be written out. The key is looked for in `~/.ssh` (`OSYR_KEY` chooses another path). {{file:scripts/sign-release.sh}} then fetches the commit from GitHub, shows it and
    asks. It signs the tag `vX.Y.Z` (with "OSYR vX.Y.Z" and the image's sha256 inside) and the manifest, verifies both
    against the `update-signers` of that very commit, and only then sends them to the server.
 4. **Second run, the same command.** (Both runs of `img`, `vbox` and `hyperv` first ask `scripts/weekly-guard.py`
