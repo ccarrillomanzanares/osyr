@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: f709b45d
+commit: 19c7b000
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -183,7 +183,7 @@ Ctrl+trascinamento seleziona un rettangolo.
   rispondono solo i tasti premuti dopo. Dalla v0.76.0 aspetta 150 ms di silenzio (un tasto tenuto premuto si ripete ogni
   33-40 ms), e la stessa regola vale per il primo avvio, il test dell'hardware, la console che si ottiene uscendo
   dall'assistente, le richieste di password e la finestra della chiamata (come chiedono i comandi `osyr` è in [[osyr-cli]]).
-Un testo incollato che sta ancora arrivando viene scartato fino al suo segno di fine, o finché passano 3 s senza alcun byte.
+Un testo incollato che sta ancora arrivando viene scartato fino al suo segno di fine, finché passano 3 s senza alcun byte, o 6 s dal suo inizio.
 
 ## Schermate {#screenshots}
 

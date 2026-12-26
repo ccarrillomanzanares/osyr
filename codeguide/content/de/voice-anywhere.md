@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
 short: Sprache überall
 summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
-commit: f709b45d
+commit: 19c7b000
 ---
 
 ## Warum es diesen Baustein gibt {#why}

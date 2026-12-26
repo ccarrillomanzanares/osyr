@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: f709b45d
+commit: 19c7b000
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -172,7 +172,7 @@ risposta (`PROMPT_WAIT`, 60 s) è nessuna risposta, che al modello non dice null
 finché c'è una finestra di questo tipo. `vault_id` è il processo della cassaforte aperta (il suo pid e l'ora di avvio
 finché tiene il blocco di `vault.pid`): la chat conserva con esso un «sì per questo sito», così il sì finisce quando la
 cassaforte si blocca e quel processo termina.
-Un testo incollato e marcato, per quanto lento, non risponde a nulla.
+Le finestre della cassaforte chiedono al terminale di marcare ciò che si incolla, e un testo incollato e marcato non vale mai come il tasto.
 
 **Certificati personali.** Alcuni siti (soprattutto le pubbliche amministrazioni) identificano una persona con un certificato durante
 l'handshake TLS invece che con una password. Il vault conserva anche questi, in un elenco `certificates` accanto alle password nello

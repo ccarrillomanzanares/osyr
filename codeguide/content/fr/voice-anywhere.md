@@ -3,7 +3,7 @@ id: voice-anywhere
 title: La voix partout : la fenêtre au premier plan et l'invite flottante
 short: La voix partout
 summary: Comment appuyer pour parler, le mode conversation et une invite flottante (Super+A) atteignent l'assistant depuis n'importe quelle fenêtre : la fenêtre au premier plan figée par le système, l'outil front, les questions posées là où est la personne, et des tours qui laissent le bureau comme il était.
-commit: f709b45d
+commit: 19c7b000
 ---
 
 ## Pourquoi cette pièce existe {#why}

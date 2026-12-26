@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: f709b45d
+commit: 19c7b000
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -157,7 +157,7 @@ para el chat no responde nada y vuelve a empezar la espera. Cerrada o sin respue
 responder, y eso no le dice nada al modelo. `marker_hold` mantiene `prompt.up` mientras haya alguna ventana de este tipo.
 `vault_id` es el proceso de la bóveda abierta (su pid y su hora de inicio mientras tiene el cierre de `vault.pid`): el
 chat guarda con él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
-Un pegado marcado, por lento que llegue, no contesta nada.
+Las ventanas de la bóveda piden al terminal que marque lo pegado, y un pegado marcado nunca cuenta como la tecla.
 
 **Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
 
