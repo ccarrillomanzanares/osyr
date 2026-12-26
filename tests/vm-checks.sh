@@ -1165,6 +1165,20 @@ fi
 # in QEMU these are only reported (they are what has to be checked on the laptop)
 # (web-open's line too: how long the page took, and whether the open's first wait ran out on the browser's first start)
 for t in web-open web-window web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
+# (a page that did not open: what the browser's application and the tools left in their logs, or nothing explains it)
+if [ "$(hw web-open)" != ok ]; then
+    for f in apps.log tools.log; do
+        tail -n 12 "$HOME/.local/state/osyr/$f" 2>/dev/null | cut -c1-600 | sed "s/^/INFO web-open $f: /"
+    done
+    ls "$HOME/.local/state/osyr/" 2>/dev/null | tr '\n' ' ' | cut -c1-600 | sed 's/^/INFO web-open state files: /'; echo
+    for f in browser-engine.err browser-link.err browser-link.log browser-bar.err; do
+        tail -n 8 "$HOME/.local/state/falken/$f" 2>/dev/null | cut -c1-500 | sed "s/^/INFO web-open $f: /"
+    done
+    # (the same open once more, its whole answer and how long it took: the hint says why)
+    t_o=$(date +%s); OSYR_BROWSER_KEEP=cog osyr browser open https://ccmai.org/osyr/ --new-tab --json 2>&1 | cut -c1-900 | sed 's/^/INFO web-open again: /'
+    echo "INFO web-open again took $(($(date +%s) - t_o)) s; load $(cut -d' ' -f1-3 /proc/loadavg)"
+    ls "$HOME/.local/state/falken/" 2>/dev/null | tr '\n' ' ' | cut -c1-400 | sed 's/^/INFO web-open falken state: /'; echo
+fi
 
 # --- [falken-browser] The Falken browser: cog without automation, its web extension, apps/browser (7 Dec) ----
 # A real cog per tab with the extension in the sandboxed web process (cog --sandbox-ro-path), over HTTP on

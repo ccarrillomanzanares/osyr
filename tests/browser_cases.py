@@ -2079,6 +2079,86 @@ def on_show_choice():
           app.pages("t1")[0][0] == "old")
 
 
+def call_deadline():
+    """One tool call of the browser answers inside the host's limit for a request (26 Dec 2026: a slow window, then a
+    slow page and a slow reader, added up to "the application did not answer within 30 s"). The application in this
+    process, its waits' total made short; the stand-in engine's reader does not answer (FAKE_SILENT_OPS) and sway
+    never shows the window."""
+    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken"),
+                    os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
+    from falken import mcp
+    import inspect
+
+    def load():
+        spec = importlib.util.spec_from_file_location(
+            "browser_app_deadline", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+        app = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(app)
+        app.sway_ready = lambda: True
+        app.sway_get = lambda kind: {} if kind == "get_tree" else []   # (the window never shows)
+        app.watched = []
+        app.watch_placing = lambda: app.watched.append(1)
+        return app
+
+    host = inspect.signature(mcp.Client).parameters["timeout"].default
+    app = load()
+    check("one call's waits end well inside the host's limit for a request", app.CALL_WAIT <= host - 5,
+          (app.CALL_WAIT, host))
+    check("outside a tool call a wait is whole", app.left(20) == 20 and app.left(20, 5) == 20)
+
+    def timed(fn, *a, **kw):
+        t0 = time.monotonic()
+        r = fn(*a, **kw)
+        return r, time.monotonic() - t0
+
+    def silent(ops, fn, *a, **kw):
+        os.environ["FAKE_SILENT_OPS"] = ops
+        try:
+            return timed(fn, *a, **kw)
+        finally:
+            del os.environ["FAKE_SILENT_OPS"]
+
+    for what, ops in (("a slow window and a silent reader", "read"), ("a page that says nothing at all", "hello")):
+        close_all()
+        app = load()
+        app.CALL_WAIT, app.READ_KEEP = 4, 1
+        r, took = silent(ops, app.open_, "https://shop.example/", new_tab=True)
+        check(f"open in a new tab, {what}: PAGE_NOT_READY before the call's time is over", r.code == "PAGE_NOT_READY"
+              and took < 6 and app.watched == [1] and not app._CALL, (r.code, r.hint, took, app.watched))
+
+    close_all()
+    app = load()
+    app.ASK_WAIT, app.WINDOW_WAIT, app.ENGINE_WAIT = 1, 1, 1
+    r, took = silent("read", app.open_, "https://shop.example/", new_tab=True)
+    check("a reader slower than one answer's time, after an open: PAGE_NOT_READY (read again)",
+          r.code == "PAGE_NOT_READY" and "browser.read" in r.hint, (r.code, r.hint, took))
+    real = app.read_page
+
+    def unread(tab=None, more=False):
+        raise app.BrowserError("PAGE_NOT_ANSWERING", "The page does not answer.", {"error": "late"})
+    app.read_page = unread
+    r, took = timed(app.read)
+    app.read_page = real
+    check("browser.read itself says what it said before", r.code == "PAGE_NOT_ANSWERING", (r.code, r.hint))
+    app.CALL_WAIT = 3
+    app.ASK_WAIT = 5
+    r, took = timed(app.tabs)
+    check("the list of tabs answers in time too", r.ok and took < 5, (r.code, took))
+    for t in app.load_tabs()["tabs"]:
+        app.end_engine(t["pid"])
+    r, took = timed(app.read)
+    check("an engine that ended is still said as before", r.code == "BROWSER_NOT_OPEN", (r.code, r.hint, took))
+
+    close_all()
+    app = load()
+    app.WINDOW_WAIT, app.ENGINE_WAIT = 1, 1
+    r, took = timed(app.open_, "https://shop.example/", new_tab=True)
+    check("and a page that answers opens as before", r.ok and r.data["title"] == "Shop", (r.code, r.hint, took))
+    r, took = silent("", app.follow, 1)
+    check("and a link is followed as before", r.ok and r.data["title"] == "Sign in", (r.code, r.hint, took))
+    close_all()
+
+
 def hwtest_first_start():
     """osyr-hwtest's pages after the open said PAGE_NOT_READY (each new tab's engine took longer than the open's 20 s
     to start: QEMU without KVM, 15 and 16 Dec 2026): they are read again, as the answer says, and only a page still
@@ -2326,6 +2406,7 @@ def main():
         on_show_choice()
         sway_tabs()
         late_answers()
+        call_deadline()
         image()
         file_pick()
     finally:

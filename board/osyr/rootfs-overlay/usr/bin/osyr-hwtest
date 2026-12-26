@@ -546,8 +546,9 @@ def t_web():
     r, came, took = open_page(WEB_URL, want, timeout=180)
     text = (r.get("data") or {}).get("text") or ""
     if not came:
+        why = " ".join(str(r.get("hint") or "").split())[:200]   # (an APP_ERROR's reason is only there)
         record("web-open", "fail", f'{WEB_URL}: {r.get("code")} {" ".join(text.split())[:160] or str(r.get("data"))[:160]} '
-                                   f'({took})')
+                                   f'{why} ({took})')
         falken_tabs(keep)
         return
     record("web-open", "ok", f"{WEB_URL} opened and read in {took} ({len(text)} characters)")

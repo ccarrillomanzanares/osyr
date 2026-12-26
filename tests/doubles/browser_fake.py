@@ -264,6 +264,9 @@ def serve(url):
                 f.write(json.dumps({"page": int(os.environ.get("FAKE_PAGE_NUMBER") or 1)}).encode() + b"\n")
                 f.flush()
                 for line in f:
+                    # (a reader kept busy: the operations named here are not answered for a long time)
+                    if json.loads(line).get("op") in os.environ.get("FAKE_SILENT_OPS", "").split(","):
+                        time.sleep(60)
                     with page.lock:
                         try:
                             out = page.handle(json.loads(line))
