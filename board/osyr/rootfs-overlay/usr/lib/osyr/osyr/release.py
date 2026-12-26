@@ -2,8 +2,9 @@
 
 It only runs the script of the repository (scripts/sign-release.sh, installed in the image by post-build.sh), with the
 same arguments and environment (OSYR_KEY...): the checks, the questions and the passphrase are the script's own.
-The person's alone, at a terminal: a signature is exactly what a misled assistant must never produce. The shell guard
-refuses it too (shellguard.RELEASE_OWN) and osyr-chat does not run it for the assistant.
+The person's alone, at a terminal: a signature is exactly what a misled assistant must not produce. The shell guard
+refuses it too (shellguard.signing_run) and osyr-chat does not run it for the assistant. The script runs with the
+system's programs first in PATH; its other variables (OSYR_KEY, OSYR_REPO, OSYR_HOST) are this terminal's.
 """
 import os
 import subprocess
@@ -24,7 +25,8 @@ def sign(args):
         return fail("NOT_IN_THIS_IMAGE", "This system's image does not carry the signing script: update OSYR "
                     "(/update), or run sh sign-release.sh from the repository (scripts/).")
     sys.stdout.flush()
-    if subprocess.run(["/bin/sh", SCRIPT, *args.words]).returncode != 0:
+    env = dict(os.environ, PATH=os.pathsep.join(("/usr/bin", "/bin", os.environ.get("PATH") or "/usr/sbin")))
+    if subprocess.run(["/bin/sh", SCRIPT, *args.words], env=env).returncode != 0:
         return fail("SIGN_STOPPED", text="The signing did not finish (see above).")
     return Result()
 

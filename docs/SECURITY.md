@@ -964,9 +964,18 @@ offline, are in the repository (`board/osyr/rootfs-overlay/etc/osyr/update-signe
 compare by another way (`ssh-keygen -lf`): `SHA256:2Ld5y1Onal49b2ueqUPRSegBu76BipXI006czJj81Ww` (osyr-release-2026) and
 `SHA256:aQXQysc2u4EpgxxOPtzzcxkaeoWnaI0UfRKIORl7KyQ` (the spare). The first key, which was a file on the build server, signed up to
 v0.40.0 and is withdrawn (`/etc/osyr/update-revoked`): nothing it signs is taken. On an OSYR computer the script
-is in the image (`/usr/lib/osyr/sign-release.sh`) and run with `osyr release sign`, by the person at a terminal
-only: the assistant can never sign. The command answers `USER_ONLY` without a terminal and in the assistant's
-session, the chat does not run it, and the shell guard refuses it and the script by name. The server can still try
+is in the image (`/usr/lib/osyr/sign-release.sh`) and run with `osyr release sign`, by the person at a terminal.
+Refused to the assistant (`USER_ONLY`): the command (without a terminal, in the assistant's session, in the chat's
+`osyr` tool and in the shell, however it is written or wrapped), running the installed script, and
+`ssh-keygen -Y sign` with any key (`shellguard.signing_run`; reading the script, which is public, is not refused). Other
+ways to use a key ask the person (a copy of the script under another name, `gpg`, `ssh-add`, `git tag -s`, code of an
+interpreter), so this is not a guarantee that nothing is ever signed. **What protects the release key is its
+passphrase**: it must have one, and it must not be loaded into an agent that the assistant's programs can reach. The
+assistant's command lines are started without `SSH_AUTH_SOCK` and `SSH_AGENT_PID` (`shell.line_env`), which does not
+stop a program the person said yes to from finding an agent's socket. `~/osyr-keys` is a folder of keys like `~/.ssh`
+(`zones.KEY_DIRS`: not read by the shell or the file tools, covered in the box), and the file tools (`files`, the
+write and edit tools, the document index, `share`, mail attachments) refuse a file that begins as a private key
+wherever it is; a shell command that reads such a file elsewhere is not refused. The server can still try
 to slip a bad image into a version the owner signs (he signs a hash, not what is inside); a second build that
 gives the same hash would close that, and is not done.
 

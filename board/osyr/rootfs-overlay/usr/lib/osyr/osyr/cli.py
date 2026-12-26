@@ -62,6 +62,18 @@ def application(argv):
     return falken_app(build_parser(), [a for a in argv if a != "--json"])
 
 
+def _for_assistant(p, message):
+    """A usage error without the maintainer's commands in its list of choices (argparse lists every command)."""
+    for a in p._actions:
+        if isinstance(a, argparse._SubParsersAction):
+            for c in a._choices_actions:
+                if str(c.help or "").startswith(MAINTAINER):
+                    name = re.escape(c.dest)
+                    message = re.sub(rf", maybe you meant '?{name}'?\?", "", message)
+                    message = re.sub(rf"'?\b{name}\b'?, |, '?\b{name}\b'?(?=\))", "", message)
+    return message
+
+
 def validate(argv):
     """None if the command exists and its arguments are valid; otherwise, the error.
     The agent uses it before asking for confirmation: nobody is asked about
@@ -75,7 +87,7 @@ def validate(argv):
             p.parse_args([a for a in argv if a != "--json"])
         return None
     except UsageError as e:
-        return str(e)
+        return _for_assistant(p, str(e))
     except SystemExit:  # --help and the like
         return "help requested"
 
@@ -247,7 +259,8 @@ def main(argv=None):
         args = None if application else p.parse_args(words)
     except UsageError as e:
         trace.record(command_words(p, words), "fail", "USAGE", time.monotonic() - start)
-        return fail("USAGE", "Run: osyr --help", {"error": str(e)}, text=str(e)).emit(as_json)
+        said = _for_assistant(p, str(e)) if os.environ.get("OSYR_CHAT_SESSION") else str(e)
+        return fail("USAGE", "Run: osyr --help", {"error": said}, text=said).emit(as_json)
     crashed = None
     try:
         if application:

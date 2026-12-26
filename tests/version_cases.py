@@ -29,7 +29,7 @@ os.environ.update(HOME=TMP, XDG_CONFIG_HOME=os.path.join(TMP, "cfg"), OSYR_UPDAT
                   OSYR_UPDATE_STATE=os.path.join(TMP, "state"), OSYR_LLAMA_PORT="9",
                   OSYR_CHANGES=os.path.join(TMP, "changes.md"), OSYR_HELP=os.path.join(SHIPPED, "share/osyr/help.md"))
 sys.path.insert(0, os.path.join(SHIPPED, "lib", "osyr"))
-from osyr import cli, doc, release, update, version  # noqa: E402
+from osyr import cli, doc, release, shell, update, version  # noqa: E402
 
 INFO = os.path.join(FAKE, "etc/osyr/build-info")
 OSREL = os.path.join(FAKE, "etc/os-release")
@@ -76,7 +76,8 @@ def at_terminal(argv, env):
 
 def release_cases(check):
     shim, seen = os.path.join(TMP, "shim.sh"), os.path.join(TMP, "seen")
-    put(shim, '{ for a in "$@"; do printf "ARG=%s\\n" "$a"; done; printf "KEY=%s\\n" "${OSYR_KEY:-}"; } > "$SEEN"\n'
+    put(shim, '{ for a in "$@"; do printf "ARG=%s\\n" "$a"; done; printf "KEY=%s\\n" "${OSYR_KEY:-}"; '
+              'printf "PATH=%s\\n" "$PATH" > "$SEEN.path"; } > "$SEEN"\n'
               'exit "${SHIM_EXIT:-0}"\n')
     lib = os.path.join(SHIPPED, "lib", "osyr")
     env = {k: v for k, v in os.environ.items() if k not in ("OSYR_CHAT_SESSION", "OSYR_KEY")}
@@ -97,6 +98,8 @@ def release_cases(check):
         got = ran()
         check(f"release-passes-{name}", code_ == 0 and got == [f"ARG={a}" for a in args] + ["KEY=/nowhere/a key"],
               (code_, got, out))
+    with open(seen + ".path") as fh:
+        check("release-runs-with-the-systems-programs-first", fh.read().startswith("PATH=/usr/bin:/bin:"))
     code_, out = at_terminal(cmd + ["release", "sign"], env | {"SHIM_EXIT": "1"})
     check("release-says-a-script-that-stopped", code_ == 1 and "SIGN_STOPPED" not in out and "did not finish" in out
           and ran() is not None, (code_, out))
@@ -124,6 +127,25 @@ def release_cases(check):
     p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "--help"], capture_output=True, text=True, env=env)
     check("persons-help-lists-release", "(maintainer) sign a version" in " ".join(p.stdout.split()), p.stdout)
 
+    for words in (["relea"], ["releas", "sign"]):
+        said = cli.validate(words) or ""
+        check(f"assistants-usage-error-does-not-name-release: {words}", "invalid choice" in said and not
+              re.search(r"\brelease\b", said), said)
+    for name, extra, named in (("assistants", {"OSYR_CHAT_SESSION": "x"}, False), ("persons", {}, True)):
+        p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "relea"], capture_output=True, text=True,
+                           env=env | extra)
+        check(f"{name}-mistyped-command", bool(re.search(r"\brelease\b", p.stderr)) == named, p.stderr)
+
+    # the assistant's command lines never get the person's key agent (it signs with no passphrase asked)
+    os.environ["SSH_AUTH_SOCK"] = os.path.join(TMP, "agent.sock")
+    os.environ["SSH_AGENT_PID"] = "1"
+    built = shell.line_env({"X": "y"})
+    check("line-environment-has-no-key-agent", "SSH_AUTH_SOCK" not in built and "SSH_AGENT_PID" not in built
+          and built["X"] == "y", sorted(k for k in built if k.startswith("SSH")))
+    res, _ = shell.run('echo "agent=${SSH_AUTH_SOCK:-none}"', TMP, unfenced=True)
+    check("a-line-sees-no-key-agent", "agent=none" in json.dumps(res), res)
+    del os.environ["SSH_AUTH_SOCK"], os.environ["SSH_AGENT_PID"]
+
     # the image's script: post-build.sh's own line, run on a scratch target; no other copy in the tree it builds from
     source = os.path.join(ROOT, "scripts", "sign-release.sh")
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
@@ -134,6 +156,7 @@ def release_cases(check):
     installed = os.path.join(target, release.SCRIPT.lstrip("/"))
     check("installed-script-is-the-source-byte-for-byte", os.path.isfile(installed)
           and filecmp.cmp(installed, source, shallow=False), line)
+    check("installed-script-mode-0644", line.startswith("install -m 0644 "), line)
     copy = os.path.join(SHIPPED, "lib", "osyr", "sign-release.sh")
     check("no-second-copy-in-the-overlay", not os.path.lexists(copy), copy)
 

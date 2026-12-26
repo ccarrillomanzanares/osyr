@@ -4236,7 +4236,12 @@ Cases in `tests/browser_cases.py` (`hwtest_first_start`). Not verified on a VM o
 The maintainer's computer runs OSYR, so the image carries the signing script: `post-build.sh` installs
 `scripts/sign-release.sh`, the only source, as `/usr/lib/osyr/sign-release.sh` (a change to it arrives with a new image,
 not with a code update: `update.IMAGE_PATHS`). `osyr release sign` (`osyr/release.py`) runs it with the same arguments
-and environment (`OSYR_KEY`). The person's alone, at a terminal: `USER_ONLY` otherwise, the chat does not run it, the
-shell guard refuses it and the script by name (`RELEASE_OWN`), and the assistant's help and tool description do not
-list it (`cli.MAINTAINER`). Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`. Not verified on an image or
-with the real key.
+and environment (`OSYR_KEY`). For the person at a terminal: `USER_ONLY` otherwise, and the chat does not run it. The shell guard refuses running the
+command or the script however it is written (`shellguard.signing_run`, in the account reader) and `ssh-keygen -Y sign`
+(no "always" for `ssh-keygen`); reading the script is free; other ways to sign ask. So the key's passphrase is what
+protects it (docs/SECURITY.md). The assistant's help, tool description and usage errors do not list the command
+(`cli.MAINTAINER`). Also from the review: `~/osyr-keys` is a folder of keys (`zones.KEY_DIRS`, box layout 5: the box
+makes the folder if it is missing, to cover it), the file tools refuse a private key by its first line wherever it is,
+and command lines get no `SSH_AUTH_SOCK`. Open: `ssh-add` and `gpg` ask, but an "always" for them in a folder covers
+their later signing. Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`, `tests/zones_cases.py`. Not verified
+on an image or with a real key.

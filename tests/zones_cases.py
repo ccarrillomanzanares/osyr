@@ -16,6 +16,8 @@ and is named in the question), system (not written by hand) and free.
 
 It works in a temporary home folder; nothing is run and nothing outside it is written.
 """
+import argparse
+import json
 import os
 import sys
 import tempfile
@@ -26,7 +28,7 @@ RUN = os.path.realpath(tempfile.mkdtemp(prefix="osyr-zones-run-"))
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_STATE_HOME=os.path.join(HOME, ".local/state"))
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr"))
-from osyr import box, edits, files, shellguard, zones  # noqa: E402
+from osyr import box, docsearch, edits, files, shellguard, zones  # noqa: E402
 
 # (path, kind). ~ is the temporary home, @ the session's folder.
 PATHS = [
@@ -35,6 +37,8 @@ PATHS = [
     ("~/.ssh/work_key", "hidden"),
     ("~/.ssh/notes.txt", "hidden"),
     ("~/.gnupg/private-keys-v1.d/x.key", "hidden"),
+    ("~/osyr-keys/osyr-release-2026", "hidden"),
+    ("~/osyr-keys/notes.txt", "hidden"),
     ("~/.gnupg/trustdb.gpg", "hidden"),
     ("~/.password-store/mail.gpg", "hidden"),
     ("~/.local/share/keyrings/login.keyring", "hidden"),
@@ -148,6 +152,28 @@ def box_covers(p):
             or (zones.under(p, RUN) and not zones.under(p, os.path.join(RUN, box.VIEW))))
 
 
+def private_keys():
+    """A file that begins as a private key is not read by the file tools, wherever it is (made-up contents)."""
+    folder = os.path.join(HOME, "Documents", "stray")
+    os.makedirs(folder, exist_ok=True)
+    plain = os.path.join(folder, "plain.txt")
+    with open(plain, "w") as fh:
+        fh.write("how a key starts: -----BEGIN PRIVATE KEY----- (a note)\n")
+    for n, head in enumerate(("OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "ENCRYPTED PRIVATE KEY", "PRIVATE KEY",
+                              "PGP PRIVATE KEY BLOCK")):
+        path = os.path.join(folder, f"made-up-{n}.txt")
+        with open(path, "w") as fh:
+            fh.write(f"-----BEGIN {head}-----\nzzzz-made-up\n-----END {head}-----\n")
+        err = files.check(path)
+        check(f"files refuses {head}", err is not None and err.code == "FILES_PRIVATE", err and err.code)
+        text, err = edits._read(path)
+        check(f"write tool refuses {head}", text is None and err["code"] == "FILES_PRIVATE", err)
+        check(f"index leaves out {head}", not docsearch.allowed(path, [folder]))
+    check("a note that names a key is read", files.check(plain) is None and docsearch.allowed(plain, [folder]))
+    found = files.find(argparse.Namespace(words=["zzzz"], inside=folder, content=True, confirm=None))
+    check("find --content does not look inside a key", "made-up-" not in json.dumps(found.data), found.data)
+
+
 def main():
     for path, kind in PATHS:
         p = real(path)
@@ -201,6 +227,7 @@ def main():
         check(f"state store named in text {path}", zones.mentions_hidden(f"cat {path}"))
     check("state store not a person's home", not zones.hidden("/home/osyr/Documents/osyr-state.txt"))
     check("inside /home as administrator", zones.hidden_inside("/home", HOME, root=True) == "/home/.osyr-state")
+    private_keys()
     total = COUNT[0]
     print(f"{total - len(FAILED)}/{total} cases pass")
     return 1 if FAILED else 0

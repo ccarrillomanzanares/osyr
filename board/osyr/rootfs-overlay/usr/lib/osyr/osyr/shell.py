@@ -593,14 +593,14 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
                 "--description=OSYR chat: one administrator command", "--",
                 sys.executable, "-I", LINE_EXEC, str(wfd), unit + ".scope", "--",
                 *(a.encode("utf-8", "surrogateescape").hex() for a in bash)]   # (systemd-run expands $ in what it runs)
-        env, keep = {**os.environ, **ENV}, (wfd,)
+        env, keep = line_env({}), (wfd,)
         runtime = user_runtime()
         if runtime and runtime != env.get("XDG_RUNTIME_DIR"):
             # (systemd-run finds the user manager through XDG_RUNTIME_DIR; line_exec gives the line back its own value)
             env["OSYR_LINE_RUNTIME"] = env.get("XDG_RUNTIME_DIR", "")
             env["XDG_RUNTIME_DIR"] = runtime
     else:
-        argv, env, keep = bash, {**os.environ, **ENV, LINE_ID: mark}, ()
+        argv, env, keep = bash, line_env({LINE_ID: mark}), ()
     held = _HeldInterrupt()
     interrupted, timed_out, rc, p, info, first = False, False, -9, None, {}, now_ticks() - 1
     try:
@@ -660,6 +660,14 @@ def _admin_line(bash, cwd, out, err, limit, mark, use_cgroup):
 # The PATH of a line that runs one of the image's sudo -n programs outside the fence (shellguard.wrapper_shape): its
 # command word is a bare name, and it must be the image's program (round 7)
 WRAPPER_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+# Never given to the assistant's lines: the person's key agent signs without asking for a passphrase
+AGENT_ENV = ("SSH_AUTH_SOCK", "SSH_AGENT_PID")
+
+
+def line_env(extra):
+    """The environment of one of the assistant's command lines."""
+    return {k: v for k, v in {**os.environ, **ENV, **extra}.items() if k not in AGENT_ENV}
+
 
 
 def run(command, cwd, timeout=None, admin=False, unfenced=False, wrapper=False):
@@ -741,7 +749,7 @@ def run(command, cwd, timeout=None, admin=False, unfenced=False, wrapper=False):
                         "hint": "This computer cannot keep a command away from the chat's terminal, so it was not run. "
                                 "Tell the user to run it in a terminal."}, cwd
             argv, keep = [sys.executable, "-I", FENCE_EXEC, str(ruleset), "--", *argv], (ruleset,)
-        env = {**os.environ, **ENV}
+        env = line_env({})
         if wrapper:
             env = {k: v for k, v in env.items() if not k.startswith("BASH_FUNC_") and k not in ("BASH_ENV", "ENV",
                                                                                                  "CDPATH", "GLOBIGNORE")}

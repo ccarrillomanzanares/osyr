@@ -83,7 +83,7 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py",
-     r'subprocess\.run\(\["/bin/sh", SCRIPT, \*args\.words\]\)',
+     r'subprocess\.run\(\["/bin/sh", SCRIPT, \*args\.words\], env=env\)',
      "the signing script and its arguments: a version, a commit and a sha256 (public); the key's path goes in the "
      "environment and its passphrase is typed into ssh-keygen"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py",
