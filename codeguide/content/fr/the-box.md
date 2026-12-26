@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 6e83cfb1
+commit: acdc79aa
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -336,7 +336,7 @@ L'unité s'exécute au nom de la personne, pas de root, et fait son travail quan
 
 **Rassembler de nouveau les fenêtres.** Au démarrage suivant, Firefox ouvre chaque fenêtre sur le bureau que la personne regarde à ce moment-là. `launch` demande à {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#restores}} avant de démarrer le navigateur : des fenêtres vont-elles revenir, à cause du réglage ou parce que la dernière fin a été brutale ? Si oui, `place` continue après la première fenêtre jusqu'à ce qu'il n'en soit plus venu pendant 4 secondes (`SETTLE`), 20 secondes en tout au plus, et déplace chacune, une fois, vers le bureau du navigateur. Une fenêtre que la personne emmène ensuite ailleurs y reste.
 
-OSYR n'active jamais le réglage : c'est le choix de la personne, et aucune règle de l'image n'y touche. Les autres fenêtres du bureau, celles d'OSYR, ont leur propre façon de revenir ([[desktop#restore]]).
+OSYR n'active jamais le réglage : c'est le choix de la personne, et aucune règle de l'image n'y touche. Les autres fenêtres du bureau, celles d'OSYR, ont leur propre façon de revenir ([[desktop#restore]]). Depuis la v0.76.0, `osyr ui restore` lance aussi Firefox à la connexion s'il était ouvert ; un lanceur lancé par la restauration (`OSYR_OTHER_BROWSER_RESTORE`) sans adresse n'affiche aucun avis et ne télécharge rien.
 
 ## Ce que cela ne fait pas {#limits}
 

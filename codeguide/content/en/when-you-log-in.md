@@ -19,7 +19,7 @@ files:
   - board/osyr/rootfs-overlay/etc/sway/config
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py
 pieces: [login-and-session, people-and-homes, desktop]
-commit: b10653e7
+commit: da29697d
 ---
 
 This journey is the everyday login on an **installed** OSYR: the computer has started, the encrypted `/home` volume
@@ -123,9 +123,8 @@ greetd hands the password to [[glossary#pam|PAM]], the Linux library that runs t
 
 17. You press Super+Shift+E (or type `osyr-logout` in the launcher). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) lists your open windows, since their unsaved work
-    is lost, with "Cancel" first. When you pick "Log out", it first closes the other browser, Firefox, in order if it is
-    open, so that its windows can come back next time (at most 15 seconds, [[the-box#other-browser-quit]]). Then it
-    writes a marker in `$XDG_RUNTIME_DIR/osyr/` and tells sway to exit.
+    is lost, with "Cancel" first. When you pick "Log out", it writes a marker in `$XDG_RUNTIME_DIR/osyr/`, so that the windows that close from then on are not recorded as closed; then it closes the other browser, Firefox, in order if it is
+    open, so that its windows can come back next time (at most 15 seconds, [[the-box#other-browser-quit]]), and tells sway to exit.
 18. sway ends. **osyr-session** finds the marker and exits instead of leaving a shell on tty1 (a shell is left only
     when sway failed to start, or after any failure on the USB stick; on an installed computer a desktop that
     crashes ends the session the same way). It was started with `exec`, so your login ends with it. Then

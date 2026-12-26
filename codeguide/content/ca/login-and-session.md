@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: ccd2d8a5
+commit: acdc79aa
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -329,7 +329,7 @@ l'arbre de sway; com a màxim `MAX_LISTED` = 8, després «and N more», i N mé
 no canvia res. En «Log out», `close_browser()` primer fa que l'altre navegador (Firefox) tanqui les seves finestres en ordre mentre
 encara tenen una pantalla, perquè puguin tornar la propera vegada ([[the-box#other-browser-quit]]): espera com a màxim 15
 segons, gens quan aquest navegador no està en marxa, i una fallada s'anota al registre (`BROWSER_STILL_RUNNING`,
-`BROWSER_QUIT_FAILED`) però mai no atura el tancament de sessió. Després `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
+`BROWSER_QUIT_FAILED`) però mai no atura el tancament de sessió. Des de la v0.76.0, el fitxer de marca que s'anomena a continuació ja s'ha escrit abans (`mark()`), perquè allò que es tanca no s'anoti com a tancat. Després `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
 mitjançant un enllaç), i executa `swaymsg exit`; si sway no ho accepta, la marca es treu de nou i un avís diu que la
 sessió continua oberta. Un `exit` fallit compta igualment com a acceptat si sway ja no respon just després (`sway_answers()` pregunta `swaymsg -t get_version` fins a tres vegades): sway sovint acaba abans d'enviar la resposta a `exit`, i sense això la marca es trauria encara que la sessió s'estigués tancant. `osyr-logout --now` se salta la pregunta. Fora de l'escriptori es nega (sortida 2,
 `NOT_IN_DESKTOP`).

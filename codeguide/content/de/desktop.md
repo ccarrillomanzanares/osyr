@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: 19c7b000
+commit: acdc79aa
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -74,13 +74,14 @@ Bildschirm wird nicht umgeschaltet. Wechsel und Fehler werden als `alttab` in de
 zurück, schwebend oder im Vollbild, wie sie waren. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} ist zugleich der
 Dienst (`osyr ui restore watch`, von sway gestartet) und der Befehl. Es ist an, außer die Person schaltet es aus.
 
-Wiederhergestellt werden zwei Arten von Fenstern: **Terminals** mit der Shell der Person (jedes in seinem Ordner) und die Fenster
+Wiederhergestellt werden drei Arten von Fenstern: **Terminals** mit der Shell der Person (jedes in seinem Ordner) und die Fenster
 der **Falken-Anwendungen**, die eine Ansicht haben (Notizen, Agenda, Mail, Fotos, Dokumente, Tabellen, Folien, Diagramme, Kontakte,
 Musik, Videos; [[falken-apps]]).
 
+**Die dritte Art: Firefox** (neu in v0.76.0). Von ihm wird nur behalten, dass er offen war, und für jedes seiner Fenster Desktop, Reihenfolge, schwebend, Vollbild und Fokus; kein Bildschirm, Titel, keine Adresse, kein Profil. Er kommt nach den Terminals und Ansichten: Sein Starter ([[the-box#other-browser]]) wird einmal gestartet, ohne Adresse, im stillen Modus, und erfährt den Desktop des ersten Fensters, wenn das eine Zahl ist (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox öffnet seine Fenster und Tabs selbst wieder, wenn die Person das so eingestellt hat; sobald der Starter beendet ist, werden die neuen Fenster in der Reihenfolge ihres Erscheinens auf die behaltenen Desktops verschoben, soweit es von beiden welche gibt. Läuft er schon, wird er nicht gestartet. Ist er nicht mehr installiert, werden seine Fenster ohne Hinweis verworfen. Zuerst werden die Terminals und Ansichten fertig, auch der Fokus; die ganze Browser-Phase dauert höchstens 40 Sekunden (`BROWSER_WAIT`). Firefox ist nie ein Fenster, das nicht geöffnet werden konnte: kein Hinweis und nichts gesondert behalten, und ein spät erscheinendes Fenster kommt trotzdem auf seinen Desktop. Dieser Start zeigt keinerlei Hinweis (`OSYR_OTHER_BROWSER_RESTORE`).
+
 **Was nicht zurückkommt:** was in einem Terminal geschrieben war oder lief, ungespeicherter Text, Anrufe, Aufnahmen, Programme der
-Box und andere Programme sowie ein Foto oder eine Mail, die über ihre Nummer in einer Liste gewählt wurden. Die Browser stellen ihre
-eigenen Fenster selbst wieder her ([[the-box#other-browser]]), und der Chat öffnet sich von selbst.
+Box und andere Programme sowie ein Foto oder eine Mail, die über ihre Nummer in einer Liste gewählt wurden. Der eingebaute Browser wird von hier aus nicht geöffnet (er stellt seine Tabs selbst wieder her), und der Chat öffnet sich von selbst.
 
 | Befehl | Was er tut |
 | --- | --- |
@@ -114,8 +115,7 @@ Herunterfahren gesehen wird: Fenster, die sich schließen, während der Computer
    `now` erneut versucht.
 
 :::why
-Die Datei wird als nicht vertrauenswürdig behandelt: Was immer darin steht, gestartet werden nur zwei Dinge, jedes mit einer festen
-Argumentliste und ohne Shell: das Terminal von OSYR und eine Falken-Ansicht für eine der aufgelisteten Leseanfragen. Und geht der
+Die Datei wird als nicht vertrauenswürdig behandelt: Was immer darin steht, gestartet werden nur drei Dinge, jedes mit einer festen Argumentliste und ohne Shell: der Starter des anderen Browsers, das Terminal von OSYR und eine Falken-Ansicht für eine der aufgelisteten Leseanfragen. Und geht der
 Desktop während einer Wiederherstellung oder innerhalb von 30 Sekunden danach (`GUARD`) zu Ende, wird sie nicht von selbst bei
 jeder Anmeldung wiederholt: Ein Hinweis bietet `osyr ui restore now` an, und nichts wird aufgezeichnet, bis die Person entscheidet.
 :::

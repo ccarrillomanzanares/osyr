@@ -1,4 +1,4 @@
-"""osyr ui restore — at login, the windows of the last session open again as they were (phase 1: terminals and views).
+"""osyr ui restore — at login, the windows of the last session open again as they were (terminals, views and the other browser).
 
     osyr ui restore [status]    on or off, and how many windows are kept
     osyr ui restore on|off      turn it on (the default) or off; off deletes what is kept
@@ -11,12 +11,14 @@ The commands are the person's: the assistant's parser does not have them (ui.PER
 
 What is kept (~/.local/state/osyr/session.json, 0600, and one copy before it, session.json.prev), for each window: its
 kind (KINDS), its workspace, output, order, floating, fullscreen, focused, and what to open: a terminal's folder, or a
-Falken view's request (application, capability, arguments of VIEWS). Never a window's title, a web address or a command
-line. The output is only noted: which screen a workspace is on is screenlayout.py's. The browsers restore themselves and
-the chat opens anyway; other programs are left for a later phase.
+Falken view's request (application, capability, arguments of VIEWS); for the other browser (Firefox) nothing but that
+the window was open (no output either). Never a window's title, a web address, a profile or a command line. The output
+is only noted: which screen a workspace is on is screenlayout.py's. Both browsers bring back their own tabs (the
+built-in one is not opened from here: it is going away), the chat opens anyway; other programs are left for a later
+phase.
 
-THE FILE IS UNTRUSTED. Whatever it says, only two things are ever started, each with a fixed argument list and no shell:
-the terminal (TERMINAL_ARGV) and Falken's own view window, for an application, capability and arguments of VIEWS (read
+THE FILE IS UNTRUSTED. Whatever it says, only three things are ever started, each with a fixed argument list and no shell:
+the other browser's launcher (BROWSER_ARGV, below), the terminal (TERMINAL_ARGV) and Falken's own view window, for an application, capability and arguments of VIEWS (read
 capabilities that put something on the screen and use no network: tests/restore_cases.py checks the table against the
 applications themselves, and falken/view.py refuses any other when it calls one). A terminal's folder is opened as a
 folder of this person's (else their home) and handed over as the working folder, never in an argument. Sizes and counts
@@ -40,8 +42,18 @@ A window that could not be opened (a slow computer) goes to a file apart, sessio
 try it again until it opens or the person drops it (`on`, `forget`, `off`). Recording never writes that file, so the
 smaller set that is open afterwards loses nothing.
 
+The other browser comes last, and its launcher is started once at most however many windows are kept: BROWSER_ARGV,
+no address, in its quiet mode and marked as a restore's (no notice of any kind, no download), with the desktop of the
+first kept window when that is a number of one to three digits (else the launcher's own). Not when it runs already; when
+it is not installed its windows are dropped, with a trace. The launcher makes every check of the installation. The
+terminals and views are finished first (the focus too); then the browser has BROWSER_WAIT seconds in all. Firefox
+reopens its own windows if the person set it so; once the launcher has ended, the new windows go to the kept desktops
+in order (the order they came in), as far as there are both. It is never a window "that could not be opened": no
+notice, nothing in session.missing.json; a launcher that fails or a window that is closed is a line of the trace, and a
+window that comes late goes to its desktop (adopt). The worst a forged file does with it: Firefox is opened once.
+
 The windows open one at a time. A new window is known by its process (the one started, or a descendant), never by its
-app id, and moved by sway's container id (desks.py, which reads the tree again). `no_focus` for that pid keeps the
+app id (the other browser's: by the running copy the launcher looks for), and moved by sway's container id (desks.py, which reads the tree again). `no_focus` for that pid keeps the
 keyboard where it is; at the end the window that had the focus gets it only if the person touched nothing meanwhile.
 
 Traces (tools.log, `ui restore`): codes and counts only.
@@ -86,7 +98,11 @@ TERMINAL_ARGV = ("/usr/bin/osyr-term",)
 FOOT = "/usr/bin/foot"
 SHELLS = ("bash", "sh", "zsh", "fish", "dash")
 CONSOLE = "/usr/lib/osyr/osyr-console"
-KINDS = ("terminal", "view")
+BROWSER_ARGV = ("/usr/lib/osyr/osyr-other-browser",)
+BROWSER_DESKTOP = re.compile(r"[1-9][0-9]{0,2}")    # what the launcher is told (other_browser.asked_desktop)
+BROWSER_WAIT = 40.0         # the whole browser phase (its launcher places for up to 20 s of it)
+BROWSER_SETTLE = 4.0        # seconds with no new window of it: they are all there
+KINDS = ("terminal", "view", "browser")
 WORKSPACE = screenlayout.WORKSPACE      # begins with a digit: never a word sway takes ("next", "back_and_forth")
 SLEEP = time.sleep
 
@@ -168,19 +184,30 @@ def clean_terminal(v):
     return {"folder": f}
 
 
-CLEAN = {"terminal": clean_terminal, "view": clean_view}
+def clean_browser(v):
+    return {}                   # (nothing is kept of what its windows showed; whatever the file says is dropped)
+
+
+CLEAN = {"terminal": clean_terminal, "view": clean_view, "browser": clean_browser}
 
 
 def clean_window(v):
     """One window as this version writes it, or None when it is not one that may be opened."""
-    if not isinstance(v, dict) or v.get("kind") not in KINDS or not isinstance(v.get("workspace"), str) \
-            or not WORKSPACE.fullmatch(v["workspace"]):
+    if not isinstance(v, dict) or v.get("kind") not in KINDS:
+        return None
+    ws = v.get("workspace")
+    good = isinstance(ws, str) and WORKSPACE.fullmatch(ws) is not None
+    if v["kind"] == "browser":      # (a bad desktop is no desktop: the launcher's own)
+        ws = ws if good and (not ws.isdigit() or BROWSER_DESKTOP.fullmatch(ws)) else ""
+    elif not good:
         return None
     item = CLEAN[v["kind"]](v.get("open"))
     if item is None:
         return None
     out = v.get("output")
-    return {"kind": v["kind"], "workspace": v["workspace"],
+    if v["kind"] == "browser":
+        out = None
+    return {"kind": v["kind"], "workspace": ws,
             "output": out if isinstance(out, str) and screenlayout.NAME.fullmatch(out) else "",
             "order": v["order"] if screenlayout.whole(v.get("order"), 0, 9999) else 9999,
             "floating": v.get("floating") is True, "fullscreen": v.get("fullscreen") is True,
@@ -306,7 +333,8 @@ def everything(tell=False):
     """(windows, code): what is kept and what could not be opened before; one view for each application."""
     windows, code = load(tell)
     apps = {w["open"]["app"] for w in windows if w["kind"] == "view"}
-    more = [dict(w, focused=False) for w in missing() if w["kind"] != "view" or w["open"]["app"] not in apps]
+    more = [dict(w, focused=False) for w in missing()     # (never a browser's, whoever wrote it there)
+            if w["kind"] != "browser" and (w["kind"] != "view" or w["open"]["app"] not in apps)]
     return windows + more, None if more else code
 
 
@@ -556,9 +584,20 @@ def view_item(pid):
     return clean_view({"app": app, "capability": req.get("call"), "args": req.get("args") or {}})
 
 
-def identify(n, kids):
-    """(kind, item) of a window that can be opened again, or None."""
+def browser_pid():
+    """The process of the other browser that runs for this person, as its launcher looks for it, or None."""
+    try:
+        from . import other_browser
+        return other_browser.running_pid(front.PROC)
+    except Exception:  # noqa: BLE001 (cannot be told: none)
+        return None
+
+
+def identify(n, kids, browser=None):
+    """(kind, item) of a window that can be opened again, or None. browser: browser_pid()."""
     pid = n.get("pid")
+    if browser is not None and pid == browser:
+        return "browser", {}
     if not screenlayout.whole(pid, 2, 1 << 31) or not is_foot(pid):
         return None
     item = terminal_item(pid, kids)
@@ -573,13 +612,14 @@ def snapshot(tree=None):
     tree = front.sway_tree() if tree is None else tree
     if tree is None:
         return None
-    kids, got = processes(), []
+    kids, got, browser = processes(), [], browser_pid()
     for i, (n, ws, screen) in enumerate(in_order(tree)):
         if not WORKSPACE.fullmatch(ws):     # (the scratchpad, a named desktop)
             continue
-        what = identify(n, kids)
+        what = identify(n, kids, browser)
         if what:
-            got.append({"kind": what[0], "workspace": ws, "output": screen, "order": min(i, 9998),
+            got.append({"kind": what[0], "workspace": ws, "output": "" if what[0] == "browser" else screen,
+                        "order": min(i, 9998),
                         "floating": n.get("type") == "floating_con", "fullscreen": bool(n.get("fullscreen_mode")),
                         "focused": n.get("focused") is True, "open": what[1]})
     return clean_windows(got)[0]
@@ -903,6 +943,8 @@ def key_of(w):
     """What makes two windows the same one for "is it open already"."""
     if w["kind"] == "view":
         return "view", w["open"]["app"]     # (Falken has one window for each application)
+    if w["kind"] == "browser":
+        return "browser",
     return "terminal", w["workspace"], w["open"]["folder"]
 
 
@@ -926,6 +968,9 @@ def adopt(left=None):
     came = 0
     for item in list(LATE) if tree is not None else ():
         proc, w = item
+        if isinstance(w, list):
+            came += adopt_browser(item, tree)
+            continue
         n, ws = next(((n, ws) for n, ws, _ in in_order(tree) if n.get("pid") and proc.pid in front.ancestors(n["pid"])),
                      (None, ""))
         if n is None:
@@ -949,16 +994,159 @@ def adopt(left=None):
     return came
 
 
+def browser_installed():
+    """False only when the launcher's own check says there is none: every other answer is the launcher's to give."""
+    from . import other_browser
+    try:
+        other_browser.installed()
+    except other_browser.Refused as e:
+        return e.code != "NOT_INSTALLED"
+    except Exception:  # noqa: BLE001
+        pass
+    return True
+
+
+def start_browser(ws):
+    """The launcher, with no address, in its quiet mode (it moves nobody); ws: the desktop asked of it."""
+    from . import other_browser
+    env = child_env(**{other_browser.STAY_ENV: "1", other_browser.RESTORE_ENV: "1"})
+    env.pop(other_browser.DESKTOP_ENV, None)
+    if BROWSER_DESKTOP.fullmatch(ws):
+        env[other_browser.DESKTOP_ENV] = str(int(ws))
+    return subprocess.Popen(list(BROWSER_ARGV), cwd=os.path.expanduser("~"), env=env, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def browser_windows(tree, pid):
+    """[(window, workspace name)] of the browser's process, in the order they came."""
+    return sorted(((n, ws) for n, ws, _ in in_order(tree) if pid and n.get("pid") == pid), key=lambda x: x[0]["id"])
+
+
+def wait_browser(proc, before, person, want, end):
+    """(the browser's new windows, whether there was any). Read after its launcher has ended: until then the launcher
+    moves each window once, and would undo a move made here. end: the browser phase's."""
+    last, seen, got = 0.0, set(), []
+    while True:
+        tree = tree_now()
+        got = [(n, ws) for n, ws in browser_windows(tree, browser_pid()) if n["id"] not in before]
+        new = {n["id"] for n, _ in got} - seen
+        if new:
+            seen |= new
+            person.ours |= new
+            last = time.monotonic()
+        # (one that took the focus: it goes back where it was)
+        person.look(tree, fresh=next((n["id"] for n, _ in got if n["id"] in new and n.get("focused")), None))
+        code = proc.poll()
+        if code is not None and (len(got) >= want or (got and time.monotonic() - last >= BROWSER_SETTLE)
+                                 or (not got and (seen or code != 0))):
+            return got, bool(seen)
+        if time.monotonic() >= end:
+            return got, bool(seen)
+        SLEEP(STEP)
+
+
+def put_browser(kept, got):
+    """The new windows to the kept desktops in order: ([(container id, kept window)], how many could not be moved).
+    More windows: left where they are; fewer: nothing to do."""
+    done, not_placed = [], 0
+    for w, (n, ws) in zip(kept, got):
+        if w["workspace"] and ws != w["workspace"] and not place(n["id"], w["workspace"]):
+            log("fail", "NOT_PLACED", "browser")
+            not_placed += 1
+        done.append((n["id"], w))
+    return done, not_placed
+
+
+def open_browser(kept, person, count):
+    """The other browser for all its kept windows: the launcher at most once. [(container id, kept window)] opened.
+    Nothing here makes a window "not opened"."""
+    wait_unlocked()
+    if not settings()["restore"]:
+        raise Stop()
+    end = time.monotonic() + BROWSER_WAIT
+    tree = tree_now()
+    person.look(tree)
+    if browser_pid() is not None:       # (with or without a window yet)
+        count["already"] += len(kept)
+        return []
+    if not browser_installed():
+        log("ok", "BROWSER_NOT_INSTALLED", f"{len(kept)} windows dropped")
+        count["dropped"] += len(kept)
+        return []
+    before = {n["id"] for n, _, _ in in_order(tree)}
+    try:
+        proc = start_browser(kept[0]["workspace"])
+    except (OSError, subprocess.SubprocessError) as e:
+        log("fail", "NOT_STARTED", f"browser {errno.errorcode.get(getattr(e, 'errno', None), 'ERR')}")
+        return []
+    CHILDREN.append(proc)
+    got, seen = wait_browser(proc, before, person, len(kept), end)
+    if not got:
+        if seen:
+            log("ok", "BROWSER_CLOSED")
+        else:
+            log("fail", "NO_WINDOW", "browser")
+            if proc.poll() in (None, 0):    # (it may still come)
+                LATE.append((proc, list(kept)))
+        return []
+    done, not_placed = put_browser(kept, got)
+    count["opened"] += len(done)
+    count["not_placed"] += not_placed
+    return done
+
+
+def adopt_browser(item, tree):
+    """A browser whose window had not come in time (LATE): to its desktops once its launcher has ended. How many."""
+    proc, kept = item
+    if proc.poll() is None:
+        return 0
+    pid = browser_pid()
+    got = browser_windows(tree, pid)
+    if not got:
+        if pid is None:
+            LATE.remove(item)
+        return 0
+    LATE.remove(item)
+    done, _ = put_browser(kept, got)
+    for con, w in done:
+        if w["floating"]:
+            desks.sway(f"[con_id={con}]", "floating", "enable")
+    log("ok", "CAME_LATE", "browser")
+    return len(done)
+
+
+def finish(done, person):
+    """Floating and full screen: what changes the size of the others, after they are all there."""
+    for con, w in done:
+        if w["floating"]:
+            desks.sway(f"[con_id={con}]", "floating", "enable")
+    person.look(tree_now())
+    for con, w in done:
+        if w["fullscreen"] and w["workspace"] not in ("", person.at[2]):    # (never over what the person looks at)
+            desks.sway(f"[con_id={con}]", "fullscreen", "enable")
+    person.look(tree_now())
+
+
+def give_focus(con, w, person):
+    desks.sway(f"[con_id={con}]", "focus")
+    if w["fullscreen"]:
+        desks.sway(f"[con_id={con}]", "fullscreen", "enable")
+    person.at = focus_of(tree_now())    # (ours: not the person's doing)
+
+
 def open_all(windows, left):
     """Opens these windows (clean ones). {"opened", "already", "failed", "not_placed", "touched"}. Stop and SwayGone
     pass. left: a list that starts with them all; what is open is taken out, so it always says what is not."""
     count = collections.Counter(opened=0, already=0, failed=0, not_placed=0)
+    browsers = [w for w in windows if w["kind"] == "browser"]   # (last, and as one)
+    for w in browsers:      # (never counted as not opened, and never kept apart)
+        left.remove(w)
     wait_unlocked()
     tree = tree_now()
     person = Person(tree)
     there = collections.Counter(key_of(w) for w in snapshot(tree) or [])
     done = []
-    for w in windows:
+    for w in (w for w in windows if w["kind"] != "browser"):
         if there[key_of(w)] > 0:
             there[key_of(w)] -= 1
             count["already"] += 1
@@ -1002,21 +1190,19 @@ def open_all(windows, left):
         count["opened"] += 1
         left.remove(w)
         done.append((n["id"], w))
-    for con, w in done:         # what changes the size of the others, last
-        if w["floating"]:
-            desks.sway(f"[con_id={con}]", "floating", "enable")
-    tree = tree_now()
-    person.look(tree)
-    for con, w in done:
-        if w["fullscreen"] and w["workspace"] != person.at[2]:      # (never over what the person looks at)
-            desks.sway(f"[con_id={con}]", "fullscreen", "enable")
-    tree = tree_now()
-    person.look(tree)
-    mine = next((con for con, w in done if w["focused"]), None)
+    finish(done, person)
+    mine = next(((con, w) for con, w in done if w["focused"]), None)
     if mine is not None and not person.touched and not person.typed():
-        desks.sway(f"[con_id={mine}]", "focus")
-        if next((w for _, w in done if w["focused"]))["fullscreen"]:
-            desks.sway(f"[con_id={mine}]", "fullscreen", "enable")
+        give_focus(*mine, person)
+    if browsers:
+        opened = open_browser(browsers, person, count)
+        finish(opened, person)
+        theirs = next(((con, w) for con, w in opened if w["focused"]), None)
+        if theirs is not None:
+            if not person.touched and not person.typed():
+                give_focus(*theirs, person)
+        elif mine is not None and not person.touched and person.at[0] != mine[0]:
+            give_focus(*mine, person)
     count["touched"] = int(person.touched)
     return dict(count)
 
@@ -1090,7 +1276,10 @@ def restore(windows, how):
         log("fail", "SWAY_GONE", how, time.monotonic() - start)
         return None
     got["failed"] = len(left)
-    if divide(windows, left):
+    dropped = got.pop("dropped", 0)
+    if dropped:     # (the other browser is not there any more: its windows leave what is kept, quietly)
+        windows = [w for w in windows if w["kind"] != "browser"]
+    if divide(windows, left, bool(dropped)):
         remove(held_path())
     if how == "login":
         write_marker(DONE)
@@ -1102,10 +1291,10 @@ def restore(windows, how):
     return got
 
 
-def divide(windows, left):
+def divide(windows, left, changed=False):
     """keep() what was opened and what was not; without the second file when all of them are open. When it cannot be
     written, recording stops (hold): the whole session is in its file still."""
-    if not os.path.lexists(marker()) or (not left and not os.path.lexists(missing_path())):
+    if not os.path.lexists(marker()) or (not left and not changed and not os.path.lexists(missing_path())):
         return True             # (no marker: the person said `forget`, `off` or `on` meanwhile)
     opened = list(windows)
     for w in left:
@@ -1172,7 +1361,9 @@ def lift():
     if what != "trial" or trial() != "none":
         return False
     windows = everything()[0]
-    if windows and not keep([], without_focus(windows)):
+    browsers = [w for w in windows if w["kind"] == "browser"]   # (never kept apart)
+    windows = [w for w in windows if w["kind"] != "browser"]
+    if windows and not keep(browsers, without_focus(windows)):
         return False
     remove(held_path())
     log("ok", "HOLD_LIFTED", f"{len(windows)} windows")
@@ -1355,8 +1546,8 @@ def turn(on, paused, said, drop=False):
 
 
 def on(args=None):
-    return turn(True, False, "On: at login, your terminals (in their folders) and the assistant's windows open again "
-                             "where they were.", drop=True)
+    return turn(True, False, "On: at login, your terminals (in their folders), the assistant's windows and Firefox open "
+                             "again where they were.", drop=True)
 
 
 def off(args=None):
@@ -1397,13 +1588,15 @@ def status(args=None):
     held = (os.path.lexists(marker()) and not marker_done()) or os.path.lexists(held_path())
     left = len(missing())
     data = {"on": s["restore"], "paused": s["paused"], "terminals": kinds["terminal"], "views": kinds["view"],
+            "browser": kinds["browser"],
             "not_opened": left, "held": held, "file": code or "OK"}
     lines = ["Opening your windows again at login: " + ("off" if not s["restore"] else "paused" if s["paused"] else "on")
              + "."]
     if s.get("bad"):
         lines.append("(Its settings file cannot be used, so it is off: osyr ui restore on, or off, writes it again.)")
     if code in (None, "MISSING"):
-        lines.append(f"Kept: {kinds['terminal']} terminals and {kinds['view']} windows of the assistant's applications.")
+        lines.append(f"Kept: {kinds['terminal']} terminals, {kinds['view']} windows of the assistant's applications and "
+                     f"{kinds['browser']} of Firefox.")
     else:
         lines.append(WHY_NOT_USED.get(code, "What is kept cannot be used; the next change is recorded again."))
     if left:

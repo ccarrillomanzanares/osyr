@@ -32,7 +32,7 @@ files:
   - board/osyr/rootfs-overlay/etc/firefox/policies/policies.json
   - board/osyr/rootfs-overlay/usr/share/osyr/firefox/
 commands: [box, app, update other-browser]
-commit: 5e7296f7
+commit: da29697d
 ---
 
 ## Why this piece exists {#why}
@@ -590,7 +590,7 @@ window until none has come for 4 seconds (`SETTLE`), 20 seconds in all at most, 
 browser's desktop. A window the person then takes elsewhere stays there.
 
 OSYR never turns the setting on: that is the person's choice, and no policy of the image touches it. The other windows
-of the desktop, OSYR's own, have their own way of coming back ([[desktop#restore]]).
+of the desktop, OSYR's own, have their own way of coming back ([[desktop#restore]]). Since v0.76.0 `osyr ui restore` also starts Firefox at login when it was open; a launcher started by the restore (`OSYR_OTHER_BROWSER_RESTORE`) with no address shows no notice and downloads nothing.
 
 ## What this does not do {#limits}
 

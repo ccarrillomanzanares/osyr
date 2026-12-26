@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: 19c7b000
+commit: acdc79aa
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -62,9 +62,11 @@ Les fenêtres du scratchpad de sway ne sont pas listées (les autres onglets du 
 
 *Nouveau dans la v0.75.0.* Après un redémarrage, ou une déconnexion puis une connexion, les fenêtres qui étaient ouvertes reviennent sur leurs espaces de travail, flottantes ou en plein écran comme elles l'étaient. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} est à la fois le service (`osyr ui restore watch`, lancé par sway) et la commande. C'est activé tant que la personne ne le désactive pas.
 
-Il restaure deux sortes de fenêtres : les **terminaux** avec le shell de la personne (chacun dans son dossier) et les fenêtres des **applications Falken** qui ont une vue (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts, Music, Videos ; [[falken-apps]]).
+Il restaure trois sortes de fenêtres : les **terminaux** avec le shell de la personne (chacun dans son dossier) et les fenêtres des **applications Falken** qui ont une vue (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts, Music, Videos ; [[falken-apps]]).
 
-**Ce qui ne revient pas :** ce qui était écrit ou en cours dans un terminal, le texte non enregistré, les appels, les enregistrements, les programmes de la boîte et les autres programmes, et une photo ou un courriel choisi par son numéro dans une liste. Les navigateurs restaurent leurs propres fenêtres ([[the-box#other-browser]]) et le chat s'ouvre tout seul.
+**La troisième sorte : Firefox** (nouveau dans la v0.76.0). On n'en garde que ceci : qu'il était ouvert et, pour chacune de ses fenêtres, l'espace de travail, l'ordre, flottante, plein écran et focus ; ni écran, ni titre, ni adresse, ni profil. Il vient après les terminaux et les vues : son lanceur ([[the-box#other-browser]]) est lancé une seule fois, sans adresse, en mode silencieux, et on lui indique l'espace de travail de la première fenêtre quand c'est un numéro (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox rouvre ses propres fenêtres et onglets si la personne l'a réglé ainsi ; une fois le lanceur terminé, les nouvelles fenêtres sont déplacées vers les espaces de travail gardés dans l'ordre où elles sont arrivées, tant qu'il y a des deux. Il n'est pas lancé s'il tourne déjà. S'il n'est plus installé, ses fenêtres sont abandonnées sans avis. Les terminaux et les vues sont terminés d'abord, le focus aussi ; toute la phase du navigateur prend au plus 40 secondes (`BROWSER_WAIT`). Firefox n'est jamais une fenêtre qui n'a pas pu être ouverte : ni avis ni rien de gardé à part, et une fenêtre qui arrive tard est quand même mise sur son espace de travail. Ce lancement n'affiche aucun avis (`OSYR_OTHER_BROWSER_RESTORE`).
+
+**Ce qui ne revient pas :** ce qui était écrit ou en cours dans un terminal, le texte non enregistré, les appels, les enregistrements, les programmes de la boîte et les autres programmes, et une photo ou un courriel choisi par son numéro dans une liste. Le navigateur intégré n'est pas ouvert d'ici (il restaure ses propres onglets) et le chat s'ouvre tout seul.
 
 | Commande | Ce qu'elle fait |
 | --- | --- |
@@ -89,7 +91,7 @@ Ces commandes sont celles de la personne : l'analyseur de l'assistant ne les a p
 4. Une fenêtre qui n'a pas pu être ouverte est gardée dans un fichier à part et retentée à la prochaine connexion ou par `now`.
 
 :::why
-Le fichier est traité comme non fiable : quoi qu'il dise, seules deux choses sont jamais lancées, chacune avec une liste d'arguments fixe et sans shell : le terminal d'OSYR, et une vue Falken pour l'une des demandes de lecture listées. Et si le bureau tombe pendant une restauration ou dans les 30 secondes qui suivent (`GUARD`), elle n'est pas répétée d'elle-même à chaque connexion : un avis propose `osyr ui restore now`, et rien n'est enregistré tant que la personne n'a pas décidé.
+Le fichier est traité comme non fiable : quoi qu'il dise, seules trois choses sont jamais lancées, chacune avec une liste d'arguments fixe et sans shell : le lanceur de l'autre navigateur, le terminal d'OSYR, et une vue Falken pour l'une des demandes de lecture listées. Et si le bureau tombe pendant une restauration ou dans les 30 secondes qui suivent (`GUARD`), elle n'est pas répétée d'elle-même à chaque connexion : un avis propose `osyr ui restore now`, et rien n'est enregistré tant que la personne n'a pas décidé.
 :::
 
 ## Copier, coller, annuler et rétablir {#editkeys}

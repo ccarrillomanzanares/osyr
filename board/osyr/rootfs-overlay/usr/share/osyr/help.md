@@ -1513,7 +1513,7 @@ You type these in a terminal (Super+Return); the assistant does not have them:
 - `osyr ui restore forget`: delete what is kept now. The next change of your windows is recorded again.
 - `osyr ui restore now`: open what is kept and is not open.
 
-What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox and the browser bring back their own tabs when you open them. A photo or a mail you chose by its number in a list is not opened again either.
+What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox, if it was open, is started again too, after the others, and brings back its own windows and tabs if it is set to, the windows going to their desktops; the built-in browser is not started, and brings back its tabs when you open it. A photo or a mail you chose by its number in a list is not opened again either.
 
 If a window cannot be opened (a slow computer), a notice says so and it is kept: it is tried again at the next login, or when you type `osyr ui restore now`; `osyr ui restore on` drops it. If the desktop stopped while they were opening, or in the half minute after, it is not tried again by itself: a notice says so, and `osyr ui restore now` opens them. After an update of the system, they open once the new version has been checked (a minute or two). If you close windows and turn the computer off within ten seconds, they may open again.
 

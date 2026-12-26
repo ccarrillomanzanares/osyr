@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 6e83cfb1
+commit: acdc79aa
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -72,7 +72,7 @@ sostituti di `grim`, `slurp` e `wl-copy`. `tests/editkeys_cases.py` usa terminal
 annulla e ripristina al prompt della shell, nella chat e nel prompt flottante, e controlla che ciò che è stato digitato o
 incollato prima di una domanda sì o no non vi risponda mai. Ciò che provano è spiegato in [[desktop#switcher]],
 [[desktop#restore]], [[desktop#screenshots]] e [[desktop#editkeys]]; non possono mostrare come un vero desktop reagisce ai
-tasti.
+tasti. Dalla v0.76.0 `tests/restore_cases.py` copre anche Firefox: l'unico avvio fisso, le voci ostili, una copia in esecuzione o non più presente.
 
 Due suite sono cresciute con la fine di una sessione. `tests/homekey_cases.py` percorre ogni classe e stato di sessione
 logind e dice quali tengono aperta una cartella personale, e controlla il tempo tra SIGTERM e SIGKILL, il limite per

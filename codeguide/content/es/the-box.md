@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: 6e83cfb1
+commit: acdc79aa
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -337,7 +337,7 @@ máximo, y mueve cada una, una sola vez, al escritorio del navegador. Una ventan
 se queda allí.
 
 OSYR nunca activa el ajuste: esa es decisión de la persona, y ninguna política de la imagen lo toca. Las demás ventanas del
-escritorio, las propias de OSYR, tienen su propia forma de volver ([[desktop#restore]]).
+escritorio, las propias de OSYR, tienen su propia forma de volver ([[desktop#restore]]). Desde la v0.76.0, `osyr ui restore` también arranca Firefox al entrar si estaba abierto; un lanzador arrancado por la restauración (`OSYR_OTHER_BROWSER_RESTORE`) sin dirección no muestra ningún aviso ni descarga nada.
 
 ## Lo que esto no hace {#limits}
 

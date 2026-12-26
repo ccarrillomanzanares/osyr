@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 19c7b000
+commit: acdc79aa
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -104,13 +104,14 @@ pantalla bloquejada. Els canvis i les fallades es tracen com a `alttab`, mai amb
 flotants o a pantalla completa tal com eren. {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} és alhora el
 servei (`osyr ui restore watch`, arrencat per sway) i l'ordre. Està activat tret que la persona el desactivi.
 
-Restaura dues menes de finestra: els **terminals** amb el shell de la persona (cadascun a la seva carpeta) i les finestres de les
+Restaura tres menes de finestra: els **terminals** amb el shell de la persona (cadascun a la seva carpeta) i les finestres de les
 **aplicacions Falken** que tenen una vista (Notes, Agenda, Correu, Fotos, Documents, Fulls, Diapositives, Diagrames, Contactes,
 Música, Vídeos; [[falken-apps]]).
 
+**La tercera mena: Firefox** (nou a la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox torna a obrir les seves finestres i pestanyes si la persona ho té configurat així; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si ja no està instal·lat, les seves finestres es descarten sense cap avís. Primer s'acaben els terminals i les vistes, també el focus; tota la fase del navegador dura com a màxim 40 segons (`BROWSER_WAIT`). Firefox mai no és una finestra que no s'ha pogut obrir: ni avís ni res guardat a part, i una finestra que arriba tard es porta igualment a la seva àrea de treball. Aquesta engegada no mostra cap avís (`OSYR_OTHER_BROWSER_RESTORE`).
+
 **El que no torna:** el que s'havia escrit o s'executava en un terminal, el text sense desar, les trucades, les gravacions, els programes de
-la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. Els navegadors restauren les seves pròpies
-finestres ([[the-box#other-browser]]) i el xat s'obre sol.
+la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. El navegador integrat no s'obre des d'aquí (recupera les seves pròpies pestanyes) i el xat s'obre sol.
 
 | Ordre | Què fa |
 | --- | --- |
@@ -143,8 +144,7 @@ apagada: les finestres que es tanquen quan l'ordinador s'apaga no són una elecc
 4. Una finestra que no s'ha pogut obrir es guarda en un fitxer a part i es torna a provar al proper inici de sessió o amb `now`.
 
 :::why
-El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen dues coses, cadascuna amb una llista d'arguments fixa
-i sense shell: el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
+El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen tres coses, cadascuna amb una llista d'arguments fixa i sense shell: el llançador de l'altre navegador, el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
 durant una restauració o en els 30 segons posteriors (`GUARD`), no es repeteix sola a cada inici de sessió: un avís ofereix
 `osyr ui restore now`, i no s'anota res fins que la persona decideix.
 :::
