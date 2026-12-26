@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 
 TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-restore-"))
@@ -1117,17 +1118,195 @@ def other_browser_windows():
         R.start()
     check("browser-gone-alone", not STARTED and not NOTICES and not windows() and not R.missing(), (windows(), NOTICES))
 
-    # the launcher refuses: said and kept apart, tried again
+    # the browser is never a window "that could not be opened": no notice, nothing kept apart
+    for name, code, later in (("refused", 1, False), ("late", 0, True)):
+        reset()
+        FakePopen.launcher, FakePopen.ff_windows = code, 0
+        put(R.path(), doc(bwin("3", floating=True), win(ws="2", order=1)))
+        with starts():
+            R.start()
+        check(f"browser-{name}-silent", len(launched()) == 1 and not R.missing() and not os.path.exists(R.missing_path())
+              and not NOTICES and "NO_WINDOW" in log() and "0 failed" in log() and len(R.LATE) == later,
+              (R.missing(), NOTICES, R.LATE, log()))
+    pid = firefox()                             # the late one comes: to its desktop, once
+    con = SWAY.add(pid, "1", app_id=ob.APP_ID)
+    R.adopt()
+    check("browser-late-adopted", not R.LATE and places() == [("3", True, 0)] and "CAME_LATE" in log()
+          and not R.missing(), (places(), R.LATE))
+    os.unlink(R.marker())
+    clock = Clock()
+    rec = R.Recorder(windows(), clock)
+    clock.t += 40
+    rec.tick()
+    check("browser-late-recorded", [w["kind"] for w in windows()].count("browser") == 1, windows())
+    SWAY.ws["3"].clear()                        # closed on purpose: it is dropped, and stays so
+    shutil.rmtree(os.path.join(FAKE_PROC, str(pid)))
+    rec.event(json.dumps({"change": "close", "container": {}}))
+    clock.t += 40
+    check("browser-closed-on-purpose-dropped", rec.tick() == "saved" and "browser" not in [w["kind"] for w in windows()]
+          and not R.missing(), (windows(), R.missing()))
+    # a late one that never comes and whose process is gone is forgotten
     reset()
-    FakePopen.launcher = 1
-    put(R.path(), doc(bwin("3"), win(ws="2", order=1)))
+    FakePopen.ff_windows = 0
+    put(R.path(), doc(bwin()))
     with starts():
         R.start()
-    check("browser-refused", len(launched()) == 1 and [w["kind"] for w in R.missing()] == ["browser"] and NOTICES
-          and "NO_WINDOW" in log(), (R.missing(), NOTICES))
-    os.unlink(R.marker())
-    R.store([win(ws="2"), bwin("5")])
-    check("browser-not-twice-over", [w["kind"] for w in R.everything()[0]].count("browser") == 1, R.everything())
+    shutil.rmtree(FAKE_PROC)
+    os.makedirs(FAKE_PROC)
+    R.adopt()
+    check("browser-late-gone", not R.LATE and not R.missing(), R.LATE)
+
+    # closed by the person while it is waited for: a line of the trace, nothing else
+    reset()
+    put(R.path(), doc(bwin()))
+    waits = []
+
+    def closing(self):
+        waits.append(1)
+        if len(waits) == 2:
+            SWAY.ws["3"].clear()
+        return None if len(waits) < 3 else 0
+    real_init = FakePopen.__init__
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        self.poll = lambda: closing(self)
+    FakePopen.__init__ = init
+    R.BROWSER_WAIT, R.BROWSER_SETTLE, keep = 30, 30, (R.BROWSER_WAIT, R.BROWSER_SETTLE)
+    with starts():
+        R.start()
+    FakePopen.__init__ = real_init
+    R.BROWSER_WAIT, R.BROWSER_SETTLE = keep
+    check("browser-closed-meanwhile", "BROWSER_CLOSED" in log() and not R.missing() and not NOTICES and not R.LATE,
+          (log(), NOTICES))
+    # a `missing` file that names one (never written here) is not opened from it
+    reset()
+    put(R.missing_path(), doc(bwin()))
+    with starts():
+        R.start()
+    check("browser-never-from-missing", not STARTED, STARTED)
+
+    # terminals and views are finished (floating, full screen, focus) before the browser is started
+    for focused in ("terminal", "browser"):
+        reset()
+        chat = SWAY.add(proc(1, ["foot"], R.FOOT), "1", focus=True)
+        put(R.path(), doc(win(ws="2", floating=True, focused=focused == "terminal"),
+                          win(ws="4", fullscreen=True, order=1), bwin("3", order=2, focused=focused == "browser")))
+        before = []
+
+        def init(self, argv, *a, **k):
+            if argv[0] == R.BROWSER_ARGV[0]:
+                before.append((list(SWAY.sent), SWAY.shown))
+            real_init(self, argv, *a, **k)
+        FakePopen.__init__, FakePopen.grabs = init, True
+        R.Person.typed, typed = (lambda self: False), R.Person.typed
+        with starts():
+            R.start()
+        FakePopen.__init__, R.Person.typed = real_init, typed
+        sent, shown = before[0]
+        check(f"finished-before-the-browser-{focused}", any(x[1:] == ["floating", "enable"] for x in sent)
+              and any(x[1:] == ["fullscreen", "enable"] for x in sent)
+              and shown == ("2" if focused == "terminal" else "1"), (shown, sent))
+        check(f"focus-after-the-browser-{focused}", SWAY.shown == ("2" if focused == "terminal" else "3")
+              and SWAY.focus == SWAY.ws[SWAY.shown][0]["id"] and "0 touched" in log(), (SWAY.shown, SWAY.focus, SWAY.sent))
+
+    # a browser window that takes the focus on the desktop it belongs to (nothing moves it): given back by restore
+    reset()
+    chat = SWAY.add(proc(1, ["foot"], R.FOOT), "1", focus=True)
+    put(R.path(), doc(bwin("1")))
+    FakePopen.grabs = True
+    with starts():
+        R.start()
+    check("browser-focus-only-we-can-give-back", SWAY.focus == chat and places() == [("1", False, 0)], (SWAY.focus, chat))
+
+    # nothing is moved while the launcher still places (it would move it back)
+    reset()
+    put(R.path(), doc(bwin("3"), bwin("4", order=1)))
+    FakePopen.ff_windows = 2
+    early = []
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        polls = []
+
+        def poll():
+            polls.append(1)
+            if len(polls) < 6:
+                early.extend(x for x in SWAY.sent if "move" in x)
+                return None
+            return 0
+        self.poll = poll
+    FakePopen.__init__ = init
+    with starts():
+        R.start()
+    FakePopen.__init__ = real_init
+    check("browser-waits-for-its-launcher", not early and places() == [("3", False, 0), ("4", False, 0)], (early, places()))
+
+    # fewer windows than kept: the settle time ends it, long before the bound
+    reset()
+    put(R.path(), doc(bwin("3"), bwin("4", order=1)))
+    R.BROWSER_WAIT, keep = 60, R.BROWSER_WAIT
+    began = time.monotonic()
+    with starts():
+        R.start()
+    R.BROWSER_WAIT = keep
+    check("browser-settles", time.monotonic() - began < 20 and places() == [("3", False, 0)], time.monotonic() - began)
+
+    # locked or turned off after the terminals: looked at again before the browser
+    for what in ("locked", "off"):
+        reset()
+        put(R.path(), doc(win(ws="2"), bwin()))
+        naps = []
+
+        def init(self, argv, *a, **k):
+            real_init(self, argv, *a, **k)
+            if argv[0] == "/usr/bin/osyr-term":
+                if what == "locked":
+                    LOCKED[0] = True
+                else:
+                    R.store_settings(False, False)
+
+        def nap(s):
+            if LOCKED[0]:
+                naps.append(len(launched()))
+                LOCKED[0] = len(naps) < 5
+        FakePopen.__init__, R.SLEEP = init, nap
+        with starts():
+            R.start()
+        FakePopen.__init__, R.SLEEP = real_init, lambda s: None
+        ok = len(naps) >= 5 and not any(naps) and len(launched()) == 1 if what == "locked" else not launched()
+        check(f"browser-rechecks-{what}", ok, (naps, STARTED))
+
+    # closing windows: fewer are saved only after the quiet, nothing once the log-out marker is there
+    reset()
+    clock = Clock()
+    pid = firefox()
+    SWAY.add(pid, "2", app_id=ob.APP_ID)
+    SWAY.add(pid, "3", app_id=ob.APP_ID)
+    R.store(R.snapshot())
+    rec = R.Recorder(windows(), clock)
+    put(logout.marker(), "")
+    SWAY.ws["3"].clear()
+    SWAY.ws["2"].clear()
+    rec.event(json.dumps({"change": "close", "container": {}}))
+    clock.t += 40
+    check("browser-logout-not-saved", rec.tick() == "stopping" and len(windows()) == 2, windows())
+    os.unlink(logout.marker())
+    rec.event(json.dumps({"change": "close", "container": {}}))
+    clock.t += 2.1
+    check("browser-fewer-waits", rec.tick() == "waiting" and len(windows()) == 2, windows())
+    clock.t += 10
+    check("browser-fewer-saved", rec.tick() == "saved" and not windows(), windows())
+
+    # a new version that was not kept: the browser is not put apart when the hold ends
+    reset()
+    put(R.path(), doc(win(ws="2"), bwin()))
+    R.trial = lambda: "unkept"
+    with starts():
+        R.start()
+    R.trial = lambda: "none"
+    check("browser-hold-lifted", R.lift() and [w["kind"] for w in R.missing()] == ["terminal"]
+          and [w["kind"] for w in windows()] == ["browser"], (R.missing(), windows()))
 
     # a trial: it waits
     reset()
@@ -1148,17 +1327,62 @@ def other_browser_windows():
     real = ob.start_install, ob.say, ob.condition
     ob.start_install = lambda url: asked.append("install") or 75
     ob.say = lambda *a, **k: asked.append("say")
-    os.environ.update({"WAYLAND_DISPLAY": "wayland-x", ob.STAY_ENV: "1"})
+    os.environ.update({"WAYLAND_DISPLAY": "wayland-x", ob.STAY_ENV: "1", ob.RESTORE_ENV: "1"})
     try:
         rc = ob.launch([])
-        check("launcher-quiet-never-downloads", rc == 1 and not asked, (rc, asked))
-        os.environ.pop(ob.STAY_ENV)
-        ob.launch([])
-        check("launcher-person-still-installs", "install" in asked, asked)
+        check("launcher-restore-never-downloads", rc == 1 and not asked, (rc, asked))
+        os.environ.pop(ob.RESTORE_ENV)
+        ob.launch([])       # (the quiet mode of another caller is as before)
+        check("launcher-others-still-install", "install" in asked, asked)
     finally:
         ob.start_install, ob.say, ob.condition = real
         os.environ.pop("WAYLAND_DISPLAY")
         os.environ.pop(ob.STAY_ENV, None)
+        os.environ.pop(ob.RESTORE_ENV, None)
+    quiet_start()
+
+
+def quiet_start():
+    """A restore's start shows no notice; every other start shows what it showed."""
+    names = ("installed", "condition", "profile_dir", "cache_dir", "foreign_files", "running", "say", "place",
+             "remind_at_launch", "memory_place")
+    real = {n: getattr(ob, n) for n in names}
+
+    class Child:
+        pid = 4242
+
+        def wait(self, timeout=None):
+            raise subprocess.TimeoutExpired("x", timeout)
+    for case in ("unsafe", "failed-update", "vault", "foreign"):
+        for restoring in (True, False):
+            reset()
+            told = []
+
+            def installed(top=None):
+                if case == "unsafe":
+                    raise ob.Refused("UNSAFE_INSTALL", "unsafe")
+                return "1", FFPROG
+            ob.installed = installed
+            ob.condition = lambda st, v: {"state": "failed" if case == "failed-update" else "ok", "version": v,
+                                          "error": {"code": "X"}}
+            ob.profile_dir, ob.cache_dir = lambda home=None: TMP, lambda home, make=True: TMP
+            ob.foreign_files = lambda env=None: ["/x"] if case == "foreign" else []
+            ob.running, ob.place = lambda *a, **k: None, lambda *a, **k: True
+            ob.say = lambda *a, **k: told.append(a[1])
+            ob.remind_at_launch = lambda: told.append("vault") if case == "vault" else False
+            os.environ.update({"WAYLAND_DISPLAY": "wayland-x", ob.DESKTOP_ENV: "3", ob.STAY_ENV: "1"})
+            if restoring:
+                os.environ[ob.RESTORE_ENV] = "1"
+            popen, ob.subprocess.Popen = ob.subprocess.Popen, lambda *a, **k: Child()
+            try:
+                ob.launch([])
+            finally:
+                ob.subprocess.Popen = popen
+                for k in ("WAYLAND_DISPLAY", ob.DESKTOP_ENV, ob.STAY_ENV, ob.RESTORE_ENV):
+                    os.environ.pop(k, None)
+                for n, v in real.items():
+                    setattr(ob, n, v)
+            check(f"notice-{case}-restore-{restoring}", bool(told) is not restoring, told)
 
 
 REAL_TRIAL = R.trial

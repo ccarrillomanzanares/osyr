@@ -4255,6 +4255,9 @@ The owner's report on v0.75.0: after a log-out the terminals and the assistant's
 (it restores its tabs only once somebody opens it). `osyr ui restore` now keeps a third kind, `browser`: that it was
 open and each window's desktop, order, floating, full screen and focus. At login, after the others, its launcher is
 started once (quiet, no address) and the windows Firefox reopens go to their desktops in the order they came. Not
-installed any more: dropped quietly; in the quiet mode with no address the launcher never downloads. Cases in
+installed any more: dropped quietly. After review: the browser is never a window "that could not be opened", terminals
+and views are finished before it, its phase is 40 s at most, the restore's start shows no notice, and the log-out
+writes its marker before it closes Firefox (the session was saved without the browser when the closing took over 10 s).
+Cases in
 `tests/restore_cases.py` (stand-ins); checks in `tests/vm-checks.sh` (not run). **Not tried on a real desktop**: that
 Firefox reopens its windows in the order the kept ones are matched, the focus while they appear, a slow first start.

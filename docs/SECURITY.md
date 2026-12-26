@@ -2523,8 +2523,10 @@ What it changes for security:
   opened, must belong to the person (else the home), and is handed over as the working folder, not as an argument. For
   the other browser (Firefox) the file says only that it was open and where its windows were: its launcher is started
   once at most, with no argument and no address, in its quiet mode, with at most a desktop number of one to three
-  digits in its environment. The launcher makes all its usual checks; restore never installs or downloads it (in the
-  quiet mode with no address the launcher does not either), and does not start it while it runs. A Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
+  digits in its environment. The launcher makes all its usual checks; restore never installs or downloads it, and does
+  not start it while it runs. A start marked as a restore's (`OSYR_OTHER_BROWSER_RESTORE`) with no address shows no
+  notice and downloads nothing (what there is to say is said when the person opens it). The worst a forged session
+  file can do with it is have Firefox opened once at login. A Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
   windows and 128 KB; a file that is a link, of another owner, or open to others is ignored, and a newer format is
   neither used nor overwritten. A new window is moved only when its process descends from the one started (an app id
   proves nothing). Nothing opens with the home locked, the screen locked or a new system version on trial. The box and

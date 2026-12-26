@@ -51,6 +51,7 @@ BROWSER_DESKTOP = 2                    # the desktop of "the browser" (app.BROWS
 NOT_HANDED = 4                         # `--open`: the running copy could not be given the address (the person was told)
 UNUSABLE = 5                           # `--open`: this copy cannot be used (said): the Falken browser instead
 STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and focus are not moved
+RESTORE_ENV = "OSYR_OTHER_BROWSER_RESTORE"  # started by osyr/restore.py at login: no notice of any kind, no download
 HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
 PERSON_ASK = 10.0                      # seconds the link is waited for one "person-open"
 INSTALL_WAIT = 20 * 60                 # seconds the launcher waits for a first install
@@ -961,6 +962,9 @@ def launch(argv):
     if url:
         url = ascii_url(url)   # (every form: the link compares the same string, browser_link.launcher_peer)
     stay = os.environ.get(STAY_ENV) == "1"
+    # A restore's start says nothing: what there is to say is said when the person opens it themselves
+    quiet = os.environ.get(RESTORE_ENV) == "1" and url is None and not mode
+    tell = (lambda *a, **k: None) if quiet else say
     try:
         check_address(url, os.environ)
         if not os.environ.get("WAYLAND_DISPLAY"):
@@ -970,20 +974,20 @@ def launch(argv):
         except Refused as e:
             if e.code != "NOT_INSTALLED":
                 raise
-            if stay and url is None and not mode:   # (quiet and no address: nothing is said, nothing downloaded)
+            if quiet:   # (a restore: nothing is said, nothing downloaded)
                 trace("not-installed-quiet")
                 return 1
             c = condition(fu.read_state(base()), None)
             if c["state"] == "installing":
-                say(NAME, words(c))
+                tell(NAME, words(c))
                 return unusable(mode, url) if mode else 75
             if mode:   # (half-installed: a version's link and no version)
-                say(NAME, e.text)
+                tell(NAME, e.text)
                 return unusable(mode, url)
             return start_install(None if os.environ.get(SESSION_ENV) else url)
         c = condition(fu.read_state(base()), version)
         if c["state"] in ("failed", "late"):
-            say(NAME, words(c), urgent=True)
+            tell(NAME, words(c), urgent=True)
         profile = profile_dir()
         cache_dir(os.path.expanduser("~"))
         foreign = foreign_files(clean_env(os.environ))
@@ -1018,18 +1022,19 @@ def launch(argv):
         try:
             child.wait(timeout=2)
             trace("ended-at-once", code=child.returncode)
-            say(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
+            tell(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
                       "~/.local/state/osyr/other-browser.log", urgent=True)
             return unusable(mode, url)
         except subprocess.TimeoutExpired:
             pass
         if not place(child.pid, ws, restoring=restoring, stay=stay):
             trace("no-window", pid=child.pid)
-        remind_at_launch()
+        if not quiet:
+            remind_at_launch()
         return 0
     except Refused as e:
         trace("refused", code=e.code)
-        say(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
+        tell(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES"))
         if e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "OTHER_BROWSER_BAD_FOLDER"):
             return unusable(mode, url)
         return 1

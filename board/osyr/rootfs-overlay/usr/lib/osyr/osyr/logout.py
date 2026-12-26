@@ -1,8 +1,9 @@
 """OSYR — log out of the desktop (osyr-logout: Super+Shift+E, or "osyr-logout" in the launcher, Super+D).
 
 Asks first, in the person's language, listing the open windows (their unsaved work is lost), with "Cancel" as the
-first choice; closes the other browser in order (other_browser.quit_in_order: its windows come back the next time if
-the person's setting says so; at most 15 s, nothing when it is not open); then writes the marker MARKER and ends sway (swaymsg exit). osyr-session sees the marker and ends the
+first choice; writes the marker MARKER (from then on the windows of the session are not recorded any more);
+closes the other browser in order (other_browser.quit_in_order: its windows come back the next time if
+the person's setting says so; at most 15 s, nothing when it is not open) and ends sway (swaymsg exit). osyr-session sees the marker and ends the
 session instead of leaving a shell on tty1 (that shell is only for a desktop that failed to start or crashed): the
 login ends, PAM closes the session (pam_osyr_home: osyr-homekey close ends the person's programs and removes their
 home's key) and the login screen comes back. On the USB stick, whose one person is logged in automatically, the
@@ -128,12 +129,8 @@ def close_browser():
         trace.record("logout", "fail", "BROWSER_QUIT_FAILED", detail=type(e).__name__)
 
 
-def leave():
-    """The marker, then `swaymsg exit`. True when sway took it.
-
-    sway often ends before it sends the answer to `exit` (it stops its loop with the reply still queued), so swaymsg
-    fails although sway is going (16 Dec 2026, QEMU: SWAY_NOT_TOLD traced, the session ended 3 s later and the marker
-    was gone). A failed `exit` counts as told when sway no longer answers right after it."""
+def mark():
+    """The marker of a log-out (marker()); its path."""
     m = marker()
     try:
         os.makedirs(os.path.dirname(m), mode=0o700, exist_ok=True)
@@ -141,6 +138,16 @@ def leave():
         os.close(fd)
     except OSError:
         pass   # (without it osyr-session still ends a desktop that ran for a while and closed with 0)
+    return m
+
+
+def leave():
+    """The marker, then `swaymsg exit`. True when sway took it.
+
+    sway often ends before it sends the answer to `exit` (it stops its loop with the reply still queued), so swaymsg
+    fails although sway is going (16 Dec 2026, QEMU: SWAY_NOT_TOLD traced, the session ended 3 s later and the marker
+    was gone). A failed `exit` counts as told when sway no longer answers right after it."""
+    m = mark()
     try:
         ok = subprocess.run([SWAYMSG, "exit"], capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
@@ -168,6 +175,7 @@ def main(argv=None):
         if not ask(wins, code):
             trace.record("logout", "cancelled", "OK", detail=f"{len(wins)} windows")
             return 0
+    mark()      # before any window closes: what is kept of the session (restore.py) stays as it is
     close_browser()
     if not leave():
         trace.record("logout", "fail", "SWAY_NOT_TOLD")
