@@ -5600,6 +5600,7 @@ osyr ui restore forget >/dev/null
 if [ ! -e /home/.osyr/firefox/current ]; then
     sr_ob=$HOME/.local/state/osyr/other-browser.log
     sr_asked=$(grep -c install-asked "$sr_ob" 2>/dev/null)
+    osyr ui restore pause >/dev/null    # (the watcher must not write over the file made here)
     ( umask 077; printf '%s\n' '{"version": 1, "windows": [{"kind": "browser", "workspace": "3", "open": {}}]}' > "$sr_f" )
     [ "$(osyr ui restore status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["browser"])')" = 1 ] \
         && pass restore-browser-kind || fail restore-browser-kind "$(osyr ui restore status --json)"
@@ -5608,6 +5609,7 @@ if [ ! -e /home/.osyr/firefox/current ]; then
         && grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q BROWSER_NOT_INSTALLED \
         && pass restore-browser-absent || fail restore-browser-absent "$(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
     osyr ui restore forget >/dev/null
+    osyr ui restore resume >/dev/null
 else
     echo "INFO restore-browser: the other browser is installed here; the check without it is skipped"
 fi
