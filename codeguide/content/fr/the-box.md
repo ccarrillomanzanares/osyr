@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: 1a440695
+commit: 96c1efda
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -265,6 +265,8 @@ Les réglages sont les politiques d'entreprise de Firefox, copiées à côté de
 Rien n'est téléchargé tant qu'une personne ne l'a pas ouvert une première fois ; ensuite
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} vérifie chaque jour. Chaque exécution écrit
 `state.json`, que lisent le lanceur, `osyr sys status` et le rapport de problème. Il garde l'heure à laquelle Mozilla a signé chaque version installée : une version signée il y a plus de `STALE_DAYS` (56) jours est signalée en retard même si chaque vérification la dit la dernière, car un réseau qui répondrait à la place de Mozilla pourrait sinon la figer.
+
+**Sans réseau.** La minuterie se rattrape dès que l'ordinateur démarre ou se réveille, souvent avant que les noms puissent être résolus. Une vérification qui n'échoue que pour cela (`network_down` : noms, route, délai dépassé, connexion refusée ou coupée ; jamais un certificat, une signature ou une empreinte) est retentée par la même exécution ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}) : celle de la minuterie après 20, 40, 80, 160 et 300 secondes, celle d'une personne une fois après 5. L'erreur est enregistrée et montrée par `status` et `osyr sys status`, mais la notification à l'écran attend que la dernière vérification réussie date de plus de `QUIET_HOURS` (48) heures, sauf si un autre échec a eu lieu depuis ou si le navigateur est aussi en retard ou ancien. Une notification affichée à la connexion ou à l'ouverture est fermée dès qu'une vérification ultérieure réussit ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
 
 **Le lanceur**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Maj+B, ou
 `osyr app run "Other browser"`, parce qu'il fournit un fichier `.desktop`), le démarre dans

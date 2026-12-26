@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: 1a440695
+commit: 96c1efda
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -396,6 +396,8 @@ del propietari), desactiven les eines de desenvolupador (`DisableDeveloperTools`
 No es descarrega res fins que una persona l'obre per primera vegada; després
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} comprova cada dia. Cada execució escriu
 `state.json`, que llegeixen l'iniciador, `osyr sys status` i l'informe de problemes. Guarda l'hora en què Mozilla va signar cada versió instal·lada: una signada fa més de `STALE_DAYS` (56) dies es dona com a endarrerida encara que totes les comprovacions diguin que és l'última, perquè una xarxa que respongués per Mozilla la podria deixar congelada.
+
+**Sense xarxa.** El temporitzador es posa al dia tan bon punt l'ordinador arrenca o es desperta, sovint abans que es puguin resoldre els noms. Una comprovació que falla només per això (`network_down`: noms, ruta, temps esgotat, connexió rebutjada o tallada; mai un certificat, una signatura o un hash) la repeteix la mateixa execució ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): la del temporitzador al cap de 20, 40, 80, 160 i 300 segons, la d'una persona una vegada al cap de 5. L'error s'anota i el mostren `status` i `osyr sys status`, però l'avís a la pantalla espera fins que l'última comprovació bona tingui més de `QUIET_HOURS` (48) hores, tret que des de llavors hi hagi hagut una altra fallada o que el navegador a més estigui endarrerit o vell. Un avís mostrat en entrar o en obrir-lo es tanca quan una comprovació posterior surt bé ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
 
 **L'iniciador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Súper+Maj+B, o
 `osyr app run "Other browser"`, perquè porta un fitxer `.desktop`), l'arrenca a

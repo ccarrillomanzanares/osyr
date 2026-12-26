@@ -3,7 +3,7 @@ id: the-box
 title: La caja, para los programas que no están en OSYR
 short: La caja
 summary: Por qué el sistema no tiene gestor de paquetes, cómo osyr box mantiene un contenedor Debian por persona para todo lo demás, y cómo osyr app abre programas y escribe en ellos.
-commit: 1a440695
+commit: 96c1efda
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -241,6 +241,8 @@ dueño), apagan las herramientas de desarrollo (`DisableDeveloperTools`) e insta
 No se descarga nada hasta que una persona lo abre por primera vez; después
 {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-firefox-update.timer}} comprueba cada día. Cada ejecución escribe
 `state.json`, que leen el lanzador, `osyr sys status` y el informe de problemas. Guarda la hora en que Mozilla firmó cada versión instalada: una firmada hace más de `STALE_DAYS` (56) días se da como atrasada aunque todas las comprobaciones digan que es la última, porque una red que respondiera por Mozilla podría si no dejarla congelada.
+
+**Sin red.** El temporizador se pone al día en cuanto el ordenador arranca o despierta, a menudo antes de que se puedan resolver los nombres. Una comprobación que falla solo por eso (`network_down`: nombres, ruta, tiempo agotado, conexión rechazada o cortada; nunca un certificado, una firma o un hash) la repite la misma ejecución ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/firefox_update.py#run}}): la del temporizador a los 20, 40, 80, 160 y 300 segundos, la de una persona una vez a los 5. El error se anota y lo muestran `status` y `osyr sys status`, pero el aviso en pantalla espera a que la última comprobación buena tenga más de `QUIET_HOURS` (48) horas, salvo que desde entonces haya habido otro fallo o que el navegador además esté atrasado o viejo. Un aviso mostrado al entrar o al abrirlo se cierra cuando una comprobación posterior sale bien ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py#watch_notice}}).
 
 **El lanzador**, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} (Super+Shift+B, o
 `osyr app run "Other browser"`, porque trae un archivo `.desktop`), lo arranca en
