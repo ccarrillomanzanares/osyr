@@ -27,7 +27,7 @@ files:
   - scripts/weekly-build.py
   - scripts/weekly-guard.py
   - scripts/weekly/
-commit: ec7a6ba9
+commit: f308ef70
 ---
 
 ## Why this piece exists {#why}
@@ -203,7 +203,8 @@ caught a real image that was built wrong. Roughly in the order of the script:
 1. **Line ends and modes.** Scripts edited on Windows can arrive with CRLF line ends, and their first line then fails.
    The script removes `\r` from the `osyr` programs, the Python files of the `osyr` package and the shell profile, and
    only then sets the executable bit. Compiled programs are skipped in this pass: removing 0x0d bytes broke one in
-   versions 0.54 and 0.55. Stale `__pycache__` folders are deleted.
+   versions 0.54 and 0.55. Stale `__pycache__` folders are deleted. It also installs `scripts/sign-release.sh` as
+   `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
 2. **The shell files of every person.** It copies `usr/share/osyr/skel/` to `/home/osyr` (the USB person) and to
    `/etc/skel` (what each new person's home starts with). It stops if `/etc/skel/.bash_profile` is missing. See
    [[install-and-first-start]].

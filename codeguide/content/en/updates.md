@@ -13,6 +13,7 @@ files:
   - scripts/publish-prune.sh
   - scripts/release.sh
   - scripts/sign-release.sh
+  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py
   - scripts/image-manifest.py
   - scripts/image-files.py
   - scripts/renew-manifest.sh
@@ -25,8 +26,8 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-update-check.timer
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
-commands: [update]
-commit: b10653e7
+commands: [update, release]
+commit: f308ef70
 ---
 
 ## Why this piece exists {#why}
@@ -144,7 +145,7 @@ place (`write_file`), so a script is never half written. The commit the code is 
 (`CURRENT`), is replaced the same way by `write_current`, flushed to the disk with its folder, so a power cut leaves
 the old commit or the new one, never an empty file. Nothing under `home/` is read or written: root never works in
 a person's folder (`USER_AREA`). Changes that need a new image (kernel, `package/`, the [[glossary#defconfig|defconfig]]) are only listed
-(`IMAGE_PATHS`).
+(`IMAGE_PATHS`; the release's signing script is one of them).
 
 Then `go_live` asks {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/live.py#plan}} what must happen so that no
 restart is needed:
@@ -339,7 +340,9 @@ This part runs on the build server and on the owner's computer, not on computers
    the objects (`files_build`, which calls `scripts/image-files.py`). The key is **not** on the server: the manifest is
    written *unsigned*; the script notes the version that waits (version, commit and the manifest's sha256) in
    `build/pending-release`, prints what to run and stops.
-3. **Signing, on the owner's computer.** `sh sign-release.sh` with no arguments reads that note from the server (three
+3. **Signing, on the owner's computer.** On an OSYR computer the owner runs `osyr release sign`: the image carries
+   the script ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py}} runs it, only for a person at a
+   terminal; the assistant cannot). Elsewhere it is `sh sign-release.sh`. With no arguments the script reads that note from the server (three
    lines, each checked for its exact shape); the values can also be written out. The key is looked for in `~/.ssh`,
    then in `~/osyr-keys`. {{file:scripts/sign-release.sh}} then fetches the commit from GitHub, shows it and
    asks. It signs the tag `vX.Y.Z` (with "OSYR vX.Y.Z" and the image's sha256 inside) and the manifest, verifies both

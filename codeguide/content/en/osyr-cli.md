@@ -23,7 +23,7 @@ files:
   - board/osyr/rootfs-overlay/usr/share/osyr/osyr-completion.bash
   - scripts/gen-osyr-completion.py
 commands: [version, doc]
-commit: a28f6915
+commit: f308ef70
 ---
 
 ## Why this piece exists {#why}
@@ -148,7 +148,8 @@ The assistant's fixed instructions name the commands but cannot hold every optio
   sub-commands and the options, each with the parser's help text, cut at 1,500 characters. It hides what the model
   must not see: options whose name matches `HIDDEN_OPTION` (`password`, `key`, `secret`, `token`, `insecure`, `yes`,
   `confirm`, `elevated`) and the steps that the system runs by itself (a help text starting with `(at boot)`,
-  `(emergency` or `(desktop start)`, or suppressed).
+  `(emergency` or `(desktop start)`, or suppressed). The maintainer's own commands (a help text starting with
+  `(maintainer)`) are left out too.
 
 The chat uses these three in `osyr-chat` (the `osyr_cli` calls, see [[assistant]]); the tool's name in the trace is
 built by `command_words`, which keeps only names of sub-commands, never an argument.
