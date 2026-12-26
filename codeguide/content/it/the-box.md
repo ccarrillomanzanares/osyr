@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: 1a440695
+commit: b85fb4f5
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -487,7 +487,7 @@ sì, `place` continua dopo la prima finestra finché non ne arriva nessuna per 4
 tutto, e sposta ciascuna, una volta, sul desktop del browser. Una finestra che la persona poi porta altrove resta lì.
 
 OSYR non attiva mai l'impostazione: è una scelta della persona, e nessuna policy dell'immagine la tocca. Le altre finestre
-del desktop, quelle proprie di OSYR, hanno un loro modo di tornare ([[desktop#restore]]).
+del desktop, quelle proprie di OSYR, hanno un loro modo di tornare ([[desktop#restore]]). Dalla v0.76.0 `osyr ui restore` avvia anche Firefox all'accesso se era aperto; in modalità silenziosa e senza indirizzo, un programma di avvio che non trova una copia installata non dice nulla e non scarica nulla.
 
 ## Che cosa non fa {#limits}
 

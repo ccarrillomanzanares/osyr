@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 1a440695
+commit: b85fb4f5
 ---
 
 ## Porque existe esta peça {#why}
@@ -72,7 +72,7 @@ programa de capturas de ecrã com substitutos do `grim`, do `slurp` e do `wl-cop
 terminais verdadeiros (um pty) para copiar, colar, anular e refazer no indicador da shell, no chat e no prompt
 flutuante, e verifica que o que foi escrito ou colado antes de uma pergunta de sim ou não nunca a responde. O que
 testam está explicado em [[desktop#switcher]], [[desktop#restore]], [[desktop#screenshots]] e [[desktop#editkeys]]; não
-podem mostrar como um ambiente de trabalho verdadeiro reage às teclas.
+podem mostrar como um ambiente de trabalho verdadeiro reage às teclas. Desde a v0.76.0, o `tests/restore_cases.py` cobre também o Firefox: o único arranque fixo, as entradas hostis, uma cópia a correr ou já desaparecida.
 
 Duas suites cresceram com o fim de uma sessão. O `tests/homekey_cases.py` percorre todas as classes e estados de uma
 sessão do logind e diz quais mantêm um home aberto, e verifica o tempo entre SIGTERM e SIGKILL, o limite para uma

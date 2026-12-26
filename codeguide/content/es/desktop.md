@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: 19c7b000
+commit: b85fb4f5
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -76,13 +76,14 @@ vuelven a sus escritorios, flotantes o a pantalla completa como estaban.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} es a la vez el servicio (`osyr ui restore watch`,
 arrancado por sway) y la orden. Está activado salvo que la persona lo apague.
 
-Restaura dos tipos de ventana: los **terminales** con el shell de la persona (cada uno en su carpeta) y las ventanas de
+Restaura tres tipos de ventana: los **terminales** con el shell de la persona (cada uno en su carpeta) y las ventanas de
 las **aplicaciones Falken** que tienen vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams,
 Contacts, Music, Videos; [[falken-apps]]).
 
+**El tercer tipo: Firefox** (novedad de la v0.76.0). De él solo se guarda que estaba abierto y, de cada una de sus ventanas, el escritorio, el orden, si era flotante, a pantalla completa y tenía el foco; ni pantalla, ni título, ni dirección, ni perfil. Va después de los terminales y las vistas: su lanzador ([[the-box#other-browser]]) se arranca una sola vez, sin dirección, en su modo silencioso, y se le dice el escritorio de la primera ventana cuando es un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox vuelve a abrir sus propias ventanas y pestañas si la persona lo tiene así configurado; cuando el lanzador ha terminado, las ventanas nuevas se mueven a los escritorios guardados en el orden en que llegaron, hasta donde haya de ambos. No se arranca si ya está en marcha. Si ya no está instalado, sus ventanas se descartan sin ningún aviso.
+
 **Lo que no vuelve:** lo que estaba escrito o en marcha en un terminal, el texto sin guardar, las llamadas, las
-grabaciones, los programas de la caja y otros programas, y una foto o un correo elegido por su número en una lista. Los
-navegadores restauran sus propias ventanas ([[the-box#other-browser]]) y el chat se abre solo.
+grabaciones, los programas de la caja y otros programas, y una foto o un correo elegido por su número en una lista. El navegador integrado no se abre desde aquí (recupera sus propias pestañas) y el chat se abre solo.
 
 | Orden | Qué hace |
 | --- | --- |
@@ -118,8 +119,7 @@ persona.
    sesión o con `now`.
 
 :::why
-El archivo se trata como no fiable: diga lo que diga, solo se arrancan dos cosas, cada una con una lista fija de
-argumentos y sin shell: el terminal de OSYR, y una vista de Falken para una de las peticiones de lectura de la lista. Y
+El archivo se trata como no fiable: diga lo que diga, solo se arrancan tres cosas, cada una con una lista fija de argumentos y sin shell: el lanzador del otro navegador, el terminal de OSYR, y una vista de Falken para una de las peticiones de lectura de la lista. Y
 si el escritorio se cae durante una restauración o en los 30 segundos siguientes (`GUARD`), no se repite sola en cada
 inicio de sesión: un aviso ofrece `osyr ui restore now`, y no se registra nada hasta que la persona decida.
 :::

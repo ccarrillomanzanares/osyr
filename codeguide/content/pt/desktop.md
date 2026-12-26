@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 19c7b000
+commit: b85fb4f5
 ---
 
 ## Porque existe esta peça {#why}
@@ -112,13 +112,14 @@ seus espaços de trabalho, flutuantes ou em ecrã inteiro como estavam.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/restore.py}} é ao mesmo tempo o serviço (`osyr ui restore watch`,
 arrancado pelo sway) e o comando. Está ligado a não ser que a pessoa o desligue.
 
-Repõe dois tipos de janela: os **terminais** com a shell da pessoa (cada um na sua pasta) e as janelas das
+Repõe três tipos de janela: os **terminais** com a shell da pessoa (cada um na sua pasta) e as janelas das
 **aplicações Falken** que têm uma vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
+**O terceiro tipo: o Firefox** (novo na v0.76.0). Dele só se guarda que estava aberto e, de cada uma das suas janelas, o espaço de trabalho, a ordem, flutuante, ecrã inteiro e foco; nem ecrã, nem título, nem endereço, nem perfil. Vem depois dos terminais e das vistas: o seu lançador ([[the-box#other-browser]]) é arrancado uma só vez, sem endereço, no modo silencioso, e é-lhe dito o espaço de trabalho da primeira janela quando é um número (`OSYR_OTHER_BROWSER_DESKTOP`). O Firefox volta a abrir as suas janelas e separadores se a pessoa o tiver configurado assim; depois de o lançador terminar, as janelas novas são levadas para os espaços de trabalho guardados pela ordem em que chegaram, enquanto houver de ambos. Não é arrancado se já estiver a correr. Se já não estiver instalado, as suas janelas são retiradas sem aviso.
+
 **O que não volta:** o que estava escrito ou a correr num terminal, texto por guardar, chamadas, gravações, programas da
-caixa e outros programas, e uma fotografia ou um correio escolhido pelo número numa lista. Os navegadores repõem as
-suas próprias janelas ([[the-box#other-browser]]) e o chat abre sozinho.
+caixa e outros programas, e uma fotografia ou um correio escolhido pelo número numa lista. O navegador integrado não é aberto a partir daqui (repõe os seus próprios separadores) e o chat abre sozinho.
 
 | Comando | O que faz |
 | --- | --- |
@@ -154,8 +155,7 @@ pessoa.
    ou com `now`.
 
 :::why
-O ficheiro é tratado como não fiável: diga o que disser, só duas coisas são alguma vez arrancadas, cada uma com uma
-lista de argumentos fixa e sem shell: o terminal do OSYR e uma vista Falken para um dos pedidos de leitura listados. E
+O ficheiro é tratado como não fiável: diga o que disser, só três coisas são alguma vez arrancadas, cada uma com uma lista de argumentos fixa e sem shell: o lançador do outro navegador, o terminal do OSYR e uma vista Falken para um dos pedidos de leitura listados. E
 se o ambiente de trabalho cair durante uma reposição, ou nos 30 segundos a seguir (`GUARD`), ela não se repete sozinha
 em cada início de sessão: um aviso propõe `osyr ui restore now`, e nada é registado até a pessoa decidir.
 :::
