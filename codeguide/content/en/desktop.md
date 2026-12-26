@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: 6032b789
+commit: da29697d
 ---
 
 ## Why this piece exists {#why}
@@ -166,7 +166,7 @@ It restores three kinds of window: **terminals** with the person's shell (each i
 **Falken applications** that have a view (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
-**The third kind: Firefox** (new in v0.76.0). Of it only this is kept: that it was open, and for each of its windows the desktop, order, floating, full screen and focus; no screen, title, address or profile. It comes after the terminals and views: its launcher ([[the-box#other-browser]]) is started once, with no address, in its quiet mode, and told the first window's desktop when that is a number (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox reopens its own windows and tabs if the person set it so; once the launcher has ended, the new windows are moved to the kept desktops in the order they came, as far as there are both. It is not started while it runs already. If it is no longer installed, its windows are dropped without a notice.
+**The third kind: Firefox** (new in v0.76.0). Of it only this is kept: that it was open, and for each of its windows the desktop, order, floating, full screen and focus; no screen, title, address or profile. It comes after the terminals and views: its launcher ([[the-box#other-browser]]) is started once, with no address, in its quiet mode, and told the first window's desktop when that is a number (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox reopens its own windows and tabs if the person set it so; once the launcher has ended, the new windows are moved to the kept desktops in the order they came, as far as there are both. It is not started while it runs already. If it is no longer installed, its windows are dropped without a notice. The terminals and views are finished first, the focus too; the whole browser phase takes at most 40 seconds (`BROWSER_WAIT`). Firefox is never a window that could not be opened: no notice and nothing kept apart, and a window that comes late is still put on its desktop. This start shows no notice of any kind (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **What does not come back:** what was written or running in a terminal, unsaved text, calls, recordings, programs of
 the box and other programs, and a photo or a mail chosen by its number in a list. The built-in browser is not opened from here (it restores its own tabs) and the chat opens by itself.
