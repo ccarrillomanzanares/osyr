@@ -1004,6 +1004,15 @@ def browser_reached():
         return None
 
 
+def firefox_pages(since=None):
+    """The Falken host's record of pages read from the person's own browser (host.firefox_pages), or None when it
+    cannot be told."""
+    try:
+        return falkencli.host().firefox_pages(since)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def vault_fills_noted():
     try:
         from ..passwords import onscreen
@@ -1128,6 +1137,7 @@ class Session:
         self.away = False       # the person was away from the chat when it started (turn(away=)): FALKEN_STAY
         self.front_called = False   # the front tool was called in this turn (once a turn)
         self.applications = set()  # (application, provider) a remote provider may read in this conversation (F.6)
+        self.fx_sites = set()      # the sites of the pages read from Firefox tabs in this conversation (note_firefox)
         self.withheld = set()      # and those the person said no to
         self.warm = None        # thread that prepares the fixed prompt in the model
         # the conversation's name, for the applications' log ("undo" takes back only what it did); the
@@ -1164,6 +1174,7 @@ class Session:
         self.tainted = False
         self.applications, self.withheld = set(), set()
         self.ever_used = set()
+        self.fx_sites = set()
 
 
 # --- The agent ---------------------------------------------------------------------
@@ -2054,18 +2065,41 @@ class Agent:
         """An address with no query and no fragment: those are where a page can carry words out (?d=...)."""
         return "?" not in url and "#" not in url
 
-    def ask_address(self, url, why, sess=None):
+    def note_firefox(self, sess, before):
+        """Keeps in the conversation (sess.fx_sites) the sites of the pages read from Firefox since `before`
+        (firefox_pages() taken before the tool call). Not known: taken as read, with no site."""
+        now = firefox_pages(before[0]) if before else None
+        sites = now[1] if now else [""]
+        if sites:
+            sess.fx_sites = getattr(sess, "fx_sites", set()) | set(sites)
+
+    def leaves_firefox(self, url, sess):
+        """Once a page was read from a Firefox tab (the person's own logins): can this address carry it away? It has
+        a query or a fragment, or its site is not the one of the page read (with pages of several sites read, any
+        address is another site than one of them)."""
+        sites = getattr(sess, "fx_sites", None)
+        if not sites:
+            return False
+        try:
+            host = urllib.parse.urlsplit(url).hostname or ""
+        except ValueError:
+            host = ""
+        return not self.plain_page(url) or not all(same_site(host, s) for s in sites)
+
+    def ask_address(self, url, why, sess=None, remember=True):
         """0.6: an address the assistant wrote, whose site the person did not type, is shown whole and
         asked about before anything leaves. None when they say yes, else the refusal. A yes is remembered for
         the rest of the conversation, only when the turn read nothing from outside (not tainted), the address
         has no query or fragment and is not "odd": the origin (scheme, host, port) joins sess.sites, and the
         next address on it without a query is not asked about (address_asked)."""
-        keep = sess is not None and why != "odd" and not getattr(sess, "tainted", False) and self.plain_page(url) \
+        keep = remember and sess is not None and why != "odd" and not getattr(sess, "tainted", False) \
+            and self.plain_page(url) \
             and self.origin_of(url) is not None
         self.ui.say("  The assistant wrote this address; " + {
             "other": "you did not type its site:",
             "single": "its site is a word you typed, not the full name of a site:",
-            "odd": "it is written in a way that does not show plainly which site it opens:"}[why]
+            "odd": "it is written in a way that does not show plainly which site it opens:",
+            "firefox": "a page was read in Firefox in this conversation:"}[why]
             + f"\n  {url}"
             + (f"\n  A yes also opens other pages of {self.origin_of(url).split('://', 1)[1].rsplit(':', 1)[0]}"
                " in this conversation." if keep else ""))
@@ -2096,6 +2130,12 @@ class Agent:
         if failure is not None:
             self.ui.say(f"{self.ui.DIM}[not opened: {failure.code}]{self.ui.RESET}")
             return {"ok": False, "code": failure.code, "data": failure.data or {}, "hint": failure.hint}
+        if data and app == "browser" and capability in ("open", "follow") \
+                and self.leaves_firefox(str(data.get("url") or ""), sess):
+            # (before every exception below: a search, the page's own site, a site typed or agreed to earlier)
+            url = str(data.get("url") or "")
+            why = shellguard.site_doubt(url, getattr(sess, "said", None)) or "firefox"
+            return self.ask_address(url, why, sess, remember=False)
         if not data or data.get("search") or data.get("same_site"):
             return None
         url = str(data.get("url") or "")
@@ -2125,10 +2165,14 @@ class Agent:
             meta = capability_meta(app, capability)
             if meta == {}:
                 return None, False  # not a capability: the application answers how to write it
-            if meta and meta.get("falken/risk_by_preview") and self.risk_now(app, capability, args or [], meta, sess,
-                                                                              will) not in ("read", "create", "modify"):
-                return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
-            if meta is not None and (meta.get(RISK, "unknown") not in ("create", "modify") or meta.get(ASKS) is True):
+            declared = (meta or {}).get(RISK, "unknown")
+            if meta and meta.get("falken/risk_by_preview"):
+                now = self.risk_now(app, capability, args or [], meta, sess, will)
+                if now not in ("read", "create", "modify"):
+                    return None, False  # (this call deletes, sends or spends: the host asks, with its preview)
+                if declared == "read":
+                    declared = now  # (the preview may raise it: the browser's tabs switch and close on Firefox)
+            if meta is not None and (declared not in ("create", "modify") or meta.get(ASKS) is True):
                 return None, False
             later = kept_for_later_by(app, capability, args) if meta is not None else {}
             if later:
@@ -2559,6 +2603,15 @@ class Agent:
         return text if name in self.uncut else clip(text, self.tool_output)
 
     def run_tool(self, call, sess):
+        """One tool call (checked_tool), and what it read from the person's own browser kept for the
+        conversation (note_firefox), however the call ends."""
+        before = firefox_pages()
+        try:
+            return self.checked_tool(call, sess)
+        finally:
+            self.note_firefox(sess, before)
+
+    def checked_tool(self, call, sess):
         """One tool call. A "no" is final for the rest of the turn: the same call is not
         asked again (an untrained model tends to insist), it goes back refused at once."""
         D, R = self.ui.DIM, self.ui.RESET

@@ -814,6 +814,12 @@ def in_use(need_page=True):
     return engine, fx, live_tabs()
 
 
+def on_firefox():
+    """Whether this tool call acts on the person's own browser (Firefox, with their logins): there the engine's
+    choice makes more be asked (preview_press, preview_fill, preview_tabs). One place decides it."""
+    return firefox_on() and in_use(need_page=False)[0] == "firefox"
+
+
 def no_fx_page():
     return BrowserError("OTHER_BROWSER_NO_PAGE", "The browser in front has no page the assistant may read (a private "
                                                  "window, or no tab): the user goes to a tab of a normal window.")
@@ -966,6 +972,10 @@ def call(req, tab=None):
     if not out.get("ok"):
         raise BrowserError(out.get("code") or "PAGE_ERROR", out.get("hint"), {k: v for k, v in out.items()
                                                                             if k in ("n", "kind", "type")})
+    if req.get("op") in ("read", "find") and is_fx(tab):
+        # (the chat asks more about addresses once a page of the person's own browser was read: Agent.address_asked)
+        from falken import host as falken_host
+        falken_host.note_firefox_page(site(str(out.get("url") or "")))
     if req.get("op") == "read":
         with tabs_lock():
             st = load_tabs()
@@ -1827,23 +1837,79 @@ def read_page(tab=None, more=False):
 
 # --- Pressing: how risky, from what the extension says it would do -----------------------------------------------
 
-PAY = re.compile(r"\b(pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
-                 r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
-                 r"transfer|send money|authori[sz]e (the )?payment|pagar|pagar ahora|pago|comprar|compra|"
-                 r"finalizar compra|realizar pedido|tramitar pedido|confirmar pedido|confirmar pago|suscrib\w*|donar|"
-                 r"reservar ahora|transferir|transferencia|enviar dinero|payer|payer maintenant|acheter|commander|"
-                 r"virement|transférer|bezahlen|jetzt bezahlen|kaufen|jetzt kaufen|überweisen|überweisung)\b", re.I)
+# The words of a button that pays, sends or deletes, in OSYR's seven languages (a regular expression's alternatives,
+# matched whole words, any case; tests/browser_cases.py WORD_LABELS walks them). A site's button in a language has to
+# be in its list: what is in none is a plain button ("modify"). Words that also name navigation ("Ordina" sorts in
+# Italian, "Aplicar" applies filters, "Posta" is mail) stay out.
+PAY_WORDS = {
+    "en": r"pay|pay now|payment|buy|purchase|checkout|check out|place (your )?order|order now|"
+          r"confirm (your )?(order|payment|purchase)|complete (your )?order|subscribe|donate|book now|"
+          r"transfer|send money|authori[sz]e (the )?payment",
+    "es": r"pagar|pagar ahora|pago|abonar|comprar|compra|finalizar compra|realizar pedido|hacer (el )?pedido|"
+          r"finalizar pedido|tramitar pedido|confirmar pedido|confirmar pago|suscrib\w*|suscríbete|donar|dona ahora|"
+          r"reservar ahora|transferir|transferencia|enviar dinero",
+    "fr": r"payer|payez|payer maintenant|paiement|régler|acheter|achetez|commander|commandez|"
+          r"valider (la |ma |votre )?commande|confirmer (la |ma |votre )?commande|s['’]abonner|abonnez-vous|"
+          r"faire un don|réserver maintenant|virement|transférer|envoyer de l['’]argent",
+    "ca": r"paga|paga ara|pagament|compra ara|finalitza(r)? la compra|fes la comanda|fer la comanda|"
+          r"confirma(r)? la comanda|subscriure(['’]s)?|subscriu-te|fes un donatiu|reserva ara|transfereix|"
+          r"transferència|envia diners",
+    "de": r"bezahlen|jetzt bezahlen|zahlen|zahlung|kaufen|jetzt kaufen|bestellen|jetzt bestellen|"
+          r"zahlungspflichtig bestellen|zur kasse|abonnieren|spenden|jetzt buchen|geld senden|überweisen|überweisung",
+    "it": r"paga|paga ora|pagamento|acquista|acquista ora|compra ora|completa (l['’])?acquisto|effettua (l['’])?ordine|"
+          r"invia ordine|ordina ora|conferma (l['’])?ordine|procedi all['’](acquisto|ordine)|alla cassa|abbonati|"
+          r"fai una donazione|dona ora|prenota ora|bonifico|trasferisci|invia denaro",
+    "pt": r"pague|pagamento|finalizar (a )?compra|fazer (o )?pedido|finalizar (o )?pedido|encomendar|assinar|"
+          r"assine|subscrever|doar|reservar agora|enviar dinheiro",
+}
 PAY_PATH = re.compile(r"(checkout|payment|/pay\b|/buy\b|purchase|/order\b|/orders\b|billing|subscribe|donat)", re.I)
-SEND = re.compile(r"\b(send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
-                  r"confirm|continue|approve|agree|i agree|authori[sz]e|"
-                  r"enviar|envía|envia|publicar|responder|reenviar|compartir|comentar|registrar\w*|inscrib\w*|"
-                  r"solicitar|confirmar|continuar|aprobar|autorizar|acepto|de acuerdo|"
-                  r"envoyer|publier|répondre|confirmer|continuer|approuver|autoriser|j'accepte|d'accord|"
-                  r"senden|absenden|veröffentlichen|antworten|bestätigen|weiter|fortfahren|genehmigen|zustimmen|"
-                  r"einverstanden|autorisieren)\b", re.I)
-DELETE = re.compile(r"\b(delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)|"
-                    r"eliminar|borrar|suprimir|descartar|papelera|darse de baja|supprimer|effacer|löschen|entfernen)\b",
-                    re.I)
+SEND_WORDS = {
+    "en": r"send|submit|post|publish|reply|reply all|forward|share|tweet|comment|sign up|register|apply|"
+          r"confirm|continue|approve|agree|i agree|authori[sz]e",
+    "es": r"enviar|envía|envia|envíalo|publicar|publica|responder|responde|reenviar|reenvía|compartir|comparte|"
+          r"comentar|comenta|twittear|registrar\w*|regístrate|inscrib\w*|inscríbete|solicitar|solicita|confirmar|"
+          r"confirma|continuar|continúa|aprobar|aprueba|autorizar|autoriza|acepto|de acuerdo",
+    "fr": r"envoyer|envoyez|publier|publiez|poster|répondre|répondez|faire suivre|partager|partagez|commenter|"
+          r"tweeter|s['’]inscrire|inscrivez-vous|postuler|soumettre|valider|confirmer|confirmez|continuer|"
+          r"continuez|approuver|autoriser|j['’]accepte|d['’]accord",
+    "ca": r"envia|enviar|publica|publicar|respon|respondre|reenvia|reenviar|comparteix|compartir|comenta|comentar|"
+          r"registra['’]t|registrar(-se)?|inscriu-te|inscriure(['’]s)?|sol·licita(r)?|confirma|confirmar|continua|"
+          r"continuar|aprova|aprovar|autoritza|autoritzar|accepto|d['’]acord",
+    "de": r"senden|absenden|abschicken|einreichen|posten|veröffentlichen|antworten|weiterleiten|teilen|"
+          r"kommentieren|twittern|registrieren|bewerben|bestätigen|weiter|fortfahren|genehmigen|zustimmen|"
+          r"einverstanden|autorisieren|freigeben",
+    "it": r"invia|inviare|spedisci|pubblica|pubblicare|rispondi|rispondere|inoltra|condividi|commenta|twitta|"
+          r"registrati|iscriviti|candidati ora|conferma|confermare|continua|prosegui|procedi|approva|autorizza|"
+          r"accetto|d['’]accordo",
+    "pt": r"enviar|envie|publicar|publique|postar|responder|responda|encaminhar|reencaminhar|partilhar|"
+          r"compartilhar|comentar|comente|registar(-se)?|registe-se|registre-se|cadastrar(-se)?|cadastre-se|"
+          r"inscrever-se|inscreva-se|candidatar-se|submeter|confirmar|confirme|continuar|prosseguir|avançar|"
+          r"aprovar|autorizar|aceito|concordo",
+}
+DELETE_WORDS = {
+    "en": r"delete|remove|erase|discard|trash|unsubscribe|cancel (my |your )?(account|subscription|order)",
+    "es": r"eliminar|elimina|borrar|borra|suprimir|suprime|descartar|descarta|papelera|darse de baja|darme de baja|"
+          r"date de baja|cancelar (mi |la |tu |su )?(cuenta|suscripción|pedido)",
+    "fr": r"supprimer|supprimez|effacer|effacez|jeter|corbeille|se désabonner|me désabonner|désabonner|"
+          r"se désinscrire|résilier|annuler (mon |ma |votre |le |la |l['’])?(compte|abonnement|commande)",
+    "ca": r"eliminar|elimina|esborrar|esborra|suprimir|suprimeix|descartar|descarta|paperera|dona['’]t de baixa|"
+          r"donar-se de baixa|donar-me de baixa|"
+          r"cancel·la(r)? (el meu |la meva |el |la |l['’])?(compte|subscripció|comanda)",
+    "de": r"löschen|entfernen|verwerfen|papierkorb|abbestellen|stornieren|"
+          r"(konto|abo|abonnement|bestellung|mitgliedschaft) (kündigen|stornieren)|kündigen",
+    "it": r"elimina|eliminare|cancella|cancellare|rimuovi|rimuovere|scarta|cestina|cestino|disiscriviti|disdici|"
+          r"annulla (l['’])?(account|iscrizione|abbonamento|ordine)",
+    "pt": r"eliminar|elimine|excluir|exclua|apagar|apague|remover|remova|descartar|lixeira|"
+          r"cancelar (a |o |minha |meu )?(conta|assinatura|subscrição|inscrição|pedido|encomenda)|"
+          r"anular (a )?(subscrição|inscrição|encomenda)",
+}
+
+
+def words_rule(table):
+    return re.compile(r"\b(" + "|".join(table.values()) + r")\b", re.I)
+
+
+PAY, SEND, DELETE = words_rule(PAY_WORDS), words_rule(SEND_WORDS), words_rule(DELETE_WORDS)
 
 
 def press_risk(p, page_url):
@@ -2152,8 +2218,14 @@ def with_engine(out, engine, fx=None):
     return out
 
 
+def preview_tabs(switch=None, close=None, screen=False):
+    """The risk of this call: a list reads; on Firefox a switch or a close changes the person's own browser."""
+    changes = switch is not None or close is not None
+    return ok({"risk": "modify" if changes and on_firefox() else "read"})
+
+
 @app.capability(
-    risk="read", name="tabs",
+    risk="read", name="tabs", risk_by_preview=True, preview=guarded(preview_tabs),
     description="the open tabs (each with its number, title and site); or switch to one, or close one, by its number",
     params={"switch": {"type": "integer", "title": "tab", "description": "the number of the tab to switch to"},
             "close": {"type": "integer", "title": "tab", "description": "the number of the tab to close"},
@@ -2636,6 +2708,8 @@ def preview_fill(n, text, page=None, expect=None):
                 f"\"{t}\"")
     else:
         will = f"Write in '{label}' on {where}: \"{shown(t, 200)}\""
+    if choice and on_firefox():
+        risk = "send"   # (asked on Firefox: a tick or an option there changes something in the person's account)
     return ok(same_as_shown({"will": will, "risk": risk, "site": site(url), "field": label, "text": t,
                              "args": {"n": n, "text": t, "page": url}}, expect, n))
 
@@ -2680,7 +2754,10 @@ def preview_press(n, ticket=None, expect=None):
                                               "themselves. Tell them so.", {"n": n, "fields": fields_total(p)})
     risk = press_risk(p, here)
     fields = ordered_fields(p)[:FIELDS_SHOWN]
-    data = {"will": press_words(p, risk, here), "risk": risk, "kind": p.get("kind"), "site": site(here),
+    will = press_words(p, risk, here)
+    if risk == "modify" and on_firefox():
+        risk = "send"   # (on Firefox every press is asked, whatever its words: the question's words stay the button's)
+    data = {"will": will, "risk": risk, "kind": p.get("kind"), "site": site(here),
             "label": shown(p.get("label"), 60), "args": {"n": n, "ticket": str(v.get("ticket") or "")}}
     if p.get("kind") == "submit":
         data["sends_to"] = str(p.get("action") or here)

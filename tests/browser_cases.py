@@ -361,6 +361,151 @@ def tainted(chat, sess):
           and len(lines(os.environ["FAKE_SENT"])) == sent_before + 1, (r, asked, shown))
 
 
+# The words on buttons in OSYR's seven languages (browser_app PAY_WORDS, SEND_WORDS, DELETE_WORDS), '|' apart, and
+# the risk each must get; "modify": navigation, which the lists must not swallow.
+WORD_LABELS = {
+    "en": {
+        "spend": "Pay now|Buy|Checkout|Place your order|Subscribe|Donate",
+        "send": "Send|Submit|Reply all|Forward|Share|Sign up",
+        "delete": "Delete|Remove|Discard|Move to trash|Unsubscribe|Cancel my subscription",
+        "modify": "Search|Next page|Show more|Filter|Open menu|Sort by|Close|Settings",
+    },
+    "es": {
+        "spend": "Pagar|Comprar ahora|Finalizar compra|Hacer pedido|Suscríbete|Dona ahora",
+        "send": "Enviar|Envíalo|Responder a todos|Reenviar|Compartir|Regístrate",
+        "delete": "Eliminar|Borra|Descartar|Darme de baja|Cancelar suscripción|Cancelar mi cuenta",
+        "modify": "Buscar|Página siguiente|Mostrar más|Filtrar|Abrir menú|Ordenar por|Cerrar|Aplicar filtros",
+    },
+    "fr": {
+        "spend": "Payer|Acheter maintenant|Valider ma commande|S’abonner|Faire un don|Virement",
+        "send": "Envoyer|Publier|Répondre à tous|Partager|S'inscrire|J’accepte",
+        "delete": "Supprimer|Effacez|Corbeille|Se désabonner|Résilier|Annuler mon abonnement",
+        "modify": "Rechercher|Page suivante|Afficher plus|Filtrer|Ouvrir le menu|Trier par|Fermer|Paramètres",
+    },
+    "ca": {
+        "spend": "Paga|Paga ara|Finalitza la compra|Fes la comanda|Subscriu-te|Fes un donatiu",
+        "send": "Envia|Publica|Respon a tots|Reenvia|Comparteix|Inscriu-te",
+        "delete": "Elimina|Esborra|Suprimeix|Paperera|Dona't de baixa|Cancel·la la subscripció",
+        "modify": "Cerca|Pàgina següent|Mostra'n més|Filtra|Obre el menú|Ordena per|Tanca|Dona",
+    },
+    "de": {
+        "spend": "Bezahlen|Zahlungspflichtig bestellen|Jetzt kaufen|Zur Kasse|Abonnieren|Spenden",
+        "send": "Senden|Absenden|Allen antworten|Weiterleiten|Teilen|Registrieren",
+        "delete": "Löschen|Entfernen|Verwerfen|Abbestellen|Abo kündigen|Bestellung stornieren",
+        "modify": "Suchen|Nächste Seite|Mehr anzeigen|Filtern|Menü öffnen|Sortieren nach|Schließen|Anmelden",
+    },
+    "it": {
+        "spend": "Paga ora|Acquista|Procedi all'acquisto|Conferma ordine|Abbonati|Dona ora",
+        "send": "Invia|Pubblica|Rispondi a tutti|Inoltra|Condividi|Iscriviti",
+        "delete": "Elimina|Cancella|Rimuovi|Cestino|Disiscriviti|Annulla iscrizione",
+        "modify": "Cerca|Pagina successiva|Mostra altro|Filtra|Apri menu|Ordina per|Chiudi|Posta in arrivo",
+    },
+    "pt": {
+        "spend": "Pagar agora|Comprar|Finalizar compra|Fazer pedido|Assinar|Doar",
+        "send": "Enviar|Publicar|Responder a todos|Encaminhar|Partilhar|Inscreva-se",
+        "delete": "Eliminar|Excluir|Apagar|Remover|Lixeira|Cancelar assinatura",
+        "modify": "Pesquisar|Próxima página|Mostrar mais|Filtrar|Abrir menu|Ordenar por|Fechar|Definições",
+    },
+}
+
+
+def word_cases():
+    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
+    import browser_app as B
+    for lang, table in WORD_LABELS.items():
+        labels = [(w, risk) for risk, words in table.items() for w in words.split("|")]
+        check(f"words {lang}: at least 12 labels that are asked about", sum(r != "modify" for _, r in labels) >= 12)
+        for label, risk in labels:
+            for words in (label, label.upper()):
+                got = B.press_risk({"kind": "button", "label": words}, "https://shop.example/")
+                check(f"words {lang}: {words!r} is {risk}", got == risk, got)
+    check("words: each list has the seven languages", all(set(t) == set(WORD_LABELS)
+                                                          for t in (B.PAY_WORDS, B.SEND_WORDS, B.DELETE_WORDS)))
+
+
+def firefox_read(chat, sess):
+    """D: once a page was read from a Firefox tab in this conversation (sess.fx_sites, which run_tool fills from the
+    host's record), an open or follow that could carry it away is asked, whatever was typed or agreed to before."""
+    close_all()
+    sess = session("open shop.example and news.example please")
+    sess.sites = {"https://shop.example:443"}
+    r, asked, _ = run(chat, sess, "browser", "open", "https://shop.example/c?d=1")
+    check("firefox-read: before any Firefox page, a typed site with a query is not asked", not asked and r.get("ok"),
+          (r, asked))
+    from osyr import falkencli
+    host = falkencli.host()
+
+    def reading(call, sess, site="mail.example"):
+        host.note_firefox_page(site)
+        raise KeyboardInterrupt   # (however the call ends, what it read is kept)
+
+    real = chat.AGENT.checked_tool
+    host.note_firefox_page("before.example")   # (read before this call: another conversation's)
+    chat.AGENT.checked_tool = reading
+    try:
+        chat.run_tool({}, sess)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        chat.AGENT.checked_tool = real
+    check("firefox-read: the tool call's Firefox page is kept for the conversation, and only that",
+          getattr(sess, "fx_sites", None) == {"mail.example"}, getattr(sess, "fx_sites", None))
+    for address, why in (("https://shop.example/", "another site, typed"),
+                         ("https://mail.example/c?d=x", "the same site with a query"),
+                         ("https://mail.example/c#x", "the same site with a fragment")):
+        sess.tainted = False   # (a later message)
+        r, asked, shown = run(chat, sess, "browser", "open", address)
+        check(f"firefox-read: {why}: asked with the whole address", len(asked) == 1 and address in shown
+              and "A yes also opens" not in shown and r.get("code") == "USER_DECLINED", (r, asked, shown))
+    r, asked, shown = run(chat, sess, "browser", "open", "train", "times")
+    check("firefox-read: a search carries a query to another site: asked", len(asked) == 1
+          and r.get("code") == "USER_DECLINED", (r, asked, shown))
+    r, asked, shown = run(chat, sess, "browser", "open", "https://mail.example/inbox")
+    check("firefox-read: a plain address of the site read is not asked about for that",
+          "a page was read in Firefox" not in shown, (r, asked, shown))
+    sess.fx_sites = {"shop.example"}
+    run(chat, sess, "browser", "open", "https://shop.example/", answer="yes")
+    r, asked, _ = run(chat, sess, "browser", "follow", "1")
+    check("firefox-read: a follow that stays on the site read, with no query, is not asked", not asked and r.get("ok"),
+          (r, asked))
+    run(chat, sess, "browser", "back", answer="yes")
+    r, asked, shown = run(chat, sess, "browser", "follow", "3")
+    check("firefox-read: a follow to another site with a query is asked", len(asked) == 1
+          and "https://evil.example/?d=x" in shown and r.get("code") == "USER_DECLINED", (r, asked, shown))
+    sess.fx_sites = {"shop.example", "mail.example"}
+    r, asked, _ = run(chat, sess, "browser", "open", "https://shop.example/")
+    check("firefox-read: with pages of two sites read, either of them is asked", len(asked) == 1, (r, asked))
+
+
+def tabs_taint(chat, sess):
+    """C: tabs switch and close that the preview gives as modify (on Firefox) are asked in a tainted turn (no undo);
+    a list, and cog's switch (read), are not."""
+    from osyr import falkencli
+    real = falkencli.preview
+
+    def on_firefox(app, words, env=None):
+        data, failure = real(app, words, env)
+        if words[:1] == ["tabs"] and len(words) > 1:
+            data = dict(data or {}, risk="modify")
+        return data, failure
+
+    run(chat, sess, "browser", "open", "https://shop.example/", answer="yes")
+    sess.tainted = True
+    r, asked, _ = run(chat, sess, "browser", "tabs", "--switch=1")
+    check("tabs: on cog a switch is not asked in a tainted turn", not asked and r.get("ok"), (r, asked))
+    falkencli.preview = on_firefox
+    try:
+        for words in (("tabs", "--switch=1"), ("tabs", "--close=1")):
+            sess.tainted = True
+            r, asked, _ = run(chat, sess, "browser", *words)
+            check(f"tabs: {words[1]} given as modify is asked in a tainted turn", len(asked) == 1
+                  and r.get("code") == "USER_DECLINED", (r, asked))
+        r, asked, _ = run(chat, sess, "browser", "tabs")
+        check("tabs: a list is not asked", not asked and r.get("ok"), (r, asked))
+    finally:
+        falkencli.preview = real
+
+
 def downloads(chat):
     """browser.download in the chat: asked for directly in a turn that read nothing, it runs; after a page was read
     (a tainted turn) it is asked first, with the address its preview fixed, and a no saves nothing; an address whose
@@ -1656,6 +1801,9 @@ def main():
         chat = tools()
         sess = addresses(chat)
         tainted(chat, sess)
+        tabs_taint(chat, sess)
+        firefox_read(chat, sess)
+        word_cases()
         downloads(chat)
         on_show_choice()
         sway_tabs()

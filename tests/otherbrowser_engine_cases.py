@@ -1287,6 +1287,57 @@ def unchanged_cases(env):
               env.fox is None or len(env.fox.got) == before_ops, env.fox.got[before_ops:] if env.fox else None)
 
 
+# --- what the engine makes be asked, and what is noted (the guard of 26 Dec 2026) -----------------------------------
+
+def asked_cases(env):
+    """On a Firefox tab every press and every tick or option is given as `send` (the host then asks), a switch or close
+    of tabs as `modify`, and each page read is noted for the conversation; cog answers as before."""
+    B = env.B
+    from falken import host
+    g = B.guarded
+
+    def risks():
+        out = []
+        out.append(res(g(B.preview_press)(4)))
+        for n in (1, 2, 3):
+            out.append(res(g(B.preview_fill)(n, "")))
+        out.append(res(g(B.preview_tabs)()))
+        out.append(res(g(B.preview_tabs)(switch=1)))
+        out.append(res(g(B.preview_tabs)(close=1)))
+        return [r["data"]["risk"] for r in out], out[0]["data"]["will"]
+
+    env.stop_fox()
+    env.close_cog()
+    env.setting(None)
+    B.start_tab("https://shop.example/prefs")
+    B.settled(B.current_tab())
+    before = host.firefox_pages()[0]
+    res(B.read())
+    res(B.find("preferences"))
+    got, will = risks()
+    check("asked: cog: a plain press and a tick or option are modify, tabs read",
+          got == ["modify"] * 4 + ["read"] * 3, got)
+    check("asked: cog: nothing is noted as read from Firefox", host.firefox_pages(before) == (before, []),
+          host.firefox_pages(before))
+    env.close_cog()
+    env.setting(True)
+    env.start_fox()
+    ft = env.fox.add_tab("https://shop.example/prefs")
+    env.look_at("firefox")
+    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
+    before = host.firefox_pages()[0]
+    res(B.read())
+    res(B.find("preferences"))
+    check("asked: firefox: a read and a find note the page's site",
+          host.firefox_pages(before)[1] == ["shop.example"] * 2, host.firefox_pages(before))
+    got, fx_will = risks()
+    check("asked: firefox: every press, tick and option is send; tabs switch and close modify, the list read",
+          got == ["send"] * 4 + ["read", "modify", "modify"], got)
+    check("asked: the question's words are the same on both", fx_will == will
+          and will == "Press 'Show more' on shop.example.", (will, fx_will))
+    env.stop_fox()
+
+
 # --- 7. the host gone in the middle of a tool -----------------------------------------------------------------------
 
 def host_gone_cases(env):
@@ -2391,6 +2442,7 @@ def main():
         reader_cases(env.world.tmp)
         routing_cases(env)
         hwtest_cases(env)
+        asked_cases(env)
     finally:
         if env:
             env.close_cog()

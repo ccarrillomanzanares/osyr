@@ -63,6 +63,11 @@ def site_pages():
             {"kind": "field", "type": "email", "name": "email", "label": "Email", "form": "news"},
             {"kind": "button", "label": "Subscribe me", "submit": "news"}],
             "forms": {"news": {"action": "https://news.example/join", "method": "post"}}},
+        "https://shop.example/prefs": {"title": "Preferences", "text": "Your preferences.", "items": [
+            {"kind": "field", "type": "checkbox", "label": "Send me offers"},
+            {"kind": "field", "type": "radio", "label": "Monthly"},
+            {"kind": "field", "type": "select", "label": "Country"},
+            {"kind": "button", "label": "Show more"}]},
         "https://shop.example/big": {"title": "Big", "text": "A form with many fields.", "items": [
             {"kind": "field", "type": "text", "name": f"f{i}", "label": f"F{i}", "form": "big"} for i in range(40)
         ] + [{"kind": "button", "label": "Send it", "submit": "big"}],

@@ -4189,3 +4189,12 @@ A link clicked in another program, Super+O or `osyr browser open` while Firefox 
 on) and serves the new control request "person-open" only to the launcher started with `--open`, `--link` or an address
 alone (docs/OTHER-BROWSER-PHASE-B.md 1.3, docs/SECURITY.md). The launcher uses it in both states of the setting. Tests: `tests/otherbrowser_b_cases.py`, `tests/otherbrowser_cases.py`, with stand-ins.
 **Not tested on a real desktop.**
+
+## The browser asks more (26 Dec 2026, "press-guard")
+
+The words that make a button spend, send or delete cover the seven languages. With Firefox as the engine every press
+and every tick or option asks, and a tab switch or close counts as a change. After a page is read from a Firefox tab,
+an address with a query or fragment, or on another site, asks for the rest of the conversation (docs/SECURITY.md,
+section 11). Tests: `browser_cases.py`, `otherbrowser_engine_cases.py`, with stand-ins. **Not tested on a real
+desktop.** Open: buttons that grant ("Allow") or stop ("Reboot") are still plain, because the question's words for
+sending and deleting would not be true for them.

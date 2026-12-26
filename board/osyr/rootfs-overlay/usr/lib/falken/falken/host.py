@@ -120,6 +120,49 @@ def browser_reached():
     return st.st_size
 
 
+# --- Pages read from the person's own browser (Firefox) ------------------------------------------------------
+# The browser application adds the site of each page read from a Firefox tab to a file of the session; the agent reads
+# what was added during each tool call and keeps it for the conversation (Agent.note_firefox). Nothing of it is in any
+# result the model reads.
+
+def firefox_pages_path():
+    return os.path.join(runtime_dir(), "firefox-pages")
+
+
+def note_firefox_page(site):
+    line = " ".join(str(site or "").split())[:300] + "\n"
+    fd = os.open(firefox_pages_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, line.encode("utf-8", "replace"))
+    finally:
+        os.close(fd)
+
+
+def firefox_pages(since=None):
+    """(the file's size now, the sites added after `since` bytes; none when since is None), or None when it cannot be
+    told. A site may be "" (a page with no host name)."""
+    try:
+        fd = os.open(firefox_pages_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return 0, []
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        if since is None or st.st_size == since:
+            return st.st_size, []
+        os.lseek(fd, since if since < st.st_size else 0, os.SEEK_SET)
+        with os.fdopen(os.dup(fd), "rb") as fh:
+            added = fh.read().decode("utf-8", "replace")
+        return st.st_size, added.split("\n")[:-1]
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
 def own_private_dir(path):
     """A folder in a place anyone can write to (/tmp) is used only if it is a real folder (not a
     link), is the user's and nobody else's can enter it. One that is there in another shape
