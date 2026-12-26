@@ -1421,8 +1421,8 @@ class Agent:
     def read_digest(self, on=True):
         name, msgs = memory.last_chat() if on else (None, None)
         self.digest.update(text=memory.digest() if name else "", file=name or "",
-                           open=bool(name) and memory.held_remote(msgs), said={},
-                           sites=memory.saved_sites(msgs) if name else set())
+                           open=bool(name) and memory.held_remote(msgs), said={})
+        self.digest_sites = memory.saved_sites(msgs) if name else set()
 
     def digest_goes(self, p):
         """Is the note sent to this provider? Always to the local model; to a remote one, when the
@@ -1572,9 +1572,9 @@ class Agent:
             if last is not None:
                 messages[last] = dict(messages[last], content=messages[last]["content"] + " " + RINGING_NOTE)
         messages = self.with_digest(messages, sess.provider)
-        if self.digest_goes(sess.provider) and self.digest.get("sites"):
+        if self.digest_goes(sess.provider) and getattr(self, "digest_sites", None):
             # (the note carries text of a saved conversation into this one: its doubt comes with it)
-            sess.fx_sites = getattr(sess, "fx_sites", set()) | self.digest["sites"]
+            sess.fx_sites = getattr(sess, "fx_sites", set()) | self.digest_sites
         messages = self.kept_here(messages, sess)
         if getattr(sess, "handover", None) is not None and not sess.provider["local"]:
             messages = handover_view(messages, getattr(sess, "handover_task", ""))
@@ -2223,7 +2223,7 @@ class Agent:
             # (before every exception below: a search, the page's own site, a site typed or agreed to earlier)
             url = str(data.get("url") or "")
             why = shellguard.site_doubt(url, getattr(sess, "said", None)) or "firefox"
-            return self.ask_address(url, why, sess, remember=False, also=also)
+            return self.ask_address(url, why, sess, remember=False, **({"also": also} if also else {}))
         if not data or data.get("search") or data.get("same_site"):
             return None
         url = str(data.get("url") or "")
@@ -2231,7 +2231,7 @@ class Agent:
         if why and why != "odd" and not getattr(sess, "tainted", False) and self.plain_page(url) \
                 and self.origin_of(url) in getattr(sess, "sites", ()):
             return None  # (a page of a site the person agreed to open in this conversation)
-        return self.ask_address(url, why, sess, also=also) if why else None
+        return self.ask_address(url, why, sess, **({"also": also} if also else {})) if why else None
 
     def after_outside(self, app, capability, shown, text, args=(), sess=None):
         """A Falken action in a tainted turn (F.5): (a refusal or None, whether the person is told about
