@@ -3,7 +3,7 @@ id: osyr-cli
 title: Der Befehl osyr und seine JSON-Antworten
 short: Der Befehl osyr
 summary: Ein Befehl für die Person und den Assistenten: wie cli.py an jeden Bereich weiterleitet, die Form des Ergebnisses, das jeder Befehl liefert, Hilfe für das Modell und die Spur, die jeder Lauf hinterlässt.
-commit: 96c1efda
+commit: 6316145f
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -74,7 +74,7 @@ Die festen Anweisungen des Assistenten nennen die Befehle, können aber nicht je
 
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#validate}} sagt, ob ein Befehl existiert und sich parsen lässt, und gibt sonst den Fehler zurück. Der Chat ruft es auf, bevor er die Person bittet, einen Befehl zu genehmigen, sodass niemand zu einem Befehl gefragt wird, der nicht existiert, und das Modell den Fehler bekommt, um sich zu korrigieren. Bei einer Falken-Anwendung akzeptiert es den Befehl: Die Anwendung prüft ihre eigenen Argumente.
 - {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_request}} sagt, ob die Worte eine Bitte um Hilfe sind (`screen record --help`). Es zählt nur, wenn jedes Wort vor `--help` der Name eines Befehls ist: In `box run du -h x` gehört das `-h` zu `du`.
-- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} schreibt diese Hilfe: eine Usage-Zeile, die Unterbefehle und die Optionen, jeweils mit dem Hilfetext des Parsers, bei 1.500 Zeichen abgeschnitten. Es versteckt, was das Modell nicht sehen darf: Optionen, deren Name auf `HIDDEN_OPTION` passt (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`), und die Schritte, die das System von selbst ausführt (ein Hilfetext, der mit `(at boot)`, `(emergency` oder `(desktop start)` beginnt, oder unterdrückt ist). Auch die eigenen Befehle des Maintainers (ein Hilfetext, der mit `(maintainer)` beginnt) werden weggelassen.
+- {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py#help_for}} schreibt diese Hilfe: eine Usage-Zeile, die Unterbefehle und die Optionen, jeweils mit dem Hilfetext des Parsers, bei 1.500 Zeichen abgeschnitten. Es versteckt, was das Modell nicht sehen darf: Optionen, deren Name auf `HIDDEN_OPTION` passt (`password`, `key`, `secret`, `token`, `insecure`, `yes`, `confirm`, `elevated`), und die Schritte, die das System von selbst ausführt (ein Hilfetext, der mit `(at boot)`, `(emergency` oder `(desktop start)` beginnt, oder unterdrückt ist). Der eigene Befehl des Maintainers (`release`, in `UNLISTED` in `cli.py`) steht für niemanden in einer Usage-Zeile, Auswahlliste oder Hilfe: Man erreicht ihn nur, indem man ihn eintippt. Die Shell-Vervollständigung bietet ihn weiterhin an.
 
 Der Chat benutzt diese drei in `osyr-chat` (die `osyr_cli`-Aufrufe, siehe [[assistant]]); der Name des Werkzeugs in der Spur wird von `command_words` gebildet, das nur Namen von Unterbefehlen behält, nie ein Argument.
 

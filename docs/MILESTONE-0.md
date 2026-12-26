@@ -4239,8 +4239,10 @@ not with a code update: `update.IMAGE_PATHS`). `osyr release sign` (`osyr/releas
 and environment (`OSYR_KEY`). For the person at a terminal: `USER_ONLY` otherwise, and the chat does not run it. The shell guard refuses running the
 command or the script however it is written (`shellguard.signing_run`, in the account reader) and `ssh-keygen -Y sign`
 (no "always" for `ssh-keygen`); reading the script is free; other ways to sign ask. So the key's passphrase is what
-protects it (docs/SECURITY.md). The assistant's help, tool description and usage errors do not list the command
-(`cli.MAINTAINER`). Also from the review: the key is looked for only in `~/.ssh` (one in `~/osyr-keys` stops the
+protects it (docs/SECURITY.md). No usage line, list of choices or help names the command, for anyone
+(`cli.UNLISTED`; only typing it reaches it, and `osyr release` alone or with a wrong word answers with its own usage):
+the model reads those lists (the sealed comparison of `tests/browser_sealed_cases.py`). Shell completion, the person's,
+keeps it. Also from the review: the key is looked for only in `~/.ssh` (one in `~/osyr-keys` stops the
 script with the command that moves it). The shell and file tools still refuse `~/osyr-keys`; the box does not cover it:
 that would make the folder in every home and remake every box. The file tools refuse a private key by its first line
 wherever it is (the shell does not: names, not contents), command lines get no `SSH_AUTH_SOCK`, and no "always" is saved

@@ -34,6 +34,19 @@ class Parser(argparse.ArgumentParser):
         raise UsageError(f"{self.prog}: {message}" + (f". {self.usage_hint}" if self.usage_hint else ""))
 
 
+# Commands that only the one who types them knows of (the maintainer's): in no usage line, list of choices, "maybe you
+# meant" or help, for anyone
+UNLISTED = ("release",)
+
+
+class _Listed(dict):
+    """The commands of `osyr` as argparse lists them: it names what iterating gives, and finds a typed word with
+    `in` and []. So an unlisted command runs, and is never named."""
+
+    def __iter__(self):
+        return (name for name in super().__iter__() if name not in UNLISTED)
+
+
 def build_parser():
     p = Parser(prog="osyr", description="OSYR system command line")
     p.add_argument("--json", action="store_true", help="machine-readable output")
@@ -43,7 +56,8 @@ def build_parser():
         space.register(sub)
     if people is not None:
         people.register(sub)
-    p.spaces = set(sub.choices)
+    p.spaces = set(sub.choices.keys())  # (all of them, the unlisted ones too)
+    sub.choices = sub._name_parser_map = _Listed(sub._name_parser_map)
     return p
 
 
@@ -62,18 +76,6 @@ def application(argv):
     return falken_app(build_parser(), [a for a in argv if a != "--json"])
 
 
-def _for_assistant(p, message):
-    """A usage error without the maintainer's commands in its list of choices (argparse lists every command)."""
-    for a in p._actions:
-        if isinstance(a, argparse._SubParsersAction):
-            for c in a._choices_actions:
-                if str(c.help or "").startswith(MAINTAINER):
-                    name = re.escape(c.dest)
-                    message = re.sub(rf", maybe you meant '?{name}'?\?", "", message)
-                    message = re.sub(rf"'?\b{name}\b'?, |, '?\b{name}\b'?(?=\))", "", message)
-    return message
-
-
 def validate(argv):
     """None if the command exists and its arguments are valid; otherwise, the error.
     The agent uses it before asking for confirmation: nobody is asked about
@@ -87,7 +89,7 @@ def validate(argv):
             p.parse_args([a for a in argv if a != "--json"])
         return None
     except UsageError as e:
-        return _for_assistant(p, str(e))
+        return str(e)
     except SystemExit:  # --help and the like
         return "help requested"
 
@@ -96,16 +98,10 @@ def validate(argv):
 # (a password, a key, a token; --insecure, --yes) and the steps the system runs by itself at boot
 HIDDEN_OPTION = re.compile(r"password|key|secret|token|insecure|yes|confirm|elevated")
 HIDDEN_STEP = ("(at boot)", "(emergency", "(desktop start)")
-# The maintainer's own commands: listed for a person (osyr --help, completion), never in the help the assistant reads
-MAINTAINER = "(maintainer)"
 
 
 def _hidden_step(help_text):
     return help_text == argparse.SUPPRESS or str(help_text or "").startswith(HIDDEN_STEP)
-
-
-def _not_for_assistant(help_text):
-    return _hidden_step(help_text) or str(help_text or "").startswith(MAINTAINER)
 
 
 def _walk(words):
@@ -113,10 +109,10 @@ def _walk(words):
     p, about, n = build_parser(), None, 0
     for w in words:
         subs = [a for a in p._actions if isinstance(a, argparse._SubParsersAction)]
-        if w.startswith("-") or not subs or w not in subs[0].choices:
+        if w.startswith("-") or not subs or w not in subs[0].choices or (n == 0 and w in UNLISTED):
             break
         helped = next((c.help for c in subs[0]._choices_actions if c.dest == w), None)
-        if _not_for_assistant(helped):
+        if _hidden_step(helped):
             break
         p, about, n = subs[0].choices[w], helped, n + 1
     return p, about, n
@@ -148,7 +144,7 @@ def help_for(words, limit=1500):
     usage = " ".join(p.format_usage().split()).replace("usage: ", "Usage: ", 1).replace(" [-h]", "")
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
-            hidden = {c.dest for c in a._choices_actions if _not_for_assistant(c.help)}
+            hidden = {c.dest for c in a._choices_actions if _hidden_step(c.help)}
             shown = [name for name in a.choices if name not in hidden]
             if hidden:
                 usage = re.sub(r"\{[^{}]*\}", lambda m: "{" + ",".join(shown) + "}"
@@ -158,7 +154,7 @@ def help_for(words, limit=1500):
     for a in p._actions:
         if isinstance(a, argparse._SubParsersAction):
             lines += [f"- {c.dest}: {c.help}" if c.help else f"- {c.dest}" for c in a._choices_actions
-                      if not _not_for_assistant(c.help)]
+                      if not _hidden_step(c.help)]
         elif a.option_strings and a.help not in (argparse.SUPPRESS, None) and a.dest != "help":
             lines.append(f"{'/'.join(a.option_strings)}: {a.help}")
         elif not a.option_strings and a.help not in (argparse.SUPPRESS, None):
@@ -259,8 +255,7 @@ def main(argv=None):
         args = None if application else p.parse_args(words)
     except UsageError as e:
         trace.record(command_words(p, words), "fail", "USAGE", time.monotonic() - start)
-        said = _for_assistant(p, str(e)) if os.environ.get("OSYR_CHAT_SESSION") else str(e)
-        return fail("USAGE", "Run: osyr --help", {"error": said}, text=said).emit(as_json)
+        return fail("USAGE", "Run: osyr --help", {"error": str(e)}, text=str(e)).emit(as_json)
     crashed = None
     try:
         if application:
