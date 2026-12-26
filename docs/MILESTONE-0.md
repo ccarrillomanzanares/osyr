@@ -4189,3 +4189,18 @@ A link clicked in another program, Super+O or `osyr browser open` while Firefox 
 on) and serves the new control request "person-open" only to the launcher started with `--open`, `--link` or an address
 alone (docs/OTHER-BROWSER-PHASE-B.md 1.3, docs/SECURITY.md). The launcher uses it in both states of the setting. Tests: `tests/otherbrowser_b_cases.py`, `tests/otherbrowser_cases.py`, with stand-ins.
 **Not tested on a real desktop.**
+
+## The browser asks more (26 Dec 2026, "press-guard")
+
+The words that make a button spend, send or delete cover the seven languages. With Firefox as the engine every press
+and every tick or option asks, and a tab switch or close counts as a change. After a page is read from a Firefox tab,
+an address with a query or fragment, or on another site, asks for the rest of the conversation (docs/SECURITY.md,
+section 11). Tests: `browser_cases.py`, `otherbrowser_engine_cases.py`, with stand-ins. **Not tested on a real
+desktop.** Buttons that grant ("Allow") or stop ("Reboot") are asked too, each with its own sentence; downloads and tab lists
+are under the Firefox rule, and a resumed conversation keeps it.
+After an independent review: links are judged by their words and address, only the element's own words count, a word
+counts only as the label's action, the Firefox rule covers every tool call with an address, `look` at a Firefox window,
+scheme and port, and every way a conversation is loaded; a tab number is bound to the list shown.
+After a second review: a tab switch or close on Firefox is always asked; the note about the last chat and `memory chat`
+bring the saved record; a button's risk word counts anywhere (links keep the action rule); addresses without a scheme,
+one question per call, an agreed address not asked again.

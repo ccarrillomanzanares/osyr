@@ -1287,6 +1287,99 @@ def unchanged_cases(env):
               env.fox is None or len(env.fox.got) == before_ops, env.fox.got[before_ops:] if env.fox else None)
 
 
+# --- what the engine makes be asked, and what is noted (the guard of 26 Dec 2026) -----------------------------------
+
+def asked_cases(env):
+    """On a Firefox tab every press and every tick or option is given as `send` (the host then asks), a switch or close
+    of tabs as `send` too, and each page read is noted for the conversation; cog answers as before."""
+    B = env.B
+    from falken import host
+    g = B.guarded
+
+    def risks():
+        out = []
+        out.append(res(g(B.preview_press)(4)))
+        for n in (1, 2, 3):
+            out.append(res(g(B.preview_fill)(n, "")))
+        out.append(res(g(B.preview_tabs)()))
+        out.append(res(g(B.preview_tabs)(switch=1)))
+        out.append(res(g(B.preview_tabs)(close=1)))
+        return [r["data"]["risk"] for r in out], out[0]["data"]["will"]
+
+    env.stop_fox()
+    env.close_cog()
+    env.setting(None)
+    B.start_tab("https://shop.example/prefs")
+    B.settled(B.current_tab())
+    before = host.firefox_pages()[0]
+    res(B.read())
+    res(B.find("preferences"))
+    got, will = risks()
+    check("asked: cog: a plain press and a tick or option are modify, tabs read",
+          got == ["modify"] * 4 + ["read"] * 3, got)
+    check("asked: cog: nothing is noted as read from Firefox", host.firefox_pages(before) == (before, []),
+          host.firefox_pages(before))
+    env.close_cog()
+    env.setting(True)
+    env.start_fox()
+    ft = env.fox.add_tab("https://shop.example/prefs")
+    env.look_at("firefox")
+    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
+    before = host.firefox_pages()[0]
+    res(B.read())
+    res(B.find("preferences"))
+    check("asked: firefox: a read and a find note the page's site",
+          host.firefox_pages(before)[1] == ["https://shop.example:443"] * 2, host.firefox_pages(before))
+    before = host.firefox_pages()[0]
+    listed = res(B.tabs())
+    noted = host.firefox_pages(before)[1]
+    check("asked D5: firefox: a tabs list notes every tab it names",
+          listed.get("ok") and listed["data"]["tabs"]
+          and [n.split("//")[1].rsplit(":", 1)[0] for n in noted] == [t["site"] for t in listed["data"]["tabs"]], (listed, noted))
+    got, fx_will = risks()
+    check("asked: firefox: every press, tick and option is send, and so are a tab switch and close; the list read",
+          got == ["send"] * 4 + ["read", "send", "send"], got)
+
+    class Client:   # (the host's end of the application, in this process)
+        def message(self, method, params):
+            return B.app.handle({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})["result"]
+
+        def list_tools(self):
+            return self.message("tools/list", {})["tools"]
+
+        def call_tool(self, name, args, meta=None):
+            return self.message("tools/call", {"name": name, "arguments": args, **({"_meta": meta} if meta else {})})
+
+    env.fox.add_tab("https://shop.example/prefs")
+    wait_for(lambda: len(B.fx_view()["tabs"]) >= 2, 3)
+    for cap, args in (("tabs", {"close": 2}), ("tabs", {"switch": 2}), ("press", {"n": 4})):
+        if cap == "press":
+            res(B.read())
+        before = [t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]
+        r = host._call(Client(), "browser", cap, args, None, None)
+        check(f"asked: firefox: the host refuses {cap} {args} with no token, in any turn, and nothing is done",
+              r.code == "CONFIRM_REQUIRED" and r.confirm and (cap == "press" or "of your Firefox" in str((r.data or {}).get("will")))
+              and before == ([t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]), (r.code, r.data))
+    check("asked: the question's words are the same on both", fx_will == will
+          and will == "Press 'Show more' on shop.example.", (will, fx_will))
+    # The yes is for the tab at the address the question showed: gone elsewhere since, nothing is done
+    env.fox.add_tab("https://shop.example/prefs")
+    wait_for(lambda: len(B.fx_view()["tabs"]) >= 3, 3)
+    for cap, args in (("tabs", {"close": 2}), ("tabs", {"switch": 2})):
+        r = host._call(Client(), "browser", cap, args, None, None)
+        tid = B.fx_view()["tabs"][1]["tab"]
+        env.fox.ftabs[int(tid[1:])]["page"] = fake.Page("https://news.example/")
+        wait_for(lambda: B.fx_view()["tabs"][1]["url"] == "https://news.example/", 3)
+        before = [t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]
+        done = host._call(Client(), "browser", cap, args, r.confirm, None)
+        check(f"asked: firefox: {cap} {args} agreed to, then the tab went elsewhere: TABS_CHANGED, nothing done",
+              done.code == "TABS_CHANGED" and before == ([t["tab"] for t in B.fx_view()["tabs"]],
+                                                         B.fx_view()["current"]), (r.code, done.code, done.data))
+        env.fox.ftabs[int(tid[1:])]["page"] = fake.Page("https://shop.example/prefs")
+        wait_for(lambda: B.fx_view()["tabs"][1]["url"] == "https://shop.example/prefs", 3)
+    env.stop_fox()
+
+
 # --- 7. the host gone in the middle of a tool -----------------------------------------------------------------------
 
 def host_gone_cases(env):
@@ -2391,6 +2484,7 @@ def main():
         reader_cases(env.world.tmp)
         routing_cases(env)
         hwtest_cases(env)
+        asked_cases(env)
     finally:
         if env:
             env.close_cog()

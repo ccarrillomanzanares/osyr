@@ -43,10 +43,12 @@ from . import (META_CONFIRM, META_DRY_RUN, META_LISTED, META_POSTCONDITION, META
                META_RISK_BY_PREVIEW, META_SECRETS, META_VIEW, RISKS, mcp)
 from .result import Result, fail
 
-CONFIRM_RISKS = {"delete", "send", "spend"}
+CONFIRM_RISKS = {"delete", "send", "spend", "grant", "stop"}
+# The only risks that run unasked: any other, one this host does not know included, is asked
+UNASKED_RISKS = {"read", "create", "modify"}
 # How far each risk goes, for a risk given by a preview (falken/risk_by_preview): it may raise the declared one, never
 # lower it
-RISK_RANK = {r: i for i, r in enumerate(("read", "create", "modify", "delete", "send", "spend"))}
+RISK_RANK = {r: i for i, r in enumerate(("read", "create", "modify", "delete", "stop", "send", "grant", "spend"))}
 TOKEN_TTL = 300  # seconds
 VIEW_WAIT = 10   # seconds a view's window has to come up (it is waited for only as long as it takes)
 LIB_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -118,6 +120,54 @@ def browser_reached():
     if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
         return None
     return st.st_size
+
+
+# --- Pages read from the person's own browser (Firefox) ------------------------------------------------------
+# The browser application adds the site of each page read from a Firefox tab to a file of the session; the agent reads
+# what was added during each tool call and keeps it for the conversation (Agent.note_firefox). Nothing of it is in any
+# result the model reads.
+
+def firefox_pages_path():
+    return os.path.join(runtime_dir(), "firefox-pages")
+
+
+def note_firefox_page(site):
+    line = " ".join(str(site or "").split())[:300] + "\n"
+    fd = os.open(firefox_pages_path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, line.encode("utf-8", "replace"))
+    finally:
+        os.close(fd)
+
+
+def firefox_pages(since=None):
+    """(the mark of the file now, the sites added after the mark `since`; none when since is None), or None when it
+    cannot be told. A site is an origin, or "" (a page with none). The mark is (inode, size), the file made if it is
+    not there: a file that is gone, another one or a shorter one after `since` has lost what it held, told as a site
+    "" among those added."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_CREAT if since is None else 0)
+    try:
+        fd = os.open(firefox_pages_path(), flags, 0o600)
+    except FileNotFoundError:
+        return (0, 0), [""]
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        mark = (st.st_ino, st.st_size)
+        if since is None or mark == since:
+            return mark, []
+        lost = st.st_ino != since[0] or st.st_size < since[1]
+        os.lseek(fd, 0 if lost else since[1], os.SEEK_SET)
+        with os.fdopen(os.dup(fd), "rb") as fh:
+            added = fh.read().decode("utf-8", "replace")
+        return mark, added.split("\n")[:-1] + ([""] if lost else [])
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def own_private_dir(path):
@@ -646,7 +696,7 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
     risk = meta.get(META_RISK, "unknown")
     secret_names = meta.get(META_SECRETS, [])
     props = (tool.get("inputSchema") or {}).get("properties") or {}
-    needs_confirm = risk in CONFIRM_RISKS or risk == "unknown" or meta.get(META_CONFIRM) is True
+    needs_confirm = risk not in UNASKED_RISKS or meta.get(META_CONFIRM) is True
     entry = {"app": app_name, "capability": cap_name, "risk": risk,
              "args": redact(args, secret_names, props), "request": request, "session": session}
     if undoes:
@@ -664,10 +714,10 @@ def _call(client, app_name, cap_name, args, token, request, views=True, undoes=N
         said = (preview.get("data") or {}).get("risk") if isinstance(preview.get("data"), dict) else None
         if said not in RISKS:
             risk = "unknown"  # a preview that does not say: asked, as an undeclared risk is
-        elif RISK_RANK[said] > RISK_RANK.get(risk, -1):
+        elif RISK_RANK.get(said, len(RISK_RANK)) > RISK_RANK.get(risk, -1):
             risk = said
         entry["risk"] = risk
-        needs_confirm = risk in CONFIRM_RISKS or risk == "unknown" or meta.get(META_CONFIRM) is True
+        needs_confirm = risk not in UNASKED_RISKS or meta.get(META_CONFIRM) is True
         will = preview.get("data")
         if not needs_confirm and isinstance(will, dict) and isinstance(will.get("args"), dict):
             args = will["args"]

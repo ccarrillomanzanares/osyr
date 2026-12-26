@@ -1869,6 +1869,56 @@ why, after five minutes without speech counted on a clock (not only while sound 
 nothing for 5 seconds, and when the echo canceller stops; the recorder of the canceller's source never moves to
 the plain microphone (`node.dont-reconnect`), and a mode that starts without the canceller says so.
 
+**What the browser's actions ask, and on which browser** (26 Dec 2026). The risk of a button or a link comes from the
+element's own words (its text, `aria-label`, `aria-labelledby`, `title` and the `alt` of an image in it; never the
+page's title), judged whole, in OSYR's seven languages (`PAY_WORDS`, `SEND_WORDS`, `DELETE_WORDS`, `GRANT_WORDS`,
+`STOP_WORDS` of the browser application): paying, sending, deleting, giving a permission or approving (`grant`) and
+stopping, restarting or resetting (`stop`) ask, each with its own sentence; when the words that decided are not the
+ones on show, the question shows both. A risk the host does not know is asked too. On a **button** such a word asks
+wherever it is, except a short table of whole navigation labels and cookie banners (`PLAIN_LABELS`). Most **links**
+are navigation: there a word counts only as the label's action (its start, the start of a part of it, or its end in
+German), and some whole labels are plain (`LINK_PLAIN`). Case, accents, soft hyphens, zero-width characters,
+look-alike letters of another alphabet inside a word and a space put inside a risk word do not count; a bin, envelope,
+arrow or card drawn as a character is read. A button that sends a form elsewhere is a send; a same-site GET form asks
+only when its button has risk words. A link is also judged by its address: a whole part of the path (or of a route
+after `#`), a hyphen or camelCase piece of its last part, or the value of `action`, `mode`, `op`, `do`, `cmd` or
+`task`, that is a word such as delete, close, cancel, logout, confirm, merge, reset, checkout or subscribe
+(`PATH_WORDS`; so `/en/pay-gap` asks, known). "Add to cart", "Block" and "Report" are plain. "Apagar" alone reads as
+delete (Portuguese). The lists are words, not understanding: a button named otherwise, or drawn as another picture,
+is a plain button, and `open` of such a path on a site the person typed is not judged by it.
+
+| Action | Falken browser | Firefox (the person's own logins; setting `browser.engine.firefox` on) |
+|---|---|---|
+| press a button that pays, sends, deletes, grants, stops, or sends a form elsewhere | asks | asks |
+| press any other button | asks in a turn that read outside text | **asks, always** |
+| follow a link whose words or address path name one of those actions | asks, the address whole | the same |
+| tick a box, choose a radio button or an option | does not ask (in a turn that read outside text it is told at the end: it has an undo) | **asks, always** |
+| write a text the person did not type | asks | asks |
+| switch or close a tab (by the number of the list shown; refused if the tabs changed since) | does not ask | **asks, always** |
+| list the tabs, read | does not ask | does not ask |
+| any tool call that holds a web address (open, follow, download, a feed to add, a command, a text), after something was read from Firefox in this conversation | asks if the address has a query or fragment, or its scheme, host or port is not that of the pages read | the same |
+
+The last row lasts for the rest of the conversation (until a new one): a site the person typed or agreed to before,
+a search and a link of the page itself do not pass it. A yes is for that exact address in that application's command
+only (a yes to saving it in a note does not open it), which is not asked again in the conversation. One question per call shows every such address whole (for a risky link it carries the link's words
+too). A name or IPv4 number with a query or fragment holding `=`, written without `http://`, counts as `https://`.
+With any such doubt, `memory add` is asked too, with its text. An open with no address (the start page) is not asked. With pages of two or more sites read, every address is
+on another site than one of them, so all are asked. A picture of the screen taken while a Firefox window is on show
+counts as a read; the chat's own look at the list of tabs does not. The record is the chat's own (`Session.fx_sites`), filled from a file of the session that the
+browser application writes at each read; it only grows, and a record lost during a call counts as an unknown page read.
+Nothing of it is in what the model reads.
+
+Saved text brings its record with it: a conversation taken up again (/resume, --continue, a relaunch), the note about
+the last conversation and `osyr memory chat <n>` (`memory.saved_sites`); a tool call saved without a record is taken as
+having read an unknown page (every address asks). What the note or `memory chat` brings lasts in the conversation that
+got it and is not saved with it (only what a conversation read itself, or its own saved messages recorded, is): so the
+doubt ends once the note is drawn from another conversation, even if the later one quoted the earlier.
+
+Known limits that stay: for the Falken browser the mark of outside text still ends with the person's next message, so
+a site they typed earlier opens with a query without a question. `memory chats` shows each chat's first question
+without bringing a record, and reading the saved files themselves with a command brings none. An address without a
+scheme is seen only with a query or fragment holding `=`.
+
 ### 11b. The camera (8 Dec 2026, [CAMERA-PLAN.md](CAMERA-PLAN.md))
 
 **Who can open `/dev/video*`.** The kernel's UVC driver makes the nodes; systemd's `50-udev-default.rules` gives

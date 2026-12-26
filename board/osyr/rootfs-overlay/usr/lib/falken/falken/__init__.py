@@ -31,4 +31,4 @@ META_RISK_BY_PREVIEW = "falken/risk_by_preview"
 META_ADDRESS = "falken/address"
 
 # Risk categories (proposed for v0.1, to be validated with the applications).
-RISKS = ("read", "create", "modify", "delete", "send", "spend")
+RISKS = ("read", "create", "modify", "delete", "send", "spend", "grant", "stop")
