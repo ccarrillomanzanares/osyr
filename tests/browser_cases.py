@@ -2121,7 +2121,7 @@ def call_deadline():
     for what, ops in (("a slow window and a silent reader", "read"), ("a page that says nothing at all", "hello")):
         close_all()
         app = load()
-        app.CALL_WAIT, app.READ_KEEP = 4, 1
+        app.CALL_WAIT, app.READ_KEEP, app.WINDOW_WAIT = 4, 1, 2
         r, took = silent(ops, app.open_, "https://shop.example/", new_tab=True)
         check(f"open in a new tab, {what}: PAGE_NOT_READY before the call's time is over", r.code == "PAGE_NOT_READY"
               and took < 6 and app.watched == [1] and not app._CALL, (r.code, r.hint, took, app.watched))
@@ -2156,6 +2156,148 @@ def call_deadline():
     check("and a page that answers opens as before", r.ok and r.data["title"] == "Shop", (r.code, r.hint, took))
     r, took = silent("", app.follow, 1)
     check("and a link is followed as before", r.ok and r.data["title"] == "Sign in", (r.code, r.hint, took))
+    close_all()
+
+
+def call_deadline_acts():
+    """What the deadline must never do (26 Dec 2026, review): send what it cannot wait for, answer ok about the page
+    before, hide a dead engine, take cog for a browser it did not hear of, or call a slow link not installed. Time
+    already used is made by moving the call's end."""
+    spec = importlib.util.spec_from_file_location(
+        "browser_app_acts", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+
+    @contextlib.contextmanager
+    def used(seconds):
+        app._CALL.append({"until": time.monotonic() + app.CALL_WAIT - seconds})
+        try:
+            yield
+        finally:
+            app._CALL.clear()
+
+    def code(fn, *a, **kw):
+        try:
+            r = fn(*a, **kw)
+        except app.BrowserError as e:
+            return e.code
+        return getattr(r, "code", r)
+
+    check("a call's time, the margin to the host's 30 s, and the longest act inside it", app.CALL_WAIT == 25
+          and max(app.FX_LINK_WAIT + app.FX_BUSY_WAIT, app.WINDOW_WAIT, app.ASK_WAIT + 2 + app.PRESS_SETTLE)
+          <= app.CALL_WAIT - 10)
+
+    close_all()
+    log = os.path.join(HOME, "requests.jsonl")
+    os.environ["FAKE_REQUESTS"] = log
+    try:
+        first = app.open_("https://shop.example/", new_tab=True)
+    finally:
+        del os.environ["FAKE_REQUESTS"]
+    check("(the page for the cases of acting is open)", first.ok, (first.code, first.hint))
+    tab = app.current_tab()
+    page = app.on_show(tab)[0]
+    before = lines(log)
+    cogctls = lines(os.environ["FAKE_COGCTL"])
+    with used(app.CALL_WAIT - 8):   # (8 s left: under a press's 10)
+        r = code(app.ask, page, {"op": "press", "n": 6, "ticket": "x"})
+    check("press with too little time left: not ready, and nothing reaches the page", r == "PAGE_NOT_READY"
+          and '"press!"' not in lines(log)[len(before):], (r, lines(log)[len(before):]))
+    with used(app.CALL_WAIT - 4):
+        got = [code(app.ask, page, {"op": "fill", "n": 4, "text": "a"}),
+               code(app.remote, tab, "open", "https://shop.example/login"),
+               code(app.cog_tabs, "close", 1, False), code(app.cog_tabs, "switch", 1, False),
+               code(app.fx_control, "close", tab="f1")]
+        kept = len(app.load_tabs()["tabs"])
+        check("fill, navigation, closing and switching a tab: none done with 4 s left",
+              got == ["PAGE_NOT_READY"] * 5 and kept == 1 and '"fill"' not in lines(log)[len(before):]
+              and lines(os.environ["FAKE_COGCTL"]) == cogctls, (got, kept, lines(log)[len(before):]))
+        r = code(app.start_tab, "https://shop.example/")
+        check("and no new engine is started", r == "PAGE_NOT_READY" and len(app.load_tabs()["tabs"]) == 1, r)
+    sent = []
+    real_control = app.control
+    app.control = lambda req, timeout=5, cut=True: sent.append((timeout, cut)) or {"ok": True, "answer": {"ok": True}}
+    with used(app.CALL_WAIT - 10.5):
+        app.ask(page, {"op": "press", "n": 6, "ticket": "x"})
+    app.control = real_control
+    check("once sent, a press is waited for whole", sent == [(app.ASK_WAIT + 2, False)], sent)
+
+    old = ("p", {"ok": True, "url": "https://old.example/", "stamp": 1, "state": "complete"})
+    real_on_show = app.on_show
+    app.on_show = lambda t=None: old
+    with used(19):
+        r = code(app.settled, tab, old[1])
+    check("19 s used and the page did not change: not ready, never the old page as the new one",
+          r == "PAGE_NOT_READY", r)
+    with used(app.CALL_WAIT):
+        r = code(app.settled, tab, {"url": "https://other.example/", "stamp": 0})
+    check("a page that did change is given", r == old, r)
+    check("with the whole wait, the page that did not change is given as before",
+          app.settled(tab, old[1], wait=0.3) == old)
+    app.on_show = real_on_show
+
+    real_read, real_gone = app.read_page, app.engine_gone
+
+    def unread(tab=None, more=False):
+        raise app.BrowserError("PAGE_NOT_ANSWERING", "The page does not answer.", {"error": "late"})
+    app.read_page = unread
+    check("after an open, a reader that has not answered: not ready", code(app.arrived, tab) == "PAGE_NOT_READY")
+    app.engine_gone = lambda t: True
+    check("after an open, an engine that died: the browser is not open, never try again",
+          code(app.arrived, tab) == "BROWSER_NOT_OPEN")
+    app.read_page, app.engine_gone = real_read, real_gone
+
+    # The other browser: its view is never cut (a missed answer would read as cog), and an open with no time left for
+    # the page still looks at Firefox and says its tab stayed behind
+    cuts = []
+    app.control = lambda req, timeout=5, cut=True: cuts.append(cut) or {"ok": False, "error": "TIMEOUT"}
+    app.firefox_on = lambda: True
+    with used(app.CALL_WAIT):
+        r = code(app.fx_view)
+    check("Firefox's view is asked whole even with no time left, and no answer is never cog",
+          r == "PAGE_NOT_ANSWERING" and cuts == [False], (r, cuts))
+    app.control = real_control
+
+    ran, saved = [], {}
+    fakes = dict(firefox_is_browser=lambda: True, by_assistant=lambda: True, keep_falken=lambda: False,
+                 fx_started=lambda stay=False: ({"pid": 4242, "current": "f1", "tabs": []}, True),
+                 fx_create=lambda url: ("f2", False), sway_ready=lambda: True, sway_run=ran.append,
+                 desktop_fields=lambda pid, settle=None: {})
+
+    def late(tab, before=None, wait=20, keep=5):
+        raise app.BrowserError("PAGE_NOT_READY", "The page has not come yet: try browser.read in a moment.")
+    fakes["settled"] = late
+    for name, fn in fakes.items():
+        saved[name] = getattr(app, name)
+        setattr(app, name, fn)
+    r = app.open_("https://shop.example/")
+    check("Firefox just started, its page not come in time: not ready, Firefox looked at, the tab said behind",
+          r.code == "PAGE_NOT_READY" and app.FX_BEHIND in r.hint and ran == ["[pid=4242] focus"]
+          and app.load_tabs().get("fx_behind") == "f2", (r.code, r.hint, ran))
+
+    def refused(url):
+        raise app.not_ready()
+    app.fx_create = refused
+    ran.clear()
+    r = app.open_("https://shop.example/")
+    check("no time for the new tab: Firefox looked at, and the next open makes a new one", r.code == "PAGE_NOT_READY"
+          and ran == ["[pid=4242] focus"] and app.load_tabs().get("fx_fresh") is True, (r.code, ran))
+    for name, fn in saved.items():
+        setattr(app, name, fn)
+    st = app.load_tabs()
+    st.pop("fx_fresh", None)
+    st.pop("fx_behind", None)
+    app.save_tabs(st)
+
+    # A link that is there but slow is not "not installed"
+    real_left = app.left
+    app.control = lambda req, timeout=5, cut=True: (_ for _ in ()).throw(OSError("slow"))
+    app.left = lambda wait, keep=0: 0.3
+    with used(app.CALL_WAIT):
+        r = code(app.ensure_link)
+    check("a running link that does not answer in the call's time: not answering, not 'not installed'",
+          r == "PAGE_NOT_ANSWERING", r)
+    app.control, app.left = real_control, real_left
     close_all()
 
 
@@ -2195,6 +2337,9 @@ def hwtest_first_start():
 
     page = {"ok": True, "code": "OK", "data": {"text": "OSYR, an operating system"}}
     late = {"ok": False, "code": "PAGE_NOT_READY", "data": {}}
+    (state, detail), calls = run([late, {"ok": False, "code": "PAGE_NOT_ANSWERING", "data": {}}, page])
+    check("hwtest web-open: a page not answering yet is read again too",
+          state == "ok" and len(calls) == 3, (state, detail, calls))
     (state, detail), calls = run([late, late, page])
     check("hwtest web-open: a first start slower than the open's wait reads again until the page comes, and says so",
           state == "ok" and "PAGE_NOT_READY after" in detail
@@ -2407,6 +2552,7 @@ def main():
         sway_tabs()
         late_answers()
         call_deadline()
+        call_deadline_acts()
         image()
         file_pick()
     finally:

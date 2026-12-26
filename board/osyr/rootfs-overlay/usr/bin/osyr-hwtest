@@ -510,13 +510,14 @@ def page_text(r):
 
 def read_until(want, deadline):
     """The page on show, read again until it says `want` (or until the deadline: the last answer). Only a page still
-    coming is waited for: any other refusal (BROWSER_NOT_OPEN: the engine ended) is the answer at once."""
+    coming, or not answering yet, is waited for: any other refusal (BROWSER_NOT_OPEN: the engine ended) is the answer
+    at once."""
     while True:
         time.sleep(READ_EVERY)
         r = osyr_json("browser", "read", timeout=60)
         text = (r.get("data") or {}).get("text") or ""
-        if (r.get("ok") and text and want in text) or (not r.get("ok") and r.get("code") != "PAGE_NOT_READY") \
-                or time.time() >= deadline:
+        coming = r.get("code") in ("PAGE_NOT_READY", "PAGE_NOT_ANSWERING")
+        if (r.get("ok") and text and want in text) or (not r.get("ok") and not coming) or time.time() >= deadline:
             return r
 
 

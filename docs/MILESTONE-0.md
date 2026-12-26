@@ -4276,6 +4276,8 @@ In a slow emulator (no KVM), on v0.75.0 and v0.76.0, `osyr browser open … --ne
 application did not answer within 30 s": the waits of one call (the link, the tab's scope, its window 10 s, the page
 20 s, the reader) added up past the host's limit. Now one call has 25 s for all of them (`CALL_WAIT`,
 `browser_app.py`), and after an open, a follow, back, forward or reload a reader that has not answered is
-`PAGE_NOT_READY` (read again). `osyr-hwtest` records the hint of a failed web-open and `vm-checks.sh` prints the
-browser's logs. Not covered: the waits of starting Firefox, autofill's wait for the vault (100 s), and a call that waits
+`PAGE_NOT_READY` (read again). After review: only waits for an answer are cut; what changes a page, a tab
+or the browser is sent only when its whole wait still fits and is then waited for whole, a dead engine is still said,
+and an unchanged page is never given as the new one. `osyr-hwtest` records the hint of a failed web-open and `vm-checks.sh` prints the
+browser's logs. Not covered: the waits of starting Firefox, the tab's scope (20 s), autofill's wait for the vault (100 s), and a call that waits
 for the list of tabs while another holds it. Cases in `tests/browser_cases.py` (stand-ins); not yet run in a VM.

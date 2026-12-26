@@ -1175,9 +1175,14 @@ if [ "$(hw web-open)" != ok ]; then
         tail -n 8 "$HOME/.local/state/falken/$f" 2>/dev/null | cut -c1-500 | sed "s/^/INFO web-open $f: /"
     done
     # (the same open once more, its whole answer and how long it took: the hint says why)
+    # (the tabs before and after: the one this open adds, and only that one, is closed again)
+    ntabs() { OSYR_BROWSER_KEEP=cog osyr browser tabs --json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]["tabs"]))' 2>/dev/null; }
+    n_o=$(ntabs)
     t_o=$(date +%s); OSYR_BROWSER_KEEP=cog osyr browser open https://ccmai.org/osyr/ --new-tab --json 2>&1 | cut -c1-900 | sed 's/^/INFO web-open again: /'
     echo "INFO web-open again took $(($(date +%s) - t_o)) s; load $(cut -d' ' -f1-3 /proc/loadavg)"
     ls "$HOME/.local/state/falken/" 2>/dev/null | tr '\n' ' ' | cut -c1-400 | sed 's/^/INFO web-open falken state: /'; echo
+    n_n=$(ntabs)
+    [ -n "$n_o" ] && [ -n "$n_n" ] && [ "$n_n" -gt "$n_o" ] && OSYR_BROWSER_KEEP=cog osyr browser tabs --close "$n_n" --json >/dev/null 2>&1
 fi
 
 # --- [falken-browser] The Falken browser: cog without automation, its web extension, apps/browser (7 Dec) ----
