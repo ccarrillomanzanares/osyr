@@ -5596,6 +5596,21 @@ else
 fi
 grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q "restore-check\|Restore check" && fail restore-log-clean "a folder or a title in the log" || pass restore-log-clean
 osyr ui restore forget >/dev/null
+# the other browser's kind: accepted in the file; with no copy of it installed nothing is started or asked for
+if [ ! -e /home/.osyr/firefox/current ]; then
+    sr_ob=$HOME/.local/state/osyr/other-browser.log
+    sr_asked=$(grep -c install-asked "$sr_ob" 2>/dev/null)
+    ( umask 077; printf '%s\n' '{"version": 1, "windows": [{"kind": "browser", "workspace": "3", "open": {}}]}' > "$sr_f" )
+    [ "$(osyr ui restore status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["browser"])')" = 1 ] \
+        && pass restore-browser-kind || fail restore-browser-kind "$(osyr ui restore status --json)"
+    [ "$(osyr ui restore now --json | jcode)" = OK ] && [ "$(grep -c install-asked "$sr_ob" 2>/dev/null)" = "$sr_asked" ] \
+        && ! pgrep -u "$(id -u)" -f '/home/.osyr/firefox/versions/' >/dev/null \
+        && grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q BROWSER_NOT_INSTALLED \
+        && pass restore-browser-absent || fail restore-browser-absent "$(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
+    osyr ui restore forget >/dev/null
+else
+    echo "INFO restore-browser: the other browser is installed here; the check without it is skipped"
+fi
 rm -rf "$sr_dir"
 
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------

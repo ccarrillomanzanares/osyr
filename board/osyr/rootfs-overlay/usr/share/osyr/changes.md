@@ -3,6 +3,7 @@
 
 ## v0.76.0 — DATE-AT-RELEASE
 ### changes
+- If Firefox was open, it opens again when you log in, after your terminals and the assistant's windows, and its windows go back to their desktops. Firefox brings back its own tabs, if it is set to. Nothing of what was in it is kept: no address and no title.
 - Once the second browser, Firefox, is installed, it is your browser. "Open the browser", Super+O, Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system open it, starting it if it is closed. Without Firefox, or when it cannot be used, the built-in browser does this as before. What you type in a window of the built-in browser or in its tab bar stays there.
 - Firefox now opens on workspace 2, the browser's (on a free one from 3 while a window of the built-in browser is there). Asked to move "the browser" or where it is, the assistant means Firefox.
 - An address you open while Firefox is running now opens in a new tab of it, also when the assistant is not allowed to use Firefox (until now you had to type it there). This gives the assistant no access to Firefox: it still cannot read or use anything in it.

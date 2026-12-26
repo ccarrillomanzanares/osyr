@@ -4246,3 +4246,13 @@ that would make the folder in every home and remake every box. The file tools re
 wherever it is (the shell does not: names, not contents), command lines get no `SSH_AUTH_SOCK`, and no "always" is saved
 for `ssh-keygen`, `ssh-add` or `gpg`. Cases: `tests/version_cases.py`, `tests/shellguard_cases.py`, `tests/zones_cases.py`. Not verified
 on an image or with a real key.
+
+## Firefox opens again at login (26 Dec 2026, branch `restore-fx`)
+
+The owner's report on v0.75.0: after a log-out the terminals and the assistant's windows came back, Firefox did not
+(it restores its tabs only once somebody opens it). `osyr ui restore` now keeps a third kind, `browser`: that it was
+open and each window's desktop, order, floating, full screen and focus. At login, after the others, its launcher is
+started once (quiet, no address) and the windows Firefox reopens go to their desktops in the order they came. Not
+installed any more: dropped quietly; in the quiet mode with no address the launcher never downloads. Cases in
+`tests/restore_cases.py` (stand-ins); checks in `tests/vm-checks.sh` (not run). **Not tried on a real desktop**: that
+Firefox reopens its windows in the order the kept ones are matched, the focus while they appear, a slow first start.

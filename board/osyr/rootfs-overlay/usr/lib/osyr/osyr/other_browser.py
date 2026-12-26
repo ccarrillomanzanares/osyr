@@ -623,6 +623,12 @@ def say(title, text, urgent=False):
 SETTLE = 4.0     # seconds with no new window: the browser has opened every window it restores
 
 
+def running_pid(proc="/proc"):
+    """running() for the installed copy and the person's profile, without looking at the installation: the pid or None
+    (osyr/restore.py)."""
+    return running(os.path.join(base(), "versions", "-", "firefox", "firefox"), profile_path(), proc)
+
+
 def place(pid, ws, wait=20.0, restoring=False, stay=False):
     """Moves every window of the program to workspace ws (a number, or a desktop's name: asked_desktop) if it opened
     elsewhere, and shows it (stay: never shown, the quiet mode). restoring: more windows may follow the first (the ones of last time), and each opens on
@@ -964,6 +970,9 @@ def launch(argv):
         except Refused as e:
             if e.code != "NOT_INSTALLED":
                 raise
+            if stay and url is None and not mode:   # (quiet and no address: nothing is said, nothing downloaded)
+                trace("not-installed-quiet")
+                return 1
             c = condition(fu.read_state(base()), None)
             if c["state"] == "installing":
                 say(NAME, words(c))
