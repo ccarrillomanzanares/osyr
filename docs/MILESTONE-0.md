@@ -4253,6 +4253,6 @@ on an image or with a real key.
 
 Real failure, two mornings running: the persistent timer caught up before Wi-Fi resolved names, and a red notice
 followed although the day before was good. Now the run retries network failures (about 10 minutes for the timer, one
-short retry for a person), the notice for them waits for 48 h without a good check, and a shown notice is withdrawn
-after a good one (before, nothing withdrew it). Signature, hash and certificate failures are told at once. Tests:
+short retry for a person), the notice for them waits for 48 h without a good check or 3 failed daily runs, and only that
+notice is withdrawn after a good check (before, nothing withdrew notices). Signature, hash and certificate failures are told at once. Tests:
 `tests/otherbrowser_cases.py` (network_cases, notice_cases). Not yet seen on a real computer.

@@ -876,7 +876,7 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   published more than eight weeks ago (newer ones should exist by then, so the checks may not be reaching its maker
   honestly: try from another network), you get a notice when you log in and when you open it, and `osyr sys status`
   says so: an old browser lacks security fixes. A check that finds no network is tried again for some minutes, and
-  you get no notice for it until two days have passed without a good check. `osyr update
+  you get no notice for it until two days, or three daily checks in a row, have passed without a good one. `osyr update
   other-browser status` shows its version and its last check; `osyr update other-browser now` looks now.
 - **You use it with the mouse and the keyboard:** its own tabs, address bar, history and downloads (into
   `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in

@@ -378,7 +378,8 @@ def network_cases(tmp, moz_key):
     def aged(hours):
         st = fu.read_state(w.base)
         st.pop("error", None)
-        st["last_ok"] = int(time.time()) - hours * 3600
+        st["last_ok"] = int(time.time() - hours * 3600)
+        st["net_fails"] = 0
         fu.write_state(w.base, st)
 
     aged(20)
@@ -388,7 +389,7 @@ def network_cases(tmp, moz_key):
           log)
     check("retry-then-ok-no-notice", ob.condition(fu.read_state(w.base), "153.9.0esr")["state"] == "ok")
 
-    for hours, quiet in ((20, True), (47, True), (50, False)):
+    for hours, quiet in ((20, True), (47.9, True), (48.1, False), (50, False), (-1, False)):
         aged(hours)
         st, log = go(Offline(m, 99).get)
         saved = fu.read_state(w.base)
@@ -396,6 +397,41 @@ def network_cases(tmp, moz_key):
         check(f"offline-{hours}h-window", slept == [20, 40, 80, 160, 300] and code(saved) == "NET_FAILED"
               and isinstance(saved["error"].get("at"), int) and c["state"] == "failed", f"{slept} {saved}")
         check(f"offline-{hours}h-quiet-{quiet}", c.get("quiet", False) is quiet, str(c))
+
+    # the count of daily runs, for a clock that does not move: the timer's failed windows add, a good check empties
+    aged(1)
+    seen = []
+    for n in (1, 2, 3):
+        st, log = go(Offline(m, 99).get)
+        c = ob.condition(fu.read_state(w.base), "153.9.0esr")
+        seen.append((st.get("net_fails"), bool(c.get("quiet"))))
+    check("three-runs-loud", seen == [(1, True), (2, True), (3, False)], str(seen))
+    st, log = go(Offline(m, 99).get, by="person")
+    check("person-run-not-counted", st.get("net_fails") == 3, str(st))
+    st, log = go(m.get)
+    check("good-check-empties-count", st.get("net_fails") == 0, str(st))
+    base_st = fu.read_state(w.base)
+    for label, value in (("missing", None), ("text", "0"), ("bool", False), ("negative", -1)):
+        s2 = dict(base_st, error={"code": "NET_FAILED", "network": True, "at": 1}, net_fails=value)
+        if value is None:
+            del s2["net_fails"]
+        fu.write_state(w.base, s2)
+        check(f"count-{label}-loud", not ob.condition(fu.read_state(w.base), "153.9.0esr").get("quiet"))
+    st, log = go(Offline(m, 99).get)
+    check("count-missing-stays-missing", "net_fails" not in fu.read_state(w.base), str(st))
+
+    # while the timer's window runs nothing is recorded as failed (a login then shows nothing)
+    aged(100)
+    during = []
+
+    def look(pause):
+        slept.append(pause)
+        s2 = fu.read_state(w.base)
+        during.append((code(s2), isinstance(s2.get("trying"), int), ob.condition(s2, "153.9.0esr")["state"]))
+
+    st, log = go(Offline(m, 99).get, sleep=look)
+    check("timer-silent-in-window", during == [(None, True, "ok")] * 5 and code(st) == "NET_FAILED"
+          and "trying" not in fu.read_state(w.base), f"{during} {st}")
 
     aged(20)
     st, log = go(Offline(m, 99).get, by="person")
@@ -447,52 +483,93 @@ def network_cases(tmp, moz_key):
     check("old-release-not-quiet", not ob.condition(st, "153.9.0esr").get("quiet"))
 
 def notice_cases(tmp, moz_key):
-    """The desktop notice: quiet for a day without network, shown after two, withdrawn after a good check."""
+    """The desktop notice: quiet for two days without network; only the network's own notice is ever withdrawn."""
     from osyr import notify
     w, m = World(tmp, moz_key), Mozilla(moz_key)
     m.release("153.9.0esr")
     w.run(m)
     os.chmod(w.dir, 0o755)
-    sent, closed, watched = [], [], []
-    real = notify.send, notify.close, ob.watch_start
-    notify.send = lambda *a, **k: sent.append(a) or True
-    notify.close = closed.append
+    run = tempfile.mkdtemp(dir=tmp)
+    ids, sent, closed, watched = {}, [], [], []
+    real = notify.send, notify.close, notify._tag_id, ob.watch_start
+
+    def send(title, body="", **kw):
+        ids[kw["replace"]] = ids.get(kw["replace"]) or len(ids) + 1
+        sent.append((kw["replace"], body))
+        return True
+
+    notify.send, notify._tag_id = send, lambda tag: ids.get(tag, 0)
+    notify.close = lambda tag: closed.append(tag) or ids.pop(tag, None)
     ob.watch_start = lambda: watched.append(1)
-    os.environ["OSYR_FIREFOX_BASE"], os.environ["OSYR_FIREFOX_UID"] = w.base, str(os.getuid())
+    env = {"OSYR_FIREFOX_BASE": w.base, "OSYR_FIREFOX_UID": str(os.getuid()), "XDG_RUNTIME_DIR": run}
+    old_env = {k: os.environ.get(k) for k in list(env) + ["SWAYSOCK"]}
+    os.environ.update(env)
+    os.environ.pop("SWAYSOCK", None)
     try:
         ok = fu.read_state(w.base)
 
-        def failed(hours):
-            fu.write_state(w.base, dict(ok, last_ok=int(time.time()) - hours * 3600,
-                                        error={"code": "NET_FAILED", "at": int(time.time()), "network": True}))
+        def failed(hours, code="NET_FAILED", network=True):
+            err = {"code": code, "at": int(time.time())}
+            if network:
+                err["network"] = True
+            fu.write_state(w.base, dict(ok, last_ok=int(time.time()) - hours * 3600, error=err))
 
         failed(20)
         r = ob.notice()
         check("notice-quiet-20h", not sent and not watched and r.data == {"notice": False}, str(r.data))
         st = ob.status()
-        check("status-truthful-while-quiet", st.code == "OTHER_BROWSER_FAILED" and "quiet" not in st.data
+        check("status-truthful-while-quiet", st.code == "OTHER_BROWSER_FAILED" and not {"quiet", "network"} & set(st.data)
               and "NET_FAILED" in st.text and "NET_FAILED" in (ob.warning() or ""), str(st.data))
         failed(50)
         ob.notice()
-        check("notice-shown-50h", len(sent) == 1 and "NET_FAILED" in sent[0][1] and watched == [1], str(sent))
+        check("notice-shown-50h", [t for t, _ in sent] == [ob.NET_TAG] and "NET_FAILED" in sent[0][1]
+              and watched == [1], str(sent))
         waits = []
 
-        def sleep(seconds):
-            waits.append(seconds)
-            if len(waits) == 3:
-                fu.write_state(w.base, ok)
+        def watch(then=None, at=3):
+            waits.clear()
+            closed.clear()
 
-        ob.watch_notice(sleep=sleep, clock=lambda: sum(waits))
-        check("notice-withdrawn", closed == ["other-browser"] and len(waits) == 3, f"{closed} {waits}")
+            def sleep(seconds):
+                waits.append(seconds)
+                if len(waits) == at and then:
+                    then()
+
+            ob.watch_notice(sleep=sleep, clock=lambda: sum(waits))
+
+        def security():         # (the launcher's next notice, under the common tag; then a good check)
+            ob.say(ob.NAME, "was not opened: a foreign file", urgent=True)
+            fu.write_state(w.base, ok)
+
+        watch(security)
+        check("withdraws-its-own-only", closed == [ob.NET_TAG] and ids.get(ob.TAG) and len(waits) == 3,
+              f"{closed} {ids}")
+        ids[ob.NET_TAG] = 7
         failed(50)
-        closed.clear()
-        waits.clear()
-        ob.watch_notice(sleep=waits.append, clock=lambda: sum(waits))
-        check("notice-watch-ends", not closed and sum(waits) == ob.WATCH_FOR)
+        watch(lambda: failed(50, "SIG_BAD", False))
+        check("not-withdrawn-without-good-check", not closed and sum(waits) == ob.WATCH_FOR)
+        watch(lambda: ids.pop(ob.NET_TAG))
+        check("ends-when-notice-gone", not closed and len(waits) == 3, f"{closed} {len(waits)}")
+        ids[ob.NET_TAG] = 7
+        held = ob.watch_lock()
+        watch()
+        check("one-watcher", held is not None and not waits and not closed)
+        held.close()
+
+        # every other kind: the common tag, never watched
+        for label, hours, code, network in (("signature", 1, "SIG_BAD", False), ("hash", 100, "HASH_MISMATCH", False),
+                                            ("late-and-offline", (ob.LATE_DAYS + 1) * 24, "NET_FAILED", True)):
+            sent.clear()
+            watched.clear()
+            failed(hours, code, network)
+            ob.notice()
+            check(f"notice-stays-{label}", [t for t, _ in sent] == [ob.TAG] and not watched, str(sent))
     finally:
-        notify.send, notify.close, ob.watch_start = real
-        os.environ.pop("OSYR_FIREFOX_BASE", None)
-        os.environ.pop("OSYR_FIREFOX_UID", None)
+        notify.send, notify.close, notify._tag_id, ob.watch_start = real
+        for k, v in old_env.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
 
 
 def freeze_cases(tmp, moz_key):

@@ -2868,11 +2868,14 @@ removes the version that runs.
 
 **Without a network** (name resolution, route, timeout, connection refused or reset: `network_down`; never a
 certificate or other TLS fault, an HTTP answer, a signature or a hash) the run waits and tries again: the timer's
-after 20, 40, 80, 160 and 300 s, a person's once after 5 s, each try in the journal. If it still fails, the error is
-recorded at once (`status`, `osyr sys status`), but the desktop notice (at login and on opening) waits until the last
-good check is more than 48 hours old. It does not wait when any other failure happened since that check, or when the
-browser is also late or old. A notice shown at login or on opening is closed by the session once a later check
-succeeds (it looks once a minute). `state.json` belongs to the installer's account, but every value is checked when it
+after 20, 40, 80, 160 and 300 s, a person's once after 5 s, each try in the journal; until the last try nothing is
+recorded as failed (the state says `trying`). If it still fails, the error is recorded (`status`, `osyr sys status`),
+but the desktop notice (at login and on opening) stays quiet while the last good check is less than 48 hours old
+**and** fewer than 3 daily runs in a row ended without a network (`net_fails`, for a clock that stands still; missing
+or garbled is not quiet). It does not wait when any other failure happened since that check, or when the browser is
+also late or old. Only that network notice (its own tag) is closed by the session once a later check succeeds (one
+watcher, looking once a minute, at most a day); every other notice (signature, hash, files, late, old) stays until
+the person dismisses it. `state.json` belongs to the installer's account, but every value is checked when it
 is read (times are whole numbers, versions are versions); a garbled value is dropped, never trusted.
 
 **A frozen version.** Whoever can answer for `product-details.mozilla.org` (a broken TLS path, a hostile network

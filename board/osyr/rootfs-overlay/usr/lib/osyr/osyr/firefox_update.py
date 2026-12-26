@@ -462,7 +462,7 @@ def tidy(base):
                 shutil.rmtree(p, ignore_errors=True)
 
 
-TIMES = ("last_ok", "last_try", "signed_at", "installed_at", "rolled_back_at")
+TIMES = ("last_ok", "last_try", "signed_at", "installed_at", "rolled_back_at", "trying")
 NAMES = ("version", "available", "held", "previous", "locale")
 
 
@@ -483,6 +483,9 @@ def read_state(base=None):
         if k in st and not (isinstance(st[k], str) and (VERSION_DIR.fullmatch(st[k]) if k != "locale"
                                                          else st[k] in LOCALES.values())):
             del st[k]
+    # net_fails: timer runs in a row that ended without a network (0 at each good check); garbled = not there = loud
+    if "net_fails" in st and not (type(st["net_fails"]) is int and 0 <= st["net_fails"] < 1 << 31):
+        del st["net_fails"]
     if "wanted" in st and type(st["wanted"]) is not bool:
         del st["wanted"]
     signed = st.get("signed")
@@ -607,9 +610,8 @@ def run(by, get=fetch, base=None, pinned=PINNED, key_file=None, policies=None, l
         else:
             good = read_state(base).get("last_ok")
         try:
-            # (a person's run records its failure only after its last try: the launcher reads the state meanwhile)
-            st, failed = check_once(by, get, base, pinned, key_file, policies, loc,
-                                    keep_quiet=by == "person" and pause is not None)
+            # (a network failure is recorded as one only after the last try: until then nobody is told)
+            st, failed = check_once(by, get, base, pinned, key_file, policies, loc, more=pause is not None)
         except UpdateError as e:
             if n and e.code == "BUSY":
                 return read_state(base)     # (the other run is checking now)
@@ -630,8 +632,9 @@ def log(text):
     print(f"osyr-firefox-update: {text}", file=sys.stderr, flush=True)
 
 
-def check_once(by, get, base, pinned, key_file, policies, loc, keep_quiet=False):
-    """One try under the lock: (the state, the failure or None). With keep_quiet a network failure is not written."""
+def check_once(by, get, base, pinned, key_file, policies, loc, more=False):
+    """One try under the lock: (the state, the failure or None). With more (another try will follow a network
+    failure) such a failure is not written: the state keeps the last result, and a timer's says it is still trying."""
     lock = open(os.path.join(base, ".lock"), "a")
     failed = None
     try:
@@ -649,6 +652,8 @@ def check_once(by, get, base, pinned, key_file, policies, loc, keep_quiet=False)
                 write_state(base, st)
                 return st, None
         st["last_try"] = now()
+        st.pop("trying", None)
+        before = st.get("error")
         try:
             tidy(base)
             v = latest(get)
@@ -671,12 +676,12 @@ def check_once(by, get, base, pinned, key_file, policies, loc, keep_quiet=False)
                 if signed_time(st, current) is None:
                     st["signed"][current] = signed_again(base, current, get, pinned, key_file)
             st["last_ok"] = now()
+            st["net_fails"] = 0
             st.pop("error", None)
         except UpdateError as e:
             failed = e
             # "network": every failure since the last good check was the network's. Any other failure keeps it off
             # until a good check, so a later try without a network never makes the desktop keep quiet about it.
-            before = st.get("error")
             st["error"] = {"code": e.code, "detail": e.detail, "at": now()}
             if e.network and (before is None or before.get("network") is True):
                 st["error"]["network"] = True
@@ -691,8 +696,16 @@ def check_once(by, get, base, pinned, key_file, policies, loc, keep_quiet=False)
         st["signed_at"] = signed_time(st, st["version"])
         if st["signed_at"] is None:
             st.pop("signed_at")
-        if not (keep_quiet and failed and failed.network):
-            write_state(base, st)
+        if failed and failed.network and more:
+            if by == "person":
+                return st, failed       # (nothing written: the launcher reads the state meanwhile)
+            st["trying"] = now()
+            st.pop("error", None)
+            if before is not None:
+                st["error"] = before
+        elif failed and failed.network and by == "timer" and "net_fails" in st:
+            st["net_fails"] += 1        # (a missing count stays missing, which is loud, until a good check)
+        write_state(base, st)
         return st, failed
     finally:
         lock.close()

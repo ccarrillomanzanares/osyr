@@ -50,6 +50,9 @@ LATE_DAYS = 16                         # no good check for this long: more than 
 # A failed update for want of a network is no desktop notice until the last good check is this old: one bad morning
 # (the check ran before the Wi-Fi was up) is not news; two days without any good check is. Only the notice waits.
 QUIET_HOURS = 48
+QUIET_RUNS = 3                         # ... or this many daily runs in a row ended without a network (a stuck clock)
+TAG = "other-browser"                  # the notices' tag; the network failure's has its own, the one ever withdrawn
+NET_TAG = "other-browser-network"
 WATCH_EVERY, WATCH_FOR = 60, 24 * 3600   # seconds: how a shown notice is looked after, to withdraw it
 BROWSER_DESKTOP = 2                    # the desktop of "the browser" (app.BROWSER_DESKTOP)
 NOT_HANDED = 4                         # `--open`: the running copy could not be given the address (the person was told)
@@ -185,10 +188,13 @@ def condition(st, version):
     out["state"] = "failed" if err else "late" if why else "held" if st.get("held") else "ok"
     if out["state"] == "late":
         out["why"] = why
-    # (never when it is also late or old: those are told as always; a last check "in the future" is not believed)
-    if out["state"] == "failed" and err.get("network") is True and why is None \
-            and 0 <= t - st["last_ok"] <= QUIET_HOURS * 3600:
-        out["quiet"] = True
+    # A failure that is only the network's (never when it is also late or old: those are told as always). Quiet while
+    # both say it is recent: the clock (a last check "in the future" is not believed) and the count of daily runs.
+    if out["state"] == "failed" and err.get("network") is True and why is None:
+        out["network"] = True
+        fails = st.get("net_fails")
+        if 0 <= t - st["last_ok"] < QUIET_HOURS * 3600 and type(fails) is int and fails < QUIET_RUNS:
+            out["quiet"] = True
     if st.get("held"):
         out["held"] = st["held"]
     return out
@@ -245,7 +251,7 @@ def status(args=None):
     c = current_condition()
     ok = c["state"] in ("ok", "not-installed", "installing", "held")
     return Result(ok, "OK" if ok else "OTHER_BROWSER_" + c["state"].upper().replace("-", "_"),
-                  {k: v for k, v in c.items() if k not in ("text", "quiet")}, text=c["text"],
+                  {k: v for k, v in c.items() if k not in ("text", "quiet", "network")}, text=c["text"],
                   hint=None if ok else "The person can run: osyr update other-browser now")
 
 
@@ -261,29 +267,53 @@ def now(args=None):
                   "other-browser status says how it went).")
 
 
-def warning(desktop=False):
-    """One line for `osyr sys status`, or None; with desktop, for a notice (None while it is quiet, QUIET_HOURS)."""
+def warning():
+    """One line for `osyr sys status`, or None."""
     try:
         c = current_condition()
     except Exception:
-        return None
-    if desktop and c.get("quiet"):
         return None
     return c["text"] if c["state"] in ("failed", "late", "unsafe") else None
 
 
 def notice(args=None):
     """At login (the sway config): a desktop notice when an update failed or is late."""
-    w = warning(desktop=True)
+    try:
+        c = current_condition()
+    except Exception:
+        c = {"state": "unknown"}
+    w = c["text"] if c["state"] in ("failed", "late", "unsafe") and not c.get("quiet") else None
     if w:
-        from . import notify
-        if notify.send(NAME, w, urgency="critical", timeout_ms=0, replace="other-browser"):
-            watch_start()
+        tell(c)
     return Result(True, "OK", {"notice": bool(w)}, text=w or "")
 
 
+def tell(c):
+    """The urgent notice of a failed or late condition. The network failure's goes under its own tag and is watched,
+    to be withdrawn after a good check; every other one (signature, hash, files, late, old) stays until the person
+    dismisses it."""
+    if not c.get("network"):
+        say(NAME, c.get("text") or words(c), urgent=True)
+        return
+    from . import notify
+    forget_old_tag()
+    if say(NAME, c.get("text") or words(c), urgent=True, tag=NET_TAG) and notify._tag_id(NET_TAG):
+        watch_start()
+
+
+def forget_old_tag():
+    """A notice id kept from an earlier session may now be another notice's: it is not replaced."""
+    from . import notify
+    try:
+        path = notify._tag_file(NET_TAG)
+        if os.path.getmtime(path) < os.path.getmtime(os.environ["SWAYSOCK"]):
+            os.unlink(path)
+    except (OSError, KeyError):
+        pass
+
+
 def watch_start():
-    """A small process that withdraws the notice just shown once there is nothing left to tell."""
+    """A small process that withdraws the network failure's notice once a check succeeds."""
     program = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "osyr-other-browser")
     try:
         subprocess.Popen([sys.executable, "-I", program, "--watch-notice"], stdin=subprocess.DEVNULL,
@@ -292,24 +322,44 @@ def watch_start():
         trace("watch-failed", error=e.errno)
 
 
+def watch_lock():
+    """The one watcher's lock, held while its file is open; None when another holds it (or there is no place)."""
+    run = os.environ.get("XDG_RUNTIME_DIR") or ""
+    if not run.startswith("/"):
+        return None
+    try:
+        os.makedirs(os.path.join(run, "osyr"), mode=0o700, exist_ok=True)
+        f = open(os.path.join(run, "osyr", "other-browser-watch.lock"), "a")
+    except OSError:
+        return None
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 def watch_notice(sleep=time.sleep, clock=time.monotonic):
     """The update runs as another account and cannot reach the desktop: the session looks at its state, and closes
-    the notice when a later check succeeded. Ends with the graphical session, or after WATCH_FOR."""
-    end = clock() + WATCH_FOR
-    while clock() < end:
-        sleep(WATCH_EVERY)
-        sway = os.environ.get("SWAYSOCK")
-        if sway and not os.path.exists(sway):
-            break
-        try:
-            c = current_condition()
-        except Exception:     # noqa: BLE001 (not known: the notice stays)
-            continue
-        if c.get("quiet") or c["state"] not in ("failed", "late", "unsafe"):
-            from . import notify
-            notify.close("other-browser")
-            trace("notice-withdrawn")
-            break
+    the network failure's notice (NET_TAG, nothing else) after a good check. Ends then, when that notice is gone,
+    with the graphical session, or after WATCH_FOR; only the first of these withdraws anything."""
+    from . import notify
+    lock = watch_lock()
+    if lock is None:
+        return 0
+    with lock:
+        end = clock() + WATCH_FOR
+        while clock() < end and notify._tag_id(NET_TAG):
+            sleep(WATCH_EVERY)
+            sway = os.environ.get("SWAYSOCK")
+            if sway and not os.path.exists(sway):
+                break
+            st = fu.read_state(base())
+            if "error" not in st and "last_ok" in st:
+                notify.close(NET_TAG)
+                trace("notice-withdrawn")
+                break
     return 0
 
 
@@ -652,13 +702,13 @@ def running(program, profile, proc="/proc"):
     return None
 
 
-def say(title, text, urgent=False):
+def say(title, text, urgent=False, tag=TAG):
     """A notice (and the same on stderr). True when the desktop took it."""
     print(text, file=sys.stderr)
     try:
         from . import notify
         return bool(notify.send(title, text, urgency="critical" if urgent else "normal",
-                                timeout_ms=0 if urgent else 8000, replace="other-browser"))
+                                timeout_ms=0 if urgent else 8000, replace=tag))
     except Exception:
         return False
 
@@ -1019,8 +1069,7 @@ def launch(argv):
             return start_install(None if os.environ.get(SESSION_ENV) else url)
         c = condition(fu.read_state(base()), version)
         if c["state"] in ("failed", "late") and not c.get("quiet"):
-            if say(NAME, words(c), urgent=True):
-                watch_start()
+            tell(c)
         profile = profile_dir()
         cache_dir(os.path.expanduser("~"))
         foreign = foreign_files(clean_env(os.environ))
