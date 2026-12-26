@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 19c7b000
+commit: 0b1e62cb
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -43,7 +43,7 @@ Les seccions següents segueixen l'ordre de la taula.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} és l'eina simple de fitxers: `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
 i `undo`. És **només de lectura**. Treballa a la carpeta personal, als discos muntats, a `/tmp` i a `/usr/share/osyr`
 (`ALLOWED`), i mai no llegeix els llocs amagats que enumera `zones.py` (claus, contrasenyes, l'estat propi d'OSYR), ni tan sols
-si se li demana. Una lectura torna uns `CHUNK` (3.000) caràcters cada vegada perquè un model petit ho pugui manejar, i llegeix els PDF
+si se li demana. També rebutja un fitxer que comença com una clau privada, sigui on sigui. Una lectura torna uns `CHUNK` (3.000) caràcters cada vegada perquè un model petit ho pugui manejar, i llegeix els PDF
 amb `pdftotext`. Amb un proveïdor de model remot, el xat pregunta abans d'enviar el contingut d'un fitxer fora. `files undo`
 torna la versió anterior de l'últim fitxer que l'assistent ha canviat (el codi que fa aquests canvis, `edits.py`,
 és a [[guards]]).

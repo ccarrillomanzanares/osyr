@@ -2,7 +2,7 @@
 id: commands
 title: Tutti i comandi osyr
 summary: L'elenco completo dei comandi osyr, letto dal parser della riga di comando quando è stata costruita questa guida, con il file che implementa ciascuno e il capitolo che lo spiega.
-commit: 5847060c
+commit: 0b1e62cb
 ---
 
 Questo elenco non è scritto a mano: il costruttore della guida chiede al parser del comando `osyr` ogni comando e

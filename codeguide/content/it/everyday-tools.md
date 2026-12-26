@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 19c7b000
+commit: 0b1e62cb
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -43,7 +43,7 @@ Le sezioni qui sotto seguono l'ordine della tabella.
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/files.py}} è lo strumento semplice per i file: `osyr files find WORDS [--in FOLDER] [--content]`, `list`, `read [--from N]`
 e `undo`. È **di sola lettura**. Lavora nella cartella personale, sui dischi montati, in `/tmp` e in `/usr/share/osyr`
 (`ALLOWED`), e non legge mai i luoghi nascosti elencati in `zones.py` (chiavi, password, lo stato di OSYR stesso), nemmeno se
-glielo si chiede. Una lettura restituisce circa `CHUNK` (3.000) caratteri alla volta, perché un modello piccolo possa gestirli, e legge i PDF
+glielo si chiede. Viene rifiutato anche un file che inizia come una chiave privata, ovunque si trovi. Una lettura restituisce circa `CHUNK` (3.000) caratteri alla volta, perché un modello piccolo possa gestirli, e legge i PDF
 con `pdftotext`. Con un fornitore di modelli remoto la chat chiede prima di mandare fuori il contenuto di un file. `files undo`
 rimette la versione precedente dell'ultimo file che l'assistente ha cambiato (il codice che fa quelle modifiche, `edits.py`,
 è in [[guards]]).

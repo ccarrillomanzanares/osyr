@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronització entre dispositius i compartició de fitxers
 short: Sincronització i compartir
 summary: La sincronització xifrada dels dispositius d'una persona mitjançant el servidor de sincronització, i l'enviament de fitxers a un mòbil de la xarxa de casa.
-commit: 4d608411
+commit: 0b1e62cb
 ---
 
 ## Per què existeix aquesta peça {#why}

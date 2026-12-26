@@ -3,7 +3,7 @@ id: the-box
 title: A caixa: programas que não estão no OSYR
 short: A caixa
 summary: Porque o sistema não tem gestor de pacotes, e como o osyr box mantém um contentor Debian por pessoa para tudo o resto, e como o osyr app abre programas e escreve neles.
-commit: ccd2d8a5
+commit: 0b1e62cb
 ---
 
 ## Porque existe esta peça {#why}
@@ -52,7 +52,7 @@ o que ela vê é a lista de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/b
   `/tmp/.X11-unix`) para que os programas que só falam X11 possam chegar ao Xwayland da sessão.
 
 **Escondida** dela está a lista `HIDDEN` em `box.py`, que vem de `HIDDEN_DIRS` em
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, os chaveiros, as
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/zones.py}}: `.ssh`, `.gnupg`, `.password-store`, `~/osyr-keys`, os chaveiros, as
 definições, conversas e registos do OSYR, os registos do Falken, o armazenamento da própria caixa, as definições do próprio podman (`~/.config/containers`) e as pastas onde o outro navegador encontra programas para executar ou carregar (`BROWSER_CODE_DIRS`: `~/.mozilla/native-messaging-hosts` e as suas parentes, [[the-box#other-browser]]). Cada uma é coberta
 por uma pasta vazia em memória (`COVER`, um pequeno `tmpfs` montado com `notmpcopyup`, para que o que está por baixo
 não seja copiado para dentro).
@@ -149,8 +149,8 @@ não esteja vazia fica anotada uma vez por arranque no registo (`BOX_PODMAN_CONF
 ### O número da disposição {#layout}
 
 O que a caixa esconde pode mudar entre versões do OSYR. A caixa leva uma etiqueta, `osyr.box.layout`, e `box.py` tem
-`LAYOUT` (agora 4: o layout 3 acrescentou as pastas do outro navegador, o layout 4 a pasta de execução própria da caixa
-e os ficheiros da sessão só de leitura). Uma montagem não pode ser acrescentada a uma caixa que existe, por isso, quando a etiqueta é
+`LAYOUT` (agora 5: o layout 3 acrescentou as pastas do outro navegador, o layout 4 a pasta de execução própria da caixa
+e os ficheiros da sessão só de leitura, o layout 5 `~/osyr-keys`). Uma montagem não pode ser acrescentada a uma caixa que existe, por isso, quando a etiqueta é
 inferior a `LAYOUT`, o comando seguinte que usa a caixa faz-a outra vez com
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/box.py#remake}}, mantendo os seus programas (`ensure`). Uma caixa a
 que só falta a pasta X11 não é refeita sozinha: `osyr box status` e `osyr app run` apontam para `osyr box upgrade`, que
