@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostica: tracce, autotest e segnalazioni di problemi
 short: Diagnostica
 summary: Come OSYR aiuta quando qualcosa non va: la traccia che ogni strumento lascia, osyr sys e il suo test dell'hardware, la diagnosi del computer lento, osyr-hwtest, e la segnalazione di problema con il suo ricevitore.
-commit: 1e038eea
+commit: 17149501
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -286,8 +286,7 @@ inviarlo tramite `osyr-diag --no-screenshots --quick`.
 
 Un test mostra come si tratta con le macchine lente. Il test del browser apre ogni pagina tramite `open_page`. Se il
 browser risponde `PAGE_NOT_READY` (il suo motore sta ancora partendo), la pagina di solito arriva comunque, quindi
-`read_until` la rilegge fino a `READY_WAIT` (150 secondi) finché non ci sono le parole proprie della pagina. Un browser che
-non è aperto, una pagina di errore o una pagina che non arriva mai falliscono comunque.
+`read_until` la rilegge per al massimo `READY_WAIT` (150 secondi); si aspetta anche un lettore che ancora non risponde (`PAGE_NOT_ANSWERING`). Una pagina conta solo quando ci sono le sue parole e il suo indirizzo è quello aperto (`there`: lo stesso host e un percorso che comincia uguale), così la pagina mostrata prima non può passare per lei. Un browser che non è aperto, una pagina di errore o una pagina che non arriva mai falliscono comunque, e un fallimento di `web-open` registra anche il suggerimento della risposta, l'unico posto in cui alcuni errori dicono il motivo.
 
 I controlli multimediali del browser (`web-video`, `web-audio`) non aspettano un tempo fisso: quello del video legge la pagina di prova ogni 2 secondi finché il video è a 1 secondo (al massimo `MEDIA_WAIT` = 30 secondi), e quello del suono chiede alla persona di fare clic su «Play sound» nella pagina (il browser avvia il suono solo dopo un clic vero), aspetta il clic al massimo `CLICK_WAIT` = 90 secondi e poi il suono al massimo `SOUND_WAIT` = 20 secondi («AUDIO blocked» fallisce subito; senza clic, o con `--auto`, è `skip`), perché una macchina lenta impiega secondi ad avviare il sistema multimediale del browser. Ogni dettaglio del rapporto sta su una sola riga.
 

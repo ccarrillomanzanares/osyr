@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnostics : traces, auto-tests et rapports de problème
 short: Diagnostics
 summary: Comment OSYR aide quand quelque chose ne va pas : la trace que laisse chaque outil, osyr sys et son test du matériel, le diagnostic de l'ordinateur lent, osyr-hwtest, et le rapport de problème avec son récepteur.
-commit: 1e038eea
+commit: 17149501
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -287,8 +287,7 @@ l'envoyer par `osyr-diag --no-screenshots --quick`.
 
 Un test montre comment il traite les machines lentes. Le test du navigateur ouvre chaque page par `open_page`. Si le
 navigateur répond `PAGE_NOT_READY` (son moteur démarre encore), la page arrive en général quand même, donc
-`read_until` la relit jusqu'à `READY_WAIT` (150 secondes) tant que les propres mots de la page ne sont pas là. Un navigateur qui
-n'est pas ouvert, une page d'erreur ou une page qui n'arrive jamais échouent toujours.
+`read_until` la relit pendant `READY_WAIT` (150 secondes) au plus ; un lecteur qui ne répond pas encore (`PAGE_NOT_ANSWERING`) est attendu aussi. Une page ne compte que si ses mots sont là et si son adresse est celle qui a été ouverte (`there` : le même hôte et un chemin qui commence pareil), la page affichée avant ne peut donc pas passer pour elle. Un navigateur qui n'est pas ouvert, une page d'erreur ou une page qui n'arrive jamais échouent toujours, et un échec de `web-open` note aussi l'indication de la réponse, le seul endroit où certaines erreurs donnent leur raison.
 
 Les contrôles médias du navigateur (`web-video`, `web-audio`) n'attendent pas un temps fixe : celui de la vidéo lit la page de test toutes les 2 secondes jusqu'à ce que la vidéo ait 1 seconde (au plus `MEDIA_WAIT` = 30 secondes), et celui du son demande à la personne de cliquer sur « Play sound » dans la page (le navigateur ne lance le son qu'après un vrai clic), attend ce clic au plus `CLICK_WAIT` = 90 secondes puis le son au plus `SOUND_WAIT` = 20 secondes (« AUDIO blocked » échoue aussitôt ; sans clic, ou avec `--auto`, c'est `skip`), car une machine lente met des secondes à démarrer le système média du navigateur. Chaque détail du rapport tient sur une seule ligne.
 

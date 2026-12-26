@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 1e038eea
+commit: 17149501
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -287,8 +287,7 @@ enviar-lo mitjançant `osyr-diag --no-screenshots --quick`.
 
 Una prova mostra com tracta les màquines lentes. La prova del navegador obre cada pàgina mitjançant `open_page`. Si el
 navegador respon `PAGE_NOT_READY` (el seu motor encara s'està iniciant), la pàgina normalment encara arriba, de manera que
-`read_until` la torna a llegir fins a `READY_WAIT` (150 segons) fins que hi són les paraules pròpies de la pàgina. Un navegador que
-no és obert, una pàgina d'error o una pàgina que no arriba mai continuen fallant.
+`read_until` la torna a llegir fins a `READY_WAIT` (150 segons); també s'espera un lector que encara no contesta (`PAGE_NOT_ANSWERING`). Una pàgina només compta quan hi són les seves paraules i la seva adreça és la que s'ha obert (`there`: el mateix host i un camí que comença igual), així la pàgina que es veia abans no pot passar per ella. Un navegador que no és obert, una pàgina d'error o una pàgina que no arriba mai continuen fallant, i una fallada de `web-open` també anota la pista de la resposta, l'únic lloc on alguns errors diuen el motiu.
 
 Les comprovacions de mitjans del navegador (`web-video`, `web-audio`) no esperen un temps fix: la del vídeo llegeix la pàgina de prova cada 2 segons fins que el vídeo porta 1 segon (com a molt `MEDIA_WAIT` = 30 segons), i la del so demana a la persona que faci clic a «Play sound» a la pàgina (el navegador només engega el so després d'un clic de debò), espera el clic com a molt `CLICK_WAIT` = 90 segons i després el so com a molt `SOUND_WAIT` = 20 segons («AUDIO blocked» falla a l'instant; sense clic, o amb `--auto`, és `skip`), perquè un equip lent triga segons a arrencar el sistema de mitjans del navegador. Cada detall de l'informe es guarda en una sola línia.
 

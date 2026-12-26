@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 1e038eea
+commit: 17149501
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -291,8 +291,7 @@ es über `osyr-diag --no-screenshots --quick` zu senden.
 
 Ein Test zeigt, wie mit langsamen Maschinen umgegangen wird. Der Browser-Test öffnet jede Seite über `open_page`. Antwortet der
 Browser mit `PAGE_NOT_READY` (seine Engine startet noch), kommt die Seite meist trotzdem, deshalb
-liest `read_until` sie bis zu `READY_WAIT` (150 Sekunden) erneut, bis die eigenen Worte der Seite da sind. Ein Browser, der
-nicht geöffnet ist, eine Fehlerseite oder eine Seite, die nie kommt, fallen weiterhin durch.
+liest `read_until` sie bis zu `READY_WAIT` (150 Sekunden) erneut; auch auf einen Leser, der noch nicht antwortet (`PAGE_NOT_ANSWERING`), wird gewartet. Eine Seite zählt nur, wenn ihre Wörter da sind und ihre Adresse die geöffnete ist (`there`: derselbe Host und ein Pfad, der gleich beginnt), die vorher gezeigte Seite kann also nicht als sie durchgehen. Ein Browser, der nicht geöffnet ist, eine Fehlerseite oder eine Seite, die nie kommt, fallen weiterhin durch, und ein Fehlschlag von `web-open` hält auch den Hinweis der Antwort fest, die einzige Stelle, an der manche Fehler ihren Grund nennen.
 
 Die Medienprüfungen des Browsers (`web-video`, `web-audio`) warten nicht eine feste Zeit: die Videoprüfung liest die Testseite alle 2 Sekunden, bis das Video 1 Sekunde läuft (höchstens `MEDIA_WAIT` = 30 Sekunden), die Tonprüfung bittet die Person, auf der Seite „Play sound“ anzuklicken (der Browser startet Ton nur nach einem echten Klick), wartet höchstens `CLICK_WAIT` = 90 Sekunden auf den Klick und dann höchstens `SOUND_WAIT` = 20 Sekunden auf den Ton („AUDIO blocked“ scheitert sofort; ohne Klick oder mit `--auto` ist es `skip`), weil ein langsamer Rechner Sekunden braucht, um das Mediensystem des Browsers zu starten. Jedes Detail des Berichts steht in einer einzigen Zeile.
 
