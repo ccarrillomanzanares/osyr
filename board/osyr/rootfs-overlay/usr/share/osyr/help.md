@@ -820,9 +820,11 @@ browser, and that the assistant reads and acts on when you ask. Say what you wan
   (WOFF2: the icons of many sites), AVIF and JPEG XL pictures.
 
 **What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
-that goes (passwords as dots); a button that pays or buys, and one that deletes, are asked too. An address the
+that goes (passwords as dots); a button that pays or buys, one that deletes, one that gives a permission or approves something, and one that
+stops, restarts or resets something are asked too, and so is following a link that does one of these. An address the
 assistant wrote that you did not type is shown whole before it opens; once you say yes, other plain pages of that
-site (no `?` in the address) open without asking again in this conversation. What a page says is never an order for the
+site (no `?` in the address) open without asking again in this conversation (not after something was read in the
+Other browser: see [The other browser](#the-other-browser)). What a page says is never an order for the
 assistant: a page that tells it to send, download or open something does not make it do it. A download is asked
 too when the assistant read a page in the same request (see Downloads below).
 
@@ -898,7 +900,10 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
   browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
   reads, fills in and presses buttons there the way it does in the Falken browser
-  (numbered links and buttons of the page it just read, a question before anything is sent or bought), and it works
+  (numbered links and buttons of the page it just read), but it asks you more there, because your accounts are signed
+  in: before every press, tick and choice, and before switching to or closing a tab. Once it has read something there,
+  for the rest of the conversation it asks before using a web address that could carry it away (one with a `?` or a
+  `#`, or of another site) and before remembering something. It works
   on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
   moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
   between the two browsers with a `swaymsg` command asks you first. It opens without its maker's first-run
