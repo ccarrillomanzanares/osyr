@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: ccd2d8a5
+commit: af94d714
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -57,9 +57,24 @@ Lo que se escribió o se pegó antes de una pregunta corriente se descarta, no s
 1. **Liberar el disco** (`free_disk()`: desmontar, cerrar, apagar el intercambio) y detenerse si algo sigue en uso, antes de tocar la tabla. Desde este punto `ERASED` es verdadero, de modo que un mensaje de fallo puede decir que el disco ya no arranca.
 2. **Particionar** y crear los sistemas de archivos.
 3. **Cifrar `/home`** si se pidió: `luks_format()` ejecuta `cryptsetup luksFormat` con las opciones de {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (mira más abajo), la frase en la ranura de clave 0 y la [[glossary#recovery-key|clave de recuperación]] en la ranura 1, ambas por una tubería, nunca por una línea de órdenes ni un archivo. El volumen de la carpeta personal se hace luego con `mkfs.ext4 -O encrypt`, para que la carpeta de cada persona pueda recibir más adelante su propia clave ([[people-and-homes]]).
-4. **Montar** la raíz nueva, el sistema en marcha (un [[glossary#bind-mount|montaje enlazado (bind mount)]] ve la raíz sin lo que está montado encima), la [[glossary#esp|ESP]] y la carpeta personal.
-5. **Ocultar los lugares privados.** Si está cifrado, las carpetas de wifi, Bluetooth, crontab, journal y caché del modelo se cubren con un `tmpfs` vacío mientras se copia el sistema, y luego se rellenan en `/home/.osyr-state` en el volumen cifrado con `privstate.fill()`. Así nunca tocan el disco en claro ([[boot-and-slots#privstate]]).
-6. **Copiar el sistema** con `cp -a`, con un porcentaje. La `/home` de la memoria USB no se copia. Las redes wifi de la memoria USB sí.
+4. **Montar** la raíz nueva, el sistema en marcha (un [[glossary#bind-mount|montaje enlazado (bind mount)]] ve la raíz sin lo que está montado encima), la [[glossary#esp|ESP]] y la carpeta personal. Después, ese montaje enlazado del sistema en marcha se hace privado (`mount --make-private`), para que lo que se monte encima a continuación no tape también el sistema en marcha.
+5. **Ocultar lo que la copia grande no debe llevarse.** Algunas carpetas de ese montaje se cubren con `tmpfs` vacíos (sistemas de archivos en memoria):
+   - lo que es solo de este arranque: `/tmp`, `/var/tmp` (donde los servicios tienen sus carpetas temporales privadas) y
+     el journal (`VOLATILE_PLACES`). Llegan como carpetas vacías, `/tmp` y `/var/tmp` abiertas a todos como siempre
+     (`temp_dirs()`). Copiarlas fallaría: la carpeta de un servicio desaparece cuando se detiene, y journald renombra y
+     borra sus archivos;
+   - el estado que los servicios en marcha reescriben (`LIVE_STATE`: wifi, Bluetooth, crontabs, la caché del modelo y
+     `/var/lib/osyr`), que se copia aparte después;
+   - si está cifrado, los lugares privados de `privstate.PLACES` (wifi, Bluetooth, crontabs, journal, caché del modelo),
+     que van al volumen cifrado y nunca al disco en claro ([[boot-and-slots#privstate]]). Antes,
+     `make_private_places()` crea los que ningún servicio ha creado todavía, para que queden todos ocultos; un enlace o
+     un archivo en su camino detiene la instalación.
+6. **Copiar el sistema** con `cp -a`, con un porcentaje. La `/home` de la memoria USB no se copia. Luego se quitan las
+   máscaras y `copy_live()` copia las carpetas de estado una a una; si está cifrado, `privstate.fill()` pone las privadas
+   en `/home/.osyr-state`. Así se conservan las redes wifi de la memoria USB. En los dos casos, una carpeta en la que un
+   archivo desapareció o fue sustituido durante la copia se copia otra vez, con `VANISH_TRIES` intentos en total como mucho (3, en
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Los prompts guardados del modelo no se
+   copian: su carpeta llega vacía. Cualquier otro error de copia detiene la instalación.
 7. **Crear la primera persona** dentro del sistema nuevo (`first_person()`, con `chroot`): quita la cuenta `osyr` de la memoria USB, crea la carpeta de estado y llama a `people.create_account()` con `admin=True`. Eso crea la cuenta, la carpeta personal cifrada y la [[glossary#recovery-phrase|frase de recuperación]]. La persona escribió esta contraseña ella misma, así que el `must_change` del archivo de clave sigue apagado (a diferencia de `osyr people add`). La persona es administradora ([[people-and-homes]]).
    Después, **llevar las respuestas del primer arranque del pendrive** (`carry_first_start()`, mira [[install-and-first-start#carry|más abajo]]), si el primer arranque del pendrive terminó.
 8. **Configurar la raíz** (`configure_root()`): `/etc/crypttab`, una línea en `/etc/fstab` y `/etc/osyr/install.conf` (mira más abajo).

@@ -2,7 +2,7 @@
 id: when-you-call
 title: Was passiert, wenn man einen privaten Anruf führt
 summary: Von „Ana anrufen“ bis zu ihrer Stimme: der Raum auf dem Anrufserver, der Link per Mail, die Schlüssel und der Prüfcode, der Medienhelfer und das Relay.
-commit: f709b45d
+commit: 8a9d9847
 ---
 
 Dieser Ablauf ist ein **privater 1:1-Anruf**, gestartet mit `osyr call private`, so wie der Assistent es tut, wenn man „Ana anrufen“ sagt. Ein Telefonanruf ([[glossary#sip|SIP]]) ist ein anderer Weg ([[calls]]). Die Nummern unten stehen in
@@ -31,7 +31,7 @@ der Reihenfolge, in der die Dinge geschehen; die fett gesetzten Namen sind die P
 7. **Die eigene Seite (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), macht Long-Polling auf `room.recv`. Sie beantwortet **hello** mit einem frischen öffentlichen [[glossary#x-wing|X-Wing]]-Schlüssel. Ana kapselt ein und sendet **reveal** und **confirm**; man prüft das Commit, entkapselt und sendet sein **confirm**
    (`Caller` und `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Beide Seiten leiten dieselben Schlüssel ab. Das erste Ereignis ist `code`: **vier Bilder** werden aus einem Hash des Raums, des eigenen öffentlichen Schlüssels und ihrer Nonce gewählt. `Session.tell_code()` zeigt sie in einer Meldung und sagt sie auf dem eigenen
-   Computer laut an (außer man hat das mit `osyr call say-code off` ausgeschaltet). Hat man eine Karte mit bewiesenem Schlüssel angerufen, warten die Bilder auf den **Identitätsnachweis** (`id` und `idok`, höchstens 15 s); ein zuvor verifizierter Kontakt bekommt stattdessen „verified contact“ (verifizierter Kontakt). Man sagt sich gegenseitig die Bilder. Mit einer Karte berechnen beide Seiten aus demselben Austausch außerdem einen **Paar-Klingelschlüssel**; er wird nur für einen verifizierten Kontakt gespeichert und erlaubt es Anas Computer, einer späteren Einladung per Mail zu vertrauen ([[calls#ring-mode]]).
+   Computer laut an (außer man hat das mit `osyr call say-code off` ausgeschaltet). Hat man eine Karte mit bewiesenem Schlüssel angerufen, warten die Bilder auf den **Identitätsnachweis** (`id` und `idok`, höchstens 15 s); ein zuvor verifizierter Kontakt bekommt stattdessen „verified contact“ (verifizierter Kontakt). Endet der Anruf, bevor der Nachweis der anderen Seite angenommen wurde, hängt die Meldung vom Grund ab: eine Warnung bei einem falschen, verspäteten oder fehlerhaft aufgebauten Nachweis, sonst meist, dass der Anruf endete, bevor er bestätigt war, und die gewöhnliche Meldung, wenn man selbst auflegt ([[calls#rings]]). Man sagt sich gegenseitig die Bilder. Mit einer Karte berechnen beide Seiten aus demselben Austausch außerdem einen **Paar-Klingelschlüssel**; er wird nur für einen verifizierten Kontakt gespeichert und erlaubt es Anas Computer, einer späteren Einladung per Mail zu vertrauen ([[calls#ring-mode]]).
 
 ## Den Ton erzeugen {#sound}
 

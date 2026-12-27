@@ -95,6 +95,22 @@ FIELDS_SHOWN = 30    # fields of a form a press can send: all are named in its q
 LOAD_WAIT = 20       # seconds an open waits for the page
 ASK_WAIT = 5         # seconds for one answer of the extension
 LINE_MAX = 4 << 20   # bytes of one answer of the extension
+# Seconds one tool call has for all its waits together: the host gives a request 30 (falken/mcp.py), and the waits
+# below added up pass that on a slow computer (26 Dec 2026, a VM without KVM: "the application did not answer within
+# 30 s" for an open in a new tab: window 10 + page 20 + reader 7 and more)
+CALL_WAIT = 25
+READ_KEEP = 5        # of them, what the wait for a page to come leaves to read it
+SHORTEST = 0.2       # what a wait still has when the call's time is over (an answer already there is taken)
+CUT_SLACK = 1        # a wait for a page shortened by less than this is as good as whole
+# Two limits. Waits that only observe are cut at CALL_WAIT. A request that changes something (a page, a tab, the
+# browser) is sent when its whole wait still fits before HARD_WAIT (room), and is then waited for whole: the host's 30 s
+# less 2 for the answer to get there. A Firefox that took 14 s to start still has the 12 of its new tab (14 + 12 = 26)
+HARD_WAIT = 28
+SWAY_WAIT = 5        # seconds one swaymsg has
+ENGINE_END = 6       # seconds end_engine takes at most (3 for SIGTERM, 2 for SIGKILL)
+SHOW_WAIT = 3 * SWAY_WAIT   # seconds showing a tab takes at most (show_tab: the tree, the workspaces, the command)
+ACTS = ("fill", "go", "back", "forward", "reload")   # the extension's requests that act (and press with its ticket)
+PRESS_SETTLE = 3     # seconds a press waits for a new page
 APP_ID = "falken-browser.{tab}"  # sway puts these on workspace 2; 'osyr app type' refuses every falken- window
 DOTS = "••••••"
 LINK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser_link.py")
@@ -185,11 +201,59 @@ class BrowserError(Exception):
 _CALL = []   # (one tool call: the browser it works on, decided once, in_use; emptied when the outermost call ends)
 
 
+def left(wait, keep=0):
+    """`wait` seconds, cut to what this tool call has left (less `keep` of them); whole outside a call."""
+    until = _CALL[0].get("until") if _CALL else None
+    if until is None:
+        return wait
+    if _CALL[0].get("whole"):
+        until += HARD_WAIT - CALL_WAIT
+    return max(SHORTEST, min(wait, until - keep - time.monotonic()))
+
+
+def hard_left():
+    """The seconds left before this tool call's hard limit (HARD_WAIT from its start), or None outside a call."""
+    until = _CALL[0].get("until") if _CALL else None
+    return None if until is None else until + (HARD_WAIT - CALL_WAIT) - time.monotonic()
+
+
+def bounded(wait):
+    """`wait` seconds, cut only at the hard limit: for what follows an action, or must not be given up early."""
+    rest = hard_left()
+    return wait if rest is None else max(SHORTEST, min(wait, rest))
+
+
+@contextlib.contextmanager
+def to_the_hard_limit():
+    """The waits inside are the rest of an action that room() counted: not cut at CALL_WAIT."""
+    if _CALL:
+        _CALL[0]["whole"] = True
+    try:
+        yield
+    finally:
+        if _CALL:
+            _CALL[0].pop("whole", None)
+
+
+def not_ready():
+    return BrowserError("PAGE_NOT_READY", "The page is not ready yet: try browser.read again in a moment.")
+
+
+def room(wait, refusal):
+    """Before something that changes a page or the browser and takes up to `wait` seconds: when it could not end
+    before the hard limit, `refusal` is raised with nothing done: the answer this action already gives when it fails
+    with no effect, never PAGE_NOT_READY (which says it was done and its page is coming)."""
+    rest = hard_left()
+    if rest is not None and rest < wait:
+        refusal.refused = True
+        raise refusal
+
+
 def guarded(fn):
     def run(*a, **kw):
         outer = not _CALL
         if outer:
-            _CALL.append({})
+            _CALL.append({"until": time.monotonic() + CALL_WAIT})
         try:
             return fn(*a, **kw)
         except BrowserError as e:
@@ -310,10 +374,10 @@ def shown(text, n=SHOWN):
 
 # --- The pages, through the link ---------------------------------------------------------------
 
-def control(req, timeout=ASK_WAIT):
+def control(req, timeout=ASK_WAIT, cut=True):
     """One request to the link (browser_link.py), its answer. OSError when the link is not there."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout)
+    s.settimeout(left(timeout) if cut else timeout)
     try:
         s.connect(os.path.join(runtime_dir(), "control.sock"))
         s.sendall(json.dumps(req, ensure_ascii=False).encode("utf-8") + b"\n")
@@ -370,7 +434,7 @@ def ensure_link():
         except OSError as e:
             raise BrowserError("NOT_INSTALLED", "The browser's link did not start.", {"error": str(e)})
     proc = start()
-    deadline = time.monotonic() + LINK_WAIT
+    deadline = time.monotonic() + left(LINK_WAIT)
     while time.monotonic() < deadline:
         try:
             control({"op": "pages", "tab": ""}, timeout=1)
@@ -382,14 +446,34 @@ def ensure_link():
             # one is gone a new one can start (the lock keeps two from running at once)
             time.sleep(LINK_RESTART)
             proc = start()
+    if _CALL and (proc.poll() is None or link_locked()):
+        raise not_answering("LINK_SLOW")   # (a link is there, or still starting: this call's time ran out first)
     raise BrowserError("NOT_INSTALLED", "The browser's link did not start.")
+
+
+def link_locked():
+    """Whether a link runs: it holds link.lock for as long as it does."""
+    try:
+        with open(os.path.join(runtime_dir(), "link.lock"), "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
 
 
 def ask(page, req, timeout=ASK_WAIT):
     """One request to a page's extension (through the link), its answer (a dict). BrowserError when the page does
     not answer."""
+    press = req.get("op") == "press" and "ticket" in req
+    acts = press or req.get("op") in ACTS
+    if acts:
+        room(timeout + 2 + (PRESS_SETTLE if press else 0), not_answering("timed out"))
+    else:
+        timeout = left(timeout)
     try:
-        out = control({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout + 2)
+        out = control({"op": "ask", "page": page, "req": req, "timeout": timeout}, timeout + 2, cut=not acts)
     except (OSError, socket.timeout) as e:
         raise BrowserError("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading. Try again.",
                            {"error": str(e)})
@@ -409,7 +493,7 @@ def page_keys(tab):
             out = control({"op": "pages", "tab": tab})
             return [str(k) for k in out.get("pages") or []]
         except OSError:
-            if attempt == 2:
+            if attempt == 2 or left(1) <= SHORTEST:   # (no time to start a link again)
                 return []
             ensure_link()
     return []
@@ -455,7 +539,7 @@ def on_show(tab=None):
     if not got:
         if engine_gone(tab):
             raise stopped_error()
-        raise BrowserError("PAGE_NOT_READY", "The page is not ready yet: try browser.read again in a moment.")
+        raise not_ready()
     return got[0]
 
 
@@ -529,12 +613,16 @@ def fx_request(req):
     asked again for FX_BUSY_WAIT seconds with a growing pause. OSError when the link does not answer in FX_LINK_WAIT
     seconds (it waits ASK_WAIT for the host itself, so a slow host is its TIMEOUT, never this)."""
     req = dict(req, timeout=ASK_WAIT)
-    out = control(req, FX_LINK_WAIT)
+
+    def send():   # (the list is never cut before the hard limit: a view not waited for must not end in cog)
+        return control(req, bounded(FX_LINK_WAIT) if req.get("tabs") == "list" else FX_LINK_WAIT, cut=False)
+    # (the last BUSY retry starts within FX_BUSY_WAIT of the first send: FX_BUSY_WAIT + FX_LINK_WAIT in all)
     pause, until = 0.1, time.monotonic() + FX_BUSY_WAIT
+    out = send()
     while out.get("error") == "BUSY" and time.monotonic() < until:
-        time.sleep(pause)
+        time.sleep(min(pause, max(0.0, until - time.monotonic())))
         pause = min(pause * 2, 0.8)
-        out = control(req, FX_LINK_WAIT)
+        out = send()
     return out
 
 
@@ -605,6 +693,7 @@ def fx_control(op, tab=None, url=None, active=None):
         req["url"] = web_only(url)
     if active is not None:
         req["active"] = active
+    room(FX_LINK_WAIT + FX_BUSY_WAIT, not_answering("BUSY"))
     try:
         out = fx_request(req)
     except OSError:
@@ -634,6 +723,8 @@ def sway_last(ff_pid, loose=False):
         return None
     tree = sway_get("get_tree")
     if not isinstance(tree, dict):
+        if bounded(SWAY_WAIT) < SWAY_WAIT:   # (not waited for in full: which browser is in front is not known)
+            raise not_answering("LINK_SLOW")
         return None
     pids = engine_pids()
 
@@ -1294,6 +1385,7 @@ def start_tab_locked(url, switch=True):
                FALKEN_BROWSER_HOME_XDG_DATA_HOME=os.environ.get("XDG_DATA_HOME", ""),
                FALKEN_BROWSER_HOME_XDG_CACHE_HOME=os.environ.get("XDG_CACHE_HOME", ""))
     ensure_link()
+    room(WINDOW_WAIT, stopped_error())   # (an engine is started only when its window can still be waited for)
     # The web process runs in WebKit's sandbox, where the runtime folder is empty: --sandbox-ro-path (an option
     # OSYR's cog adds) shows it the link's folder, read-only, and nothing else of it (one socket: link.sock).
     # --client-certificate-helper (OSYR's cog too): when a site asks for a client certificate, the engine asks this
@@ -1435,6 +1527,7 @@ def remote(tab, action, url=None):
     appid = APP_ID.format(tab=tab)
     path = "/" + appid.replace(".", "/").replace("-", "_")
     cmd = [cogctl(), f"--appid={appid}", f"--object-path={path}", action] + ([url] if url else [])
+    room(5, not_answering("timed out"))
     try:
         return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                               timeout=5).returncode == 0
@@ -1466,10 +1559,12 @@ def navigate(tab, action, url=None):
     return settled(tab, before)
 
 
-def settled(tab, before=None, wait=LOAD_WAIT):
-    """The page on show once it has come (another one than `before`) and is drawn enough to read."""
-    deadline = time.monotonic() + wait
-    last = None
+def settled(tab, before=None, wait=LOAD_WAIT, keep=READ_KEEP):
+    """The page on show once it has come (another one than `before`) and is drawn enough to read. When the call's time
+    cut the wait, a page that did not change is not taken for the one asked for."""
+    granted = left(wait, keep)
+    deadline = time.monotonic() + granted
+    last, moved = None, False
     while time.monotonic() < deadline:
         try:
             last = on_show(tab)
@@ -1484,7 +1579,7 @@ def settled(tab, before=None, wait=LOAD_WAIT):
                 time.sleep(0.3)  # let the page's own script draw what it adds
                 return last
         time.sleep(0.2)
-    if last:
+    if last and (moved or granted > wait - CUT_SLACK):
         return last
     raise BrowserError("PAGE_NOT_READY", "The page has not come yet: try browser.read in a moment.")
 
@@ -1508,7 +1603,8 @@ def sway_ready():
 def sway_get(kind):
     """sway's answer to get_tree, get_workspaces or get_outputs, or None."""
     try:
-        p = subprocess.run(["swaymsg", "-t", kind, "-r"], stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+        p = subprocess.run(["swaymsg", "-t", kind, "-r"], stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=bounded(SWAY_WAIT))
         out = json.loads(p.stdout) if p.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -1602,7 +1698,7 @@ def show_tab(tab, switch=True):
     if cmd:
         try:
             subprocess.run(["swaymsg", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL, timeout=5)
+                           stderr=subprocess.DEVNULL, timeout=bounded(SWAY_WAIT))
         except (OSError, subprocess.SubprocessError):
             pass
 
@@ -1648,7 +1744,7 @@ def place_new_tab(tab, pid, switch=True):
 def sway_run(cmd):
     try:
         subprocess.run(["swaymsg", cmd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=5)
+                       stderr=subprocess.DEVNULL, timeout=bounded(SWAY_WAIT))
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -1856,6 +1952,19 @@ def page_result(v, extra_say=None):
 def read_page(tab=None, more=False):
     v = call({"op": "read", "max": READ_MAX * 3 if more else READ_MAX, "items": ITEMS_MAX}, tab)
     return v
+
+
+def arrived(tab):
+    """The read of a tab just sent to a page. A reader of the Falken browser that has not answered yet is a page not
+    ready (browser.read again), as a page that has not come is (settled)."""
+    try:
+        return page_result(read_page(tab))
+    except BrowserError as e:
+        if e.code == "PAGE_NOT_ANSWERING" and "error" in e.data and not is_fx(tab):
+            if engine_gone(tab):
+                raise stopped_error()   # (a dead engine is never "try again": 12 Dec 2026)
+            raise BrowserError("PAGE_NOT_READY", "The page has not come yet: try browser.read in a moment.")
+        raise
 
 
 # --- Pressing: how risky, from what the extension says it would do -----------------------------------------------
@@ -2273,28 +2382,49 @@ def open_(target=None, new_tab=False, screen=False):
         fx, started = fx_started(stay) if main else (None, False)
         if fx is not None:
             engine, st = "firefox", None
-            new_tab = new_tab or started or not fx["current"]   # (a restored tab is never written over)
+            # (a restored tab is never written over; fx_fresh: an open that had no time for the new tab)
+            new_tab = new_tab or started or not fx["current"] or bool(load_tabs().get("fx_fresh"))
         else:
             engine, fx, st = in_use()
         if engine == "firefox":
+            def look():   # (looked at now: the next browser tools work on it)
+                if main and not stay and fx.get("pid") and sway_ready():
+                    sway_run(f"[pid={fx['pid']}] focus")
             front = None
             if new_tab:
-                tab, front = fx_create(url)
-                settled(tab)
+                try:
+                    tab, front = fx_create(url)
+                except BrowserError as e:
+                    if started and getattr(e, "refused", False):   # (nothing was sent: a new tab at the next open)
+                        with tabs_lock():
+                            st = load_tabs()
+                            st["fx_fresh"] = True
+                            save_tabs(st)
+                        look()
+                    raise
             else:
                 tab = fx["current"]
-                navigate(tab, "go", url)
-            out = page_result(read_page(tab))
-            if front is False:
+            try:
+                if new_tab:
+                    settled(tab)
+                else:
+                    navigate(tab, "go", url)
+                out = page_result(read_page(tab))
+            except BrowserError as e:
+                # (a page that has not come or not answered yet: said, after what an open does in Firefox all the same)
+                if e.code != "PAGE_NOT_READY" and not (new_tab and e.code == "PAGE_NOT_ANSWERING"):
+                    raise
+                out = fail(e.code, e.hint, e.data)
+            if front is False and not out.ok:
+                out = fail(out.code, f"{FX_BEHIND} {out.hint}", out.data)
+            elif front is False:
                 # (this call read the new tab by its id; the next ones go by the tab on show: said, never hidden; and
                 # said once more by the next read, while that tab is still behind)
                 out = ok(out.data, say=out.say, hint=" ".join(h for h in (FX_BEHIND, out.hint) if h))
-            if stay and new_tab:
+            if stay and new_tab and out.ok:
                 out = with_hint(out, FX_STAY_HINT)
-            if main and not stay and fx.get("pid") and sway_ready():
-                # (looked at now: the next browser tools work on it)
-                sway_run(f"[pid={fx['pid']}] focus")
-            if isinstance(out.data, dict):
+            look()
+            if out.ok and isinstance(out.data, dict):
                 out.data.update(desktop_fields(fx.get("pid")))
             with tabs_lock():
                 st = load_tabs()
@@ -2302,6 +2432,7 @@ def open_(target=None, new_tab=False, screen=False):
                     st["fx_behind"] = tab
                 else:
                     st.pop("fx_behind", None)
+                st.pop("fx_fresh", None)
                 save_tabs(st)
             return out
     else:
@@ -2313,7 +2444,7 @@ def open_(target=None, new_tab=False, screen=False):
     else:
         tab = st["current"]
         navigate(tab, "go", url)
-    r = page_result(read_page(tab))
+    r = arrived(tab)
     if isinstance(r.data, dict):
         r.data.update(desktop_fields(tab_pid(tab), settle=WORKSPACE))
     if stay and started:
@@ -2381,7 +2512,7 @@ def follow(n, new_tab=False, url=None):
     else:
         tab = current_tab()
         navigate(tab, "go", url)
-    out = page_result(read_page(tab))
+    out = arrived(tab)
     if stay and new_tab:
         out = with_hint(out, FX_STAY_HINT if is_fx(tab) else STAY_HINT)
     return out
@@ -2431,7 +2562,7 @@ def moved(action):
     def run():
         tab = current_tab()
         navigate(tab, action)
-        return page_result(read_page(tab))
+        return arrived(tab)
     return run
 
 
@@ -2534,6 +2665,7 @@ def cog_tabs(action, tab, screen):
             if tabs_stale(ids):
                 return fail("TABS_CHANGED", TABS_CHANGED, {"tab": tab})
             tid = ids[tab - 1]
+            room(SHOW_WAIT if action == "switch" else ENGINE_END, not_answering("BUSY"))
             if action == "switch":
                 st["current"] = tid
                 save_tabs(st)
@@ -2543,12 +2675,13 @@ def cog_tabs(action, tab, screen):
                 bar_file(tid)
                 st["tabs"] = [t for t in st["tabs"] if t["id"] != tid]
                 ids = [i for i in ids if i != tid]
-                if st["current"] == tid:
+                was_shown = st["current"] == tid
+                if was_shown:
                     st["current"] = st["tabs"][-1]["id"] if st["tabs"] else None
-                    if st["current"]:
-                        # (the tab that is current now comes on show; the person stays where they are)
-                        show_tab(st["current"], switch=False)
-                save_tabs(st)
+                save_tabs(st)   # (as soon as the engine has ended: showing the next one can take long)
+                if was_shown and st["current"]:
+                    # (the tab that is current now comes on show; the person stays where they are)
+                    show_tab(st["current"], switch=False)
     keep_listed(list(ids))
     listed = []
     for i, tid in enumerate(ids, 1):
@@ -3057,7 +3190,8 @@ def press(n, ticket=None, expect=None):
     before = on_show(tab)[1]
     v = call({"op": "press", "n": n, "ticket": str(ticket)}, tab)
     try:
-        _, h = settled(tab, before, wait=3)
+        with to_the_hard_limit():
+            _, h = settled(tab, before, wait=PRESS_SETTLE, keep=0)
     except BrowserError:
         h = before
     went = h.get("url") != before.get("url") or h.get("stamp") != before.get("stamp")
@@ -3199,6 +3333,7 @@ def download_result(job):
             "n": {**N, "description": "the number of the file's link on the page, as browser.read gives it"},
             "name": {"type": "string", "title": "file name", "description": "a name to save it with; nothing for "
                                                                              "the file's own"}})
+@guarded
 def download(target=None, n=None, name=None):
     t0 = time.monotonic()
     try:
@@ -3225,7 +3360,7 @@ def download(target=None, n=None, name=None):
     except (dl.DownloadError, BrowserError) as e:
         trace_refusal(e.code, {"target": target, "n": n, "name": name}, time.monotonic() - t0)
         return fail(e.code, e.hint, e.data)
-    deadline = time.monotonic() + DOWNLOAD_WAIT
+    deadline = time.monotonic() + left(DOWNLOAD_WAIT)
     job = None
     while time.monotonic() < deadline:
         job = dl.read_job(path) or job

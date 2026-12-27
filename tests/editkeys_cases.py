@@ -13,6 +13,7 @@ import glob
 import importlib.machinery
 import importlib.util
 import io
+import itertools
 import json
 import os
 import pty
@@ -29,6 +30,7 @@ import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at e
 import termios
 import threading
 import time
+import types
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay")
@@ -389,6 +391,42 @@ print("[line:" + repr(chat.typed_line()) + "]", flush=True)
 '''
 
 
+class HeldKey:
+    """A key held down, its gaps on a clock of the test's own: while it is in use, editkeys' clock and its wait for
+    the terminal are these (the terminal and what is read from it are real). A busy machine widens no gap: with a
+    thread and real sleeps, one late wake of 60 ms looked like the key let go."""
+
+    def __init__(self, master, *gaps, first=None, key=b"y"):
+        self.master, self.gaps, self.key = master, itertools.cycle(gaps), key
+        self.now = self.sent = 0
+        self.due = next(self.gaps) if first is None else first   # (first: a keyboard's repeat delay)
+
+    def monotonic(self):
+        return self.now
+
+    def select(self, r, w, x, timeout):
+        waiting = select.select(r, w, x, 0)
+        if waiting[0]:   # (what is there already takes no time)
+            return waiting
+        if self.due - self.now > timeout:
+            self.now += timeout
+            return select.select(r, w, x, 0)
+        self.now = max(self.now, self.due)
+        os.write(self.master, self.key)
+        self.sent += 1
+        self.due = self.now + next(self.gaps)
+        return select.select(r, w, x, 10)   # (until the terminal has it)
+
+    def __enter__(self):
+        self.real = editkeys.select, editkeys.time
+        editkeys.select = types.SimpleNamespace(select=self.select)
+        editkeys.time = types.SimpleNamespace(monotonic=self.monotonic)
+        return self
+
+    def __exit__(self, *exc):
+        editkeys.select, editkeys.time = self.real
+
+
 def question_cases():
     """What waits when the chat asks never answers: only the key pressed after the question is on the screen."""
     path = os.path.join(TMP, "asker.py")
@@ -431,18 +469,11 @@ def question_cases():
     t.end()
     # keys that do not stop coming: a no
     m, s = pty.openpty()
-    stop = threading.Event()
-
-    def hold():
-        while not stop.wait(0.02):
-            os.write(m, b"y")
-    th = threading.Thread(target=hold)
-    th.start()
     was = termios.tcgetattr(s)
-    held = editkeys.fresh(s, limit=0.5)
-    stop.set()
-    th.join()
-    check("question-held-key-is-a-no", held is False and termios.tcgetattr(s) == was and editkeys.fresh(s) is True)
+    with HeldKey(m, 0.02) as key:
+        held = editkeys.fresh(s, limit=0.5)
+    check("question-held-key-is-a-no", held is False and key.sent >= 25 and termios.tcgetattr(s) == was
+          and editkeys.fresh(s) is True, (held, key.sent))
     os.close(m)
     os.close(s)
     with open(os.devnull) as fh:
@@ -648,20 +679,26 @@ def password_cases():
 def held_key_case():
     """A key held down repeats about every 33 ms, and not evenly: a gap of 90 ms does not end the drop."""
     m, s = pty.openpty()
-    stop = threading.Event()
-
-    def hold():
-        n = 0
-        while not stop.wait(0.09 if n % 5 == 4 else 0.033):
-            os.write(m, b"y")
-            n += 1
-    th = threading.Thread(target=hold)
-    th.start()
-    time.sleep(0.1)
-    held = [editkeys.fresh(s, limit=0.6) for _ in range(3)]
-    stop.set()
-    th.join()
-    check("question-held-key-with-jitter-is-a-no", held == [False] * 3, held)
+    with HeldKey(m, 0.033, 0.033, 0.033, 0.033, 0.09) as key:
+        held = [editkeys.fresh(s, limit=0.6) for _ in range(3)]
+    check("question-held-key-with-jitter-is-a-no", held == [False] * 3 and key.sent >= 36, (held, key.sent))
+    # (and the gaps decide it: keys 200 ms apart are not a held key)
+    with HeldKey(m, 0.5):
+        apart = editkeys.fresh(s, limit=0.6)
+    check("question-keys-far-apart-are-not-held", apart is True, apart)
+    # Enter pressed just before the question and still held: nothing more until the repeat delay has passed
+    delay = int(re.search(r"^\s*repeat_delay\s+(\d+)", text("board/osyr/rootfs-overlay/etc/sway/config"), re.M)[1]) / 1000
+    termios.tcflush(s, termios.TCIFLUSH)
+    os.write(m, b"\r")
+    with HeldKey(m, 0.033, first=delay, key=b"\r") as key:
+        late = editkeys.fresh(s, limit=0.6)
+    check("question-key-held-since-just-before-is-a-no", late is False and key.sent >= 5, (late, key.sent))
+    # every reader's wait is longer than the repeat delay set for the keyboard
+    from osyr.passwords import prompt
+    diag = re.findall(r"read -r -s -t ([0-9.]+) -n 1 ans", text("board/osyr/rootfs-overlay/usr/bin/osyr-diag"))
+    waits = [editkeys.QUIET, *map(float, diag), prompt.SETTLE, prompt.ALONE]
+    check("question-waits-exceed-the-repeat-delay", len(diag) == 1 and float(diag[0]) == editkeys.QUIET
+          and editkeys.fresh.__defaults__[1] == editkeys.QUIET and min(waits) > delay, (delay, waits))
     os.close(m)
     os.close(s)
 

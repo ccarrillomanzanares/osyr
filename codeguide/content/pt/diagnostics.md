@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 1e038eea
+commit: 74600714
 ---
 
 ## Porque existe esta peça {#why}
@@ -287,8 +287,7 @@ o enviar através de `osyr-diag --no-screenshots --quick`.
 
 Um teste mostra como lida com máquinas lentas. O teste do navegador abre cada página através de `open_page`. Se o
 navegador responde `PAGE_NOT_READY` (o seu motor ainda está a arrancar), a página normalmente acaba por vir, por isso
-`read_until` lê-a de novo durante até `READY_WAIT` (150 segundos) até as palavras da própria página estarem lá. Um navegador que
-não está aberto, uma página de erro ou uma página que nunca vem continuam a falhar.
+`read_until` lê-a de novo durante até `READY_WAIT` (150 segundos); também se espera por um leitor que ainda não responde (`PAGE_NOT_ANSWERING`). Uma página só conta quando as suas palavras lá estão e o seu endereço é o que foi aberto (`there`: o mesmo host e um caminho que começa igual), assim a página mostrada antes não pode passar por ela. Um navegador que não está aberto, uma página de erro ou uma página que nunca vem continuam a falhar, e uma falha de `web-open` regista também a indicação da resposta, o único sítio onde alguns erros dizem o motivo.
 
 As verificações de multimédia do navegador (`web-video`, `web-audio`) não esperam um tempo fixo: a do vídeo lê a página de teste a cada 2 segundos até o vídeo ir em 1 segundo (no máximo `MEDIA_WAIT` = 30 segundos), e a do som pede à pessoa que clique em «Play sound» na página (o navegador só inicia o som depois de um clique verdadeiro), espera o clique no máximo `CLICK_WAIT` = 90 segundos e depois o som no máximo `SOUND_WAIT` = 20 segundos («AUDIO blocked» falha de imediato; sem clique, ou com `--auto`, é `skip`), porque uma máquina lenta demora segundos a arrancar o sistema multimédia do navegador. Cada detalhe do relatório fica numa só linha.
 

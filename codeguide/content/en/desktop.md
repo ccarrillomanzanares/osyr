@@ -61,7 +61,7 @@ files:
   - scripts/look-preview.sh
   - scripts/look-preview/
 commands: [ui, a11y, clipboard, screen]
-commit: da29697d
+commit: 3b7afa7b
 ---
 
 ## Why this piece exists {#why}
@@ -233,10 +233,13 @@ go to the program, Alt+drag is the program's and Ctrl+drag selects a rectangle.
   not run anything. {{file:board/osyr/rootfs-overlay/etc/inputrc}} turns it on for every program that reads lines with
   [[glossary#readline|readline]], and `/etc/osyr/inputrc` for the chat. In the chat, `chatline.py` handles typing and
   pasting while the assistant works ([[assistant#waiting]]).
-- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a question, so only keys
-  pressed after it answer it. Since v0.76.0 it waits for 150 ms of silence (a held key repeats every 33 to 40 ms), and
-  the same rule covers the first start, the hardware test, the console you get on leaving the assistant, password
-  prompts and the call window (how the `osyr` commands ask is in [[osyr-cli]]).
+- **Questions.** `fresh()` in `editkeys.py` drops what was typed or pasted before a question, so only keys pressed after
+  it answer it. It waits for 350 ms of silence (`QUIET`), longer than the keyboard's repeat delay (`repeat_delay 300` in
+  `/etc/sway/config`): a key pressed just before the question and still held sends nothing until its first repeat, and
+  an Enter held that way would have answered yes to a `[Y/n]` question. A longer delay set by hand, or that of another
+  computer typing over SSH, is outside this guard. Since v0.76.0 the same rule covers the first start, the hardware
+  test, the console you get on leaving the assistant, password prompts and the call window (how the `osyr` commands ask
+  is in [[osyr-cli]]).
 A paste that is still arriving is dropped up to its end mark, until 3 s pass with no byte, or 6 s after its start.
 
 ## Screenshots {#screenshots}

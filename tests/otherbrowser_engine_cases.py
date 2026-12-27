@@ -1058,7 +1058,7 @@ def cross_cases(env):
     saved = B.control
     for label, reply in (("busy", {"ok": False, "error": "BUSY"}), ("timed out", {"ok": False, "error": "TIMEOUT"}),
                          ("another shape", {"ok": True, "answer": {"tabs": "x"}})):
-        B.control = lambda req, timeout=B.ASK_WAIT, reply=reply: reply if req.get("op") == "firefox" \
+        B.control = lambda req, timeout=B.ASK_WAIT, cut=True, reply=reply: reply if req.get("op") == "firefox" \
             else saved(req, timeout)
         try:
             t0 = time.monotonic()

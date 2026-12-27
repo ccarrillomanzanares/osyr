@@ -4269,3 +4269,39 @@ writes its marker before it closes Firefox (the session was saved without the br
 Cases in
 `tests/restore_cases.py` (stand-ins); checks in `tests/vm-checks.sh` (not run). **Not tried on a real desktop**: that
 Firefox reopens its windows in the order the kept ones are matched, the focus while they appear, a slow first start.
+
+## The browser answers inside the host's limit (26 Dec 2026, branch `slow-open`)
+
+In a slow emulator (no KVM), on v0.75.0 and v0.76.0, `osyr browser open … --new-tab` answered `APP_ERROR` "the
+application did not answer within 30 s": the waits of one call (the link, the tab's scope, its window 10 s, the page
+20 s, the reader) added up past the host's limit. Now one call has 25 s for all of them (`CALL_WAIT`,
+`browser_app.py`), and after an open, a follow, back, forward or reload a reader that has not answered is
+`PAGE_NOT_READY` (read again). After review: only waits for an answer are cut at 25 s; what changes a page,
+a tab or the browser is sent when its whole wait still ends before 28 s and is then waited for whole (else it is said
+as not done, never as a page coming), a dead engine is still said,
+and an unchanged page is never given as the new one. `osyr-hwtest` records the hint of a failed web-open and `vm-checks.sh` prints the
+browser's logs. Not covered: the waits of starting Firefox, the tab's scope (20 s), autofill's wait for the vault (100 s), and a call that waits
+for the list of tabs while another holds it. Cases in `tests/browser_cases.py` (stand-ins); not yet run in a VM.
+## Sound state after the home opens: the check (26 Dec 2026, branch `sound-after-unlock`)
+
+A v0.75.0 report showed WirePlumber's "failed to create directory ... Required key not available" at login. The first
+instance still starts with the person's user manager, before the home opens; since v0.73.0 `osyr-user-units` restarts
+it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code change. New checks in
+`tests/vm-checks.sh`: a login after the lock ends with a healthy WirePlumber (`home-sound-state-after-unlock`), and
+[sound] no longer passes on an unreadable journal. Not run in a VM; not confirmed that the report's machine restarted it.
+
+## v0.76.1: fixes only (27 Dec 2026, `next-77`)
+
+A fix version (docs/VERSIONING.md: nothing new to use). Besides the two sections above (the browser's time limit, the
+sound check):
+
+- **Installer** (`night-77`): the copy leaves out this start's temporary folders and journal; the state services
+  rewrite is copied apart, again when a file vanishes; an encrypted installation makes and hides every private folder
+  before the copy, also one that does not exist yet (before, the model's cache made during the copy could reach the
+  clear root). Cases in `tests/install_cases.py` (stand-ins); **not tried with a real installation or in a VM**.
+- **Private calls**: a call that ends before the other side's proof says it ended before it was verified
+  (docs/SECURITY.md, "Verified contacts"). Cases in `tests/callprivate_cases.py`.
+- **Questions**: the quiet time before a question is 350 ms, longer than the keyboard's repeat delay (`editkeys.QUIET`,
+  `osyr-diag`'s reader). Cases in `tests/editkeys_cases.py`.
+- **Known issue, not fixed here**: since v0.62.0 a call invitation answered from the mail ring does not connect (the
+  mailed link opened in a browser does).

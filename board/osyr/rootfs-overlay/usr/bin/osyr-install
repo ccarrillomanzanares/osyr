@@ -78,6 +78,11 @@ EASY_RUNS = ("0123456789", "abcdefghijklmnopqrstuvwxyz", "qwertyuiop", "asdfghjk
              "qwertzuiop")
 NO_IDLE = "/run/osyr/no-idle"
 HOME_OPTIONS = "defaults,nosuid,nodev"
+# Folders of the running system whose contents belong to this start only, with the mode of the empty folder the new
+# system gets. They are hidden from the system copy: a service's private temporary folder goes away when the service
+# stops, and journald renames and deletes its files, so cp failed on what had vanished between its listing and its
+# reading, and the whole installation with it (v0.76.0, osyr-llama-wake.service in /var/tmp).
+VOLATILE_PLACES = (("tmp", 0o1777), ("var/tmp", 0o1777), ("var/log/journal", 0o755))
 
 sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
@@ -87,6 +92,15 @@ from osyr import carry, diskcrypt, factorypw, people, privstate, yesno  # noqa: 
 from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
+
+# State the running system's services rewrite (a temporary file renamed over the real one) or delete: iwd, bluetoothd,
+# crontab, the model's cache, OSYR's own services. Each is hidden from the system copy too and copied afterwards by
+# copy_live, which starts again when a file vanishes. (The journal is volatile: above.)
+# Still in the big copy, where a file that vanishes stops the installation: files of /etc replaced by rename, CUPS's
+# state (/var/cache/cups, /var/spool/cups), /var/lib/systemd and the vision model's shader cache
+# (/var/cache/private/osyr-llama-vision, graphics card only). And /var/lib/osyr/src, the git clone that
+# osyr-update-check updates, can keep changing for longer than copy_live's tries.
+LIVE_STATE = tuple(p for p, _ in privstate.PLACES if p != "var/log/journal") + ("var/lib/osyr",)
 
 
 class InstallError(Exception):
@@ -459,6 +473,105 @@ def private_places(root):
             if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
 
 
+def volatile_places(root):
+    """VOLATILE_PLACES that exist under root as folders, as (full path, mode)."""
+    return [(os.path.join(root, place), mode) for place, mode in VOLATILE_PLACES
+            if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
+
+
+def make_private_places(root):
+    """Encrypted installation: every place of privstate.PLACES exists under root before the masks are made. One that
+    a service creates during the copy (the model's cache, on the first chat) would otherwise reach the clear root.
+    The missing ones are made root's: empty and 0700 (systemd gives each to its service when that starts), the journal
+    as tmpfiles.d has it; var/cache/private is 0700 (privstate.CLOSED_PARENTS). A link or a file on the way stops the
+    installation: nothing is made through it, and it could not be hidden."""
+    for place, name in privstate.PLACES:
+        path = root
+        for part in place.split("/"):
+            path = os.path.join(path, part)
+            if os.path.lexists(path) and (os.path.islink(path) or not os.path.isdir(path)):
+                raise InstallError(f"/{os.path.relpath(path, root)} is a link or not a folder: the files in it could "
+                                   "not be kept off the unencrypted part")
+        if os.path.isdir(path):
+            continue
+        for _ in range(2):   # (again if its service made it between the look and the making)
+            try:
+                privstate.make_folder(root, os.path.dirname(place))
+                if name == "journal":
+                    journal_dir(root)
+                else:
+                    privstate.make_folder(root, place, 0o700)
+                break
+            except FileExistsError:
+                pass
+            except OSError as e:
+                raise InstallError(f"making /{place}: {e.strerror}")
+        if not os.path.isdir(path) or os.path.islink(path):
+            raise InstallError(f"/{place} could not be made")
+
+
+def live_places(root):
+    """LIVE_STATE that exists under root as folders, as full paths."""
+    return [os.path.join(root, place) for place in LIVE_STATE
+            if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
+
+
+def folder_like(src, dst):
+    """dst gets src's owner, mode, times and extended attributes."""
+    st = os.lstat(src)
+    os.chown(dst, st.st_uid, st.st_gid)
+    shutil.copystat(src, dst)   # (after chown: chown clears the setgid bit)
+
+
+def only_vanished(err):
+    """True when all that cp (in the C locale) complains of is a file that went or was replaced while it copied."""
+    lines = [line for line in err.splitlines() if line.strip()]
+    return bool(lines) and all(line.endswith((": No such file or directory",
+                                              ", as it was replaced while being copied")) for line in lines)
+
+
+def copy_live(src, dst, skip=()):
+    """The folder src into dst as cp -a copies it, while the services that write in it go on: when a file listed a
+    moment ago has vanished, the whole folder is copied again (privstate.VANISH_TRIES times at most). Any other error,
+    or a file that keeps vanishing, stops the installation. skip: folders of src made in dst without their contents."""
+    for left in reversed(range(privstate.VANISH_TRIES)):
+        try:
+            privstate.empty(dst)   # (nothing of an earlier try stays)
+            names = sorted(n for n in os.listdir(src) if n not in skip)
+            if names:
+                p = subprocess.run(["cp", "-a", *[os.path.join(src, n) for n in names], dst + "/"],
+                                   capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
+                if p.returncode != 0:
+                    if not (left and only_vanished(p.stderr)):
+                        raise InstallError(f"copy failed: {p.stderr.strip()[-400:]}")
+                    time.sleep(privstate.VANISH_PAUSE)
+                    continue
+            for name in skip:
+                if os.path.isdir(os.path.join(src, name)) and not os.path.islink(os.path.join(src, name)):
+                    os.mkdir(os.path.join(dst, name), 0o700)
+                    folder_like(os.path.join(src, name), os.path.join(dst, name))
+            folder_like(src, dst)
+            return
+        except FileNotFoundError as e:
+            if not left:
+                raise InstallError(f"copy failed: {e}")
+            time.sleep(privstate.VANISH_PAUSE)
+        except OSError as e:
+            raise InstallError(f"copy failed: {e}")
+
+
+def temp_dirs(root):
+    """/tmp and /var/tmp of the new system: root's, 1777, whatever the USB had or the umask is."""
+    for place, mode in VOLATILE_PLACES:
+        path = os.path.join(root, place)
+        if mode != 0o1777 or os.path.islink(path):
+            continue
+        os.makedirs(path, exist_ok=True)
+        if os.geteuid() == 0:    # (always, but in the tests)
+            os.chown(path, 0, 0)
+        os.chmod(path, mode)
+
+
 def helper_in(target):
     """A small program that runs the target's osyr-homekey inside the target (chroot): multiuser.call_helper runs one
     program, and the new person's account, home and key file belong to the target, not to the USB."""
@@ -726,25 +839,46 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
                                  (home_dev, home, [])):
             run(["mount", *opts, dev, where])
             mounted.append(("mount", where))
+        # What is mounted below src from here on stays there: systemd shares /, so a tmpfs over src/var/tmp would
+        # otherwise also cover the running system's /var/tmp
+        run(["mount", "--make-private", src])
 
         # Encrypted: the wifi and Bluetooth keys, crontabs, journal and the model's saved prompt never touch the
         # clear root. Each is hidden from the system copy by an empty tmpfs, and copied to the encrypted volume
         masks = []
         if passphrase:
+            make_private_places(src)   # (also those no service has made yet: one may, during the copy)
             for where in private_places(src):
                 run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
                 mounted.append(("mount", where))
                 masks.append(where)
+        # This start's temporary files and journal are not copied either: empty folders (the journal is already
+        # among the masks above when encrypted)
+        for where, mode in volatile_places(src):
+            if where not in masks:
+                run(["mount", "-t", "tmpfs", "-o", f"size=1m,mode={mode:o}", "osyr-install-mask", where])
+                mounted.append(("mount", where))
+        # And what services rewrite while they run, copied on its own after the rest (encrypted: the places among
+        # the masks above go to the encrypted part instead)
+        live = [where for where in live_places(src) if where not in masks]
+        for where in live:
+            run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
+            mounted.append(("mount", where))
 
         step("Copying the system (several minutes)")
         entries = sorted(e for e in os.listdir(src) if e not in ("home", "lost+found"))
         copy_tree(src, mnt, entries, "system")
         os.makedirs(f"{mnt}/home", exist_ok=True)
         os.chmod(f"{mnt}/home", 0o755)
+        temp_dirs(mnt)
+        for where in masks + live:
+            run(["umount", where])
+            mounted.remove(("mount", where))
+        for where in live:
+            rel = os.path.relpath(where, src)
+            copy_live(where, os.path.join(mnt, rel),
+                      skip=privstate.DROP_AT_FIRST_MOVE.get(dict(privstate.PLACES).get(rel), ()))
         if passphrase:
-            for where in masks:
-                run(["umount", where])
-                mounted.remove(("mount", where))
             step("Moving wifi and Bluetooth keys, the journal and the model's cache to the encrypted part")
             # (the USB's journal is not this computer's: its folder comes, not what is in it)
             try:

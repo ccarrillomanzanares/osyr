@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: 19c7b000
+commit: 8a9d9847
 ---
 
 ## Porque existe esta peça {#why}
@@ -195,6 +195,8 @@ outro um texto cifrado para a sua chave de cartão e depois um MAC que só quem 
 em `ID_S` (15 s). Depois de a pessoa ter comparado as quatro imagens com esse contacto, `osyr call verify` torna o
 contacto **verificado** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): a chamada seguinte com a
 mesma chave não precisa de comparar; se a chave muda, um aviso fica até voltarem a comparar.
+
+Uma chamada também pode terminar antes de a prova do outro lado ser aceite (`close_out` em `private.py`). Num toque por cartão, depois de existirem as chaves: uma prova errada ou atrasada, ou qualquer outra coisa anómala que chegue antes (uma prova mal formada, uma mensagem selada que não abre: `NOT_SECURE`), dá o alerta de que o outro lado não conseguiu provar quem é. Uma ligação perdida é comunicada juntamente com "A chamada com {who} terminou antes de ser verificada." Se for você a desligar, o aviso é o habitual. Qualquer outro fim, por exemplo o outro lado desligar primeiro, dá apenas essa frase, sem acusar ninguém. Um toque por correio dá-a seja como for que a chamada tenha terminado. Uma chamada que termina antes de existirem as chaves recebe o aviso do costume.
 
 Uma pessoa também pode ter um **link pessoal** (`osyr call mylink`, links `r2.`): um endereço estável que qualquer
 pessoa pode abrir num navegador para lhe tocar. A página faz uma sala nova e toca na caixa de correio do dono

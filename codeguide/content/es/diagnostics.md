@@ -3,7 +3,7 @@ id: diagnostics
 title: "Diagnósticos: trazas, autopruebas e informes de problemas"
 short: Diagnósticos
 summary: Cómo ayuda OSYR cuando algo va mal: la traza que deja cada herramienta, osyr sys y su prueba de hardware, el diagnóstico del ordenador lento, osyr-hwtest, y el informe de problemas y su receptor.
-commit: 1e038eea
+commit: 74600714
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -286,8 +286,7 @@ enviarlo con `osyr-diag --no-screenshots --quick`.
 
 Una prueba muestra cómo trata a las máquinas lentas. La prueba del navegador abre cada página con `open_page`. Si el
 navegador responde `PAGE_NOT_READY` (su motor aún está arrancando), la página suele llegar igualmente, así que
-`read_until` la vuelve a leer durante hasta `READY_WAIT` (150 segundos) hasta que estén las palabras propias de la página. Un navegador que
-no está abierto, una página de error o una página que nunca llega siguen fallando.
+`read_until` la vuelve a leer durante hasta `READY_WAIT` (150 segundos); también se espera a un lector que todavía no contesta (`PAGE_NOT_ANSWERING`). Una página solo cuenta cuando están sus palabras y su dirección es la que se abrió (`there`: el mismo host y una ruta que empieza igual), así la página que se veía antes no puede pasar por ella. Un navegador que no está abierto, una página de error o una página que nunca llega siguen fallando, y un fallo de `web-open` anota además la pista de la respuesta, el único sitio donde algunos errores dicen su motivo.
 
 Las comprobaciones de medios del navegador (`web-video`, `web-audio`) no esperan un tiempo fijo: la del vídeo lee la página de prueba cada 2 segundos hasta que el vídeo lleva 1 segundo (como mucho `MEDIA_WAIT` = 30 segundos), y la del sonido pide a la persona que haga clic en «Play sound» en la página (el navegador solo arranca el sonido tras un clic de verdad), espera el clic como mucho `CLICK_WAIT` = 90 segundos y luego el sonido como mucho `SOUND_WAIT` = 20 segundos («AUDIO blocked» falla al instante; sin clic, o con `--auto`, es `skip`), porque un equipo lento tarda segundos en arrancar el sistema de medios del navegador. Cada detalle del informe se guarda en una sola línea.
 

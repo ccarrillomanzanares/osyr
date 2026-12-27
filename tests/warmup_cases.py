@@ -67,6 +67,19 @@ check("name-per-prompt", n != warmup.slot_name("q.gguf", 5, "b8117", "another pr
 
 # --- A fake llama-server -----------------------------------------------------------------------------------------
 
+class Clock:
+    """The chat's time where the reading speed matters (staged_flow): only the fake server's reads move time(), so a
+    "slow computer" takes exactly what its speed says, however busy this machine is. The rest is the real module."""
+
+    def __init__(self):
+        self.now = time.time()
+
+    def time(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
 class Llama(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     posts, saved, headers_seen = [], {}, []
@@ -76,8 +89,10 @@ class Llama(BaseHTTPRequestHandler):
     slot = []               # the tokens slot 0 holds: a failed restore empties it, as llama-server does
     joins = False           # a text that ends in "}" ends in another token than the same text followed by more
     drop_save = ()          # names whose save breaks the connection (not an HTTP error)
-    tps = None              # reading speed (tokens/s) of a slow computer: a read takes its time (None: at once)
-    stall = {}              # a prompt of this many tokens takes this many seconds more (a piece that is given up)
+    tps = None              # reading speed (tokens/s) of a slow computer: a read moves clock (None: takes no time)
+    clock = None            # the Clock the chat reads while tps is set
+    on_read = None          # called after a read, before its answer (something that happens while the chat reads)
+    stall = {}              # a prompt of this many tokens is not answered until this Event is set (a piece given up)
     reads = []              # the tokens each /completion really read (not those the slot already held)
     recurrent = False       # every prompt read from its first token (the slot taken by another program in between)
 
@@ -152,8 +167,12 @@ class Llama(BaseHTTPRequestHandler):
             read = len(toks) if Llama.recurrent else len(toks) - warmup.common_tokens(Llama.slot, toks)
             Llama.reads.append(read)
             if Llama.tps:
-                time.sleep(read / Llama.tps)
-            time.sleep(Llama.stall.get(len(toks), 0))
+                Llama.clock.now += read / Llama.tps
+            if Llama.on_read:
+                Llama.on_read(toks)
+            if len(toks) in Llama.stall:
+                Llama.stall[len(toks)].wait(120)
+                return   # (the chat gave up; the slot is left as it was: nothing changes under the next start)
             Llama.slot = toks
             return self.j(200, {"content": "", "timings": {"prompt_n": read,
                                                            "prompt_per_second": float(Llama.tps or 5000)}})
@@ -191,7 +210,7 @@ def through_guard():
     old = dict(llamaclient.HOSTS)
     llamaclient.HOSTS["llama.osyr-guard"] = gsock
     try:
-        for _ in range(100):
+        for _ in range(1200):   # (up to 60 s: a busy machine starts it late)
             if os.path.exists(gsock) and os.stat(gsock).st_mode & 0o777 == 0o666:
                 break
             time.sleep(0.05)
@@ -214,7 +233,7 @@ def through_guard():
         llamaclient.HOSTS.clear()
         llamaclient.HOSTS.update(old)
         proc.terminate()
-        proc.communicate(timeout=10)
+        proc.communicate(timeout=60)
         srv.shutdown()
         srv.server_close()
 
@@ -536,6 +555,8 @@ def staged_flow():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Llama)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     old = chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs
+    real_time, chat.time = chat.time, Clock()
+    Llama.clock = chat.time
     knobs = {k: getattr(warmup, k) for k in ("CHUNK", "FIRST_CHUNK", "READ_MIN", "CHUNK_MIN_S", "CHUNK_SLACK")}
     chat.BASE = f"http://127.0.0.1:{server.server_address[1]}"
     chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = (lambda: BASE_TOOLS), (lambda: "sys"), STUBS
@@ -544,7 +565,7 @@ def staged_flow():
 
     def fresh(tps, measured=None, keep=False, **kw):
         Llama.with_tools, Llama.refuse_save, Llama.joins, Llama.drop_save = True, False, False, ()
-        Llama.tps, Llama.stall, Llama.recurrent = tps, {}, False
+        Llama.tps, Llama.stall, Llama.recurrent, Llama.on_read = tps, {}, False, None
         for k, v in kw.items():
             setattr(Llama, k, v)
         Llama.posts[:], Llama.prompts[:], Llama.restored[:], Llama.reads[:] = [], [], [], []
@@ -577,7 +598,7 @@ def staged_flow():
               and len(Llama.prompts) > 3, [len(p) for p in Llama.prompts])
         check("slow-head-traced", "the rest" not in got.get("why", "") and "over the" in got.get("why", "")
               and got.get("read_tps") == 100 and got.get("speed") == "measured" and got.get("read_tokens") == k
-              and got.get("read_tps_real"), got)
+              and got.get("read_tps_real") == 100, got)   # (the Clock: exactly the stand-in's speed)
         check("slow-head-slot-known", chat.LAST_START.get("system") == "sys" and chat.LAST_START.get("first") is None)
         # The next start reads on from the head: the head restored (the whole prefix never saved: not asked for),
         # only the rest read, then saved
@@ -611,7 +632,7 @@ def staged_flow():
         fresh(100, measured=278)
         got = chat.warm_prefix(limit=2.5)
         check("i5-measured-only-corrected", got.get("read_tps") == 278 and got.get("speed") == "measured"
-              and got.get("outcome") in ("stopped", "skipped") and got.get("seconds", 9) <= 2.5 + 0.3
+              and got.get("outcome") in ("stopped", "skipped") and got.get("seconds", 9) <= 2.5
               and got.get("stopped", "").startswith("the rest of the head"), got)
         fresh(100, measured=278)
         for _ in range(3):
@@ -622,15 +643,17 @@ def staged_flow():
 
         # A piece that takes far longer than the speed says is given up (the server stops between batches); the head
         # saved before it stays, and the next start reads on from it
-        warmup.CHUNK_MIN_S, warmup.CHUNK_SLACK = 0.2, 2
+        # (the piece's limit is a real socket timeout: 5 s, so that only the piece held back passes it)
+        warmup.CHUNK_MIN_S, warmup.CHUNK_SLACK = 5, 2
         fresh(1000)
-        Llama.stall = {k + 64: 1.5}
+        held = threading.Event()
+        Llama.stall = {k + 64: held}
         got = chat.warm_prefix(limit=None)
+        held.set()
         st = got.get("stages") or [{}, {}]
         check("piece-timeout-head-kept", got.get("outcome") == "head" and "a piece took over" in got.get("stopped", "")
               and st[0].get("outcome") == "saved" and st[1].get("outcome") == f"stopped at {k}"
               and chat.SAVED.get("head") in Llama.saved and chat.SAVED.get("prefix") is None, got)
-        time.sleep(1.6)   # (the stand-in server finishes the piece it was given)
         fresh(1000, keep=True)
         got = chat.warm_prefix(limit=None)
         check("after-timeout-resumes", got.get("outcome") == "saved" and got.get("from_tokens") == k
@@ -688,16 +711,8 @@ def staged_flow():
               and sum(Llama.reads) == k, got)
         # the question arrives in the middle of the rest: the read stops at the end of the piece it is reading
         fresh(100)
-        box = []
-        t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None)))
-        t.start()
-        for _ in range(400):
-            if any(len(p) > k for p in Llama.prompts):
-                break
-            time.sleep(0.01)
-        chat.AGENT.warm_waiting(None, opened_t)
-        t.join(30)
-        got = box[0] if box else {}
+        Llama.on_read = lambda toks: len(toks) > k and chat.AGENT.warm_waiting(None, opened_t)
+        got = chat.warm_prefix(limit=None)
         stop = (got.get("stages") or [{}, {}])[1].get("outcome", "")
         at = int(stop.rsplit(" ", 1)[-1]) if stop.startswith("stopped at") else -1
         check("waiting-mid-rest-stops", got.get("outcome") == "head" and k < at < got.get("tokens", 0)
@@ -729,6 +744,7 @@ def staged_flow():
         Llama.drop_save, Llama.tps, Llama.stall, Llama.recurrent = (), None, {}, False
         chat.WARM_WAIT["event"].clear()
         chat.BASE, chat.tools_now, chat.system_prompt, chat.AGENT.apps.stubs = old
+        chat.time, Llama.clock, Llama.on_read = real_time, None, None
         server.shutdown()
         server.server_close()
 
@@ -741,18 +757,14 @@ def new_cases(fresh, k, opened_t):
     # session start cancels the old one and no request waits for it
     fresh(100)
     box = []
-    t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None, cancel=chat.WARM_CANCEL[0])))
     chat.AGENT.warmer({"name": "local", "local": True}, True)   # (a fresh cancel Event, as a session start makes)
     t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None, cancel=chat.WARM_CANCEL[0])))
-    t.start()
-    for _ in range(400):
-        if len(Llama.prompts) >= 2:
-            break
-        time.sleep(0.01)
     sess = types.SimpleNamespace(agent=chat.AGENT, provider={"name": "vps", "local": False}, tools=False,
                                  warm=t)
-    core.Session.start_warm(sess)
-    t.join(30)
+    # (the person chooses another provider while the second piece is read)
+    Llama.on_read = lambda toks: len(Llama.prompts) == 2 and core.Session.start_warm(sess)
+    t.start()
+    t.join(60)
     got = box[0] if box else {}
     check("cancel-stops-read", got.get("stopped", "").startswith("not wanted") and sum(Llama.reads) < k
           and sess.warm is None and chat.WARM_CANCEL[0].is_set(), (got, sess.warm))
@@ -777,16 +789,8 @@ def new_cases(fresh, k, opened_t):
           and "head_again" not in got, got)
     head = prefix_only()
     Llama.tps = 100
-    box = []
-    t = threading.Thread(target=lambda: box.append(chat.warm_prefix(limit=None)))
-    t.start()
-    for _ in range(400):
-        if Llama.prompts:
-            break
-        time.sleep(0.01)
-    chat.AGENT.warm_waiting(None, BASE_TOOLS, "sys")
-    t.join(30)
-    got = box[0] if box else {}
+    Llama.on_read = lambda toks: chat.AGENT.warm_waiting(None, BASE_TOOLS, "sys")   # (asked while the head is read)
+    got = chat.warm_prefix(limit=None)
     check("head-again-yields", got.get("outcome") == "restored" and "question" in got.get("head_again", "")
           and sum(Llama.reads) < k and Llama.slot == Llama.saved[chat.SAVED["prefix"]] and head not in Llama.saved,
           got)

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: ccd2d8a5
+commit: af94d714
 ---
 
 ## Porque existe esta peça {#why}
@@ -103,11 +103,24 @@ instalado nunca partilhem uma):
    ou de um ficheiro. O volume pessoal é depois feito com `mkfs.ext4 -O encrypt`, para que a pasta de cada pessoa possa
    mais tarde ter a sua própria chave ([[people-and-homes]]).
 4. **Montar** a raiz nova, o sistema em execução (um [[glossary#bind-mount|bind mount]] vê a raiz sem o que está montado
-   por cima), a [[glossary#esp|ESP]] e o home.
-5. **Esconder os sítios privados.** Se for cifrado, as pastas de wifi, Bluetooth, crontab, journal e cache do modelo são
-   cobertas por um `tmpfs` vazio enquanto o sistema é copiado, e depois preenchidas em `/home/.osyr-state` no volume
-   cifrado com `privstate.fill()`. Assim nunca tocam no disco em claro ([[boot-and-slots#privstate]]).
-6. **Copiar o sistema** com `cp -a`, com uma percentagem. O `/home` da pen não é copiado. As redes wifi da pen são.
+   por cima), a [[glossary#esp|ESP]] e o home. Esse bind mount do sistema em execução é depois tornado privado (`mount --make-private`), para que o que se monte sobre ele a seguir não tape também o sistema em execução.
+5. **Esconder o que a cópia grande não deve levar.** Algumas pastas dessa montagem são cobertas por `tmpfs` vazios (sistemas de ficheiros em memória):
+   - o que pertence só a este arranque: `/tmp`, `/var/tmp` (onde os serviços têm as suas pastas temporárias privadas) e o
+     journal (`VOLATILE_PLACES`). Chegam como pastas vazias, `/tmp` e `/var/tmp` abertas a todos como habitualmente
+     (`temp_dirs()`). Copiá-las falharia: a pasta de um serviço desaparece quando ele para, e o journald muda o nome e
+     apaga os seus ficheiros;
+   - o estado que os serviços em execução reescrevem (`LIVE_STATE`: wifi, Bluetooth, crontabs, a cache do modelo e
+     `/var/lib/osyr`), copiado à parte depois;
+   - se for cifrado, os sítios privados de `privstate.PLACES` (wifi, Bluetooth, crontabs, journal, cache do modelo), que
+     vão para o volume cifrado e nunca para o disco em claro ([[boot-and-slots#privstate]]). Antes,
+     `make_private_places()` cria os que nenhum serviço criou ainda, para que fiquem todos escondidos; uma ligação ou um
+     ficheiro no caminho interrompe a instalação.
+6. **Copiar o sistema** com `cp -a`, com uma percentagem. O `/home` da pen não é copiado. Depois as máscaras são retiradas
+   e `copy_live()` copia as pastas de estado uma a uma; se for cifrado, `privstate.fill()` põe as privadas em
+   `/home/.osyr-state`. Assim as redes wifi da pen são mantidas. Nos dois casos, uma pasta em que um ficheiro desapareceu
+   ou foi substituído durante a cópia é copiada de novo, com no máximo `VANISH_TRIES` tentativas no total (3, em
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Os prompts guardados do modelo não são
+   copiados: a sua pasta chega vazia. Qualquer outro erro de cópia interrompe a instalação.
 7. **Fazer a primeira pessoa** dentro do sistema novo (`first_person()`, com `chroot`): remove a conta `osyr` da pen,
    cria a pasta de estado e chama `people.create_account()` com `admin=True`. Isso cria a conta, a pasta pessoal
    cifrada e a [[glossary#recovery-phrase|frase de recuperação]]. A pessoa escreveu ela própria esta palavra-passe, por

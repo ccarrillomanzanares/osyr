@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: b10653e7
+commit: 3de3bd11
 ---
 
 ## Why this piece exists {#why}
@@ -110,11 +110,24 @@ share one):
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (see below), the passphrase in key slot 0 and the [[glossary#recovery-key|recovery key]] in slot 1, both
    through a pipe, never a command line or a file. The home volume is then made with `mkfs.ext4 -O encrypt`, so that
    each person's folder can get its own key later ([[people-and-homes]]).
-4. **Mount** the new root, the running system (a [[glossary#bind-mount|bind mount]] sees the root without what is mounted on top of it), the [[glossary#esp|ESP]] and the home.
-5. **Hide the private places.** If encrypted, the wifi, Bluetooth, crontab, journal and model-cache folders are covered by an empty
-   `tmpfs` while the system is copied, and then filled into `/home/.osyr-state` on the encrypted volume with
-   `privstate.fill()`. So they never touch the clear disk ([[boot-and-slots#privstate]]).
-6. **Copy the system** with `cp -a`, with a percentage. The USB's `/home` is not copied. The USB's wifi networks are.
+4. **Mount** the new root, the running system (a [[glossary#bind-mount|bind mount]] sees the root without what is mounted on top of it), the [[glossary#esp|ESP]] and the home. The bind of the running system is then made private (`mount --make-private`), so that what is mounted on it next does not cover the running system too.
+5. **Hide what the big copy must not take.** Folders of that bind are covered by empty `tmpfs` mounts (file systems in memory):
+   - what belongs to this start only: `/tmp`, `/var/tmp` (where services have their private temporary folders) and the
+     journal (`VOLATILE_PLACES`). They arrive as empty folders, `/tmp` and `/var/tmp` open to everyone as usual
+     (`temp_dirs()`). Copying them would fail: a service's folder goes when it stops, and journald renames and deletes
+     its files;
+   - the state that running services rewrite (`LIVE_STATE`: wifi, Bluetooth, crontabs, the model's cache and
+     `/var/lib/osyr`), which is copied on its own afterwards;
+   - if encrypted, the private places of `privstate.PLACES` (wifi, Bluetooth, crontabs, journal, model cache), which go
+     to the encrypted volume and never to the clear disk ([[boot-and-slots#privstate]]). `make_private_places()` first
+     creates those that no service has made yet, so that all are hidden; a link or a file in their way stops the
+     installation.
+6. **Copy the system** with `cp -a`, with a percentage. The USB's `/home` is not copied. The masks are then removed and
+   `copy_live()` copies the state folders one by one; encrypted, `privstate.fill()` puts the private ones into
+   `/home/.osyr-state` instead. The USB's wifi networks are thus carried over. In both, a folder in which a file
+   vanished or was replaced during the copy is copied again, `VANISH_TRIES` tries in all at most (3, in
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). The model's saved prompts are not
+   copied: their folder arrives empty. Any other copy error stops the installation.
 7. **Make the first person** inside the new system (`first_person()`, with `chroot`): it removes the USB's `osyr` account,
    makes the state folder, and calls `people.create_account()` with `admin=True`. That makes the account, the encrypted home and
    the [[glossary#recovery-phrase|recovery phrase]]. The person typed this password themself, so the key file's `must_change` stays off (unlike

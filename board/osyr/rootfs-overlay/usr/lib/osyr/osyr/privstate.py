@@ -42,7 +42,11 @@ FLUSHED = "/run/systemd/journal/flushed"                 # journald writes to /v
 # rewrites or empties that slot). Its content is the slot's letter: nothing personal.
 OTHER_SLOT_MARK = "/var/lib/osyr/private-state-other-slot"
 # Not moved in at the first start, deleted: the model's saved prompts (hundreds of MB; made again when needed)
+# (nor copied by osyr-install: the folder comes, empty)
 DROP_AT_FIRST_MOVE = {"llama-cache": ("slots",)}
+# Copying a place while its services go on: a file listed a moment ago may have been renamed over or deleted. The
+# whole folder is then copied again, this many times at most, after this pause (seconds).
+VANISH_TRIES, VANISH_PAUSE = 3, 1.0
 # (the place on the root, its name in the store)
 PLACES = [("var/lib/iwd", "iwd"), ("var/lib/bluetooth", "bluetooth"), ("var/spool/cron", "cron"),
           ("var/log/journal", "journal"), ("var/cache/private/osyr-llama", "llama-cache")]
@@ -161,6 +165,18 @@ def merge(src, dst, differ=None, skip=(), rel=""):
     return n
 
 
+def merge_live(src, dst, skip=()):
+    """merge() into an empty folder while the services of src go on: again from the start when a file vanishes."""
+    for left in reversed(range(VANISH_TRIES)):
+        try:
+            return merge(src, dst, skip=skip)
+        except FileNotFoundError:
+            if not left:
+                raise
+            empty(dst)
+            time.sleep(VANISH_PAUSE)
+
+
 def empty(path):
     """Removes what is in a folder (not the folder), never following a link."""
     for name in os.listdir(path):
@@ -214,7 +230,7 @@ def store_problem(store, owner=0):
 def fill(src_root, store, names_without_contents=(), owner=0, mode_from=None):
     """osyr-install: makes the store on the new encrypted volume from the places of src_root (the USB's system).
     A place in names_without_contents gets its folder and not what is inside (the USB's journal is not this
-    computer's). mode_from: where to take each folder's owner and mode when src_root is masked (the real system).
+    computer's), and the folders of DROP_AT_FIRST_MOVE arrive empty. mode_from: where to take each folder's owner and mode when src_root is masked (the real system).
     Returns [names filled]."""
     problem = store_problem(store, owner)
     if problem:
@@ -230,7 +246,7 @@ def fill(src_root, store, names_without_contents=(), owner=0, mode_from=None):
         if os.path.isdir(meta) and not os.path.islink(meta):
             _same_owner_and_mode(os.lstat(meta), dst)
         if name not in names_without_contents and os.path.isdir(src) and not os.path.islink(src):
-            merge(src, dst)
+            merge_live(src, dst, skip=DROP_AT_FIRST_MOVE.get(name, ()))
         done.append(name)
     return done
 

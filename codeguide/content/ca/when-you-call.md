@@ -2,7 +2,7 @@
 id: when-you-call
 title: Què passa quan fas una trucada privada
 summary: De «truca l'Ana» a la seva veu: la sala al servidor de trucades, l'enllaç per correu, les claus i el codi de verificació, l'ajudant de mitjans i el repetidor.
-commit: f709b45d
+commit: 8a9d9847
 ---
 
 Aquest recorregut és una **trucada privada 1:1** iniciada amb `osyr call private`, tal com ho fa l'assistent quan dius «truca l'Ana». Una trucada de telèfon ([[glossary#sip|SIP]]) és un camí diferent ([[calls]]). Els nombres de sota són en
@@ -31,7 +31,7 @@ l'ordre en què passen les coses; els noms en negreta són els programes que tre
 7. **El teu costat (a)**, a `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fa una consulta llarga a `room.recv`. Respon **hello** amb una clau pública [[glossary#x-wing|X-Wing]] nova. L'Ana l'encapsula i envia **reveal** i **confirm**; tu comproves el commit, desencapsules i envies el teu **confirm**
    (`Caller` i `Guest` a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Tots dos costats deriven les mateixes claus. El primer esdeveniment és `code`: es trien **quatre imatges** a partir d'un hash de la sala, la teva clau pública i el nonce d'ella. `Session.tell_code()` les mostra en un avís i les diu en veu alta al teu
-   ordinador (tret que ho hagis apagat amb `osyr call say-code off`). Si has trucat a una targeta amb una clau provada, les imatges esperen la **prova d'identitat** (`id` i `idok`, 15 s com a màxim); un contacte que has verificat abans obté «verified contact» (contacte verificat) en comptes d'això. Tu i l'Ana us dieu les imatges. Amb una targeta, els dos costats calculen també una **clau de toc del parell** amb el mateix intercanvi; es guarda només per a un contacte verificat i és el que permet a l'ordinador de l'Ana refiar-se d'una invitació posterior per correu ([[calls#ring-mode]]).
+   ordinador (tret que ho hagis apagat amb `osyr call say-code off`). Si has trucat a una targeta amb una clau provada, les imatges esperen la **prova d'identitat** (`id` i `idok`, 15 s com a màxim); un contacte que has verificat abans obté «verified contact» (contacte verificat) en comptes d'això. Si la trucada acaba abans que s'accepti la prova de l'altre costat, l'avís depèn del motiu: una advertència si la prova és errònia, arriba tard o està mal formada; si no, normalment que la trucada ha acabat abans de comprovar qui era; i l'avís de sempre si penges tu ([[calls#rings]]). Tu i l'Ana us dieu les imatges. Amb una targeta, els dos costats calculen també una **clau de toc del parell** amb el mateix intercanvi; es guarda només per a un contacte verificat i és el que permet a l'ordinador de l'Ana refiar-se d'una invitació posterior per correu ([[calls#ring-mode]]).
 
 ## Fer el so {#sound}
 

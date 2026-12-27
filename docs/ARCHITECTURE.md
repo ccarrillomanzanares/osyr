@@ -162,6 +162,15 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **Accounts.** A person is an account in the group `osyr-people` with a home of mode 0700 and their own subuid and
   subgid ranges; an administrator is a person who is also in `wheel`. `osyr people` (`lib/people.py`) adds, removes,
   lists them, makes them administrators and resets a forgotten password through a root helper, `osyr-people-root`, called with `sudo` and the administrator's password.
+  `osyr-install` copies the running system without what belongs to this start only: `/tmp`, `/var/tmp` (the
+  services' private temporary folders), the journal and the model's saved prompts arrive as empty folders. The state
+  that services rewrite while they run (iwd, Bluetooth, crontabs, the model's cache, `/var/lib/osyr`) is copied
+  folder by folder after the rest (to the encrypted part those that belong there), and a folder in which a file
+  vanished is copied again, three tries in all. Meanwhile an empty tmpfs hides all these from the big copy, on a
+  private bind of `/`. Any other copy error stops the installation. With encryption, a folder that belongs to the
+  encrypted part and does not exist yet on the USB system is made (empty, there too) before it is hidden, so that
+  what a service writes there during the copy never reaches the clear root. Still in the big copy: CUPS's state, the
+  vision model's shader cache, `/etc`; and `/var/lib/osyr/src` (a git clone) can change for longer than the tries.
   The first person is made by `osyr-install` from a user name and a password (the USB stick's account and home are
   not copied to the disk: the first person starts with an empty home). The agent may list people and nothing else (the chat's
   refused list and the shell classifier: `USER_ONLY`).

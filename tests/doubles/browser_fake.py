@@ -264,6 +264,13 @@ def serve(url):
                 f.write(json.dumps({"page": int(os.environ.get("FAKE_PAGE_NUMBER") or 1)}).encode() + b"\n")
                 f.flush()
                 for line in f:
+                    if os.environ.get("FAKE_REQUESTS"):   # (what reaches the page: the op, "!" when it acts)
+                        got = json.loads(line)
+                        with open(os.environ["FAKE_REQUESTS"], "a") as fh:
+                            fh.write(json.dumps(got.get("op") + ("!" if "ticket" in got else "")) + "\n")
+                    # (a reader kept busy: the operations named here are not answered for a long time)
+                    if json.loads(line).get("op") in os.environ.get("FAKE_SILENT_OPS", "").split(","):
+                        time.sleep(60)
                     with page.lock:
                         try:
                             out = page.handle(json.loads(line))

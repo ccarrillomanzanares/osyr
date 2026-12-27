@@ -487,6 +487,16 @@ Both then prove they hold their card's key, inside the call's sealed signalling,
 - the helper gets the media keys only once the other's `mac` checks; a wrong one, or none within 15 s, ends the call
   (`IDENTITY_FAILED`). Only the holder of the card's seed can open `ct`, and `K` depends on `th`, so the proof is bound
   to this call and to the check code the two people compare: confirming the emoji once vouches for that card key.
+- a call can also end before the other's proof is read: its hang-up or `bye` (handled before the proof), or a
+  `room.end`, which empties the room's queues (a wrong proof not yet read is lost with them). Whoever wants to avoid the
+  warning can always do this, so once the keys exist such a call is never shown as a plain end or a bare code: "The call
+  with Ana ended before it was verified." (no accusation). On a card ring: `CONNECTION_LOST` says both ("The connection
+  was lost and could not be restored." and that sentence; a `bye` with `lost` is the other side's claim);
+  `IDENTITY_FAILED` keeps its warning, and `NOT_SECURE` (something wrong did arrive: a proof of the wrong size, a
+  message that does not open, a signal before the proof) shows the same warning, with its reason and trace unchanged;
+  after the person's own hang-up, the plain end notice. A ring by mail says the sentence however it ended (5.10). A call
+  that ends before the keys (no check code yet) is shown as before: the ring notice had already said "Private call from
+  Ana (not yet proven to be their key)".
 The check code (5.3 step 6) is unchanged, so the page's bytes are too; a link call (a browser guest) sends no `id`.
 
 ### 5.7 The personal call link (v0.54.0)

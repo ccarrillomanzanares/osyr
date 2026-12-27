@@ -1524,12 +1524,19 @@ class Session:
             h["via"] = self.via
         store.add_history(h)
         unproven = self.peer.id_outcome() == "missing" and self.code is not None
-        if self.via == "mail" and unproven:
-            # a ring by mail that ended, for whatever reason, before the other side's proof came: no accusation
-            # (nothing wrong arrived), the call just was not verified
-            self.notice(words("n_end"), words("mr_ended_unverified", who=self.name), "osyr-call-private")
-        elif self.reason == "IDENTITY_FAILED":
-            self.notice(words("n_fail"), words("identity_fail", who=self.name or words("unknown")), "osyr-call-private")
+        who = self.name or words("unknown")
+        if unproven and self.via != "mail" and self.reason == "CONNECTION_LOST":
+            # both facts: it was the connection, and the other side was not verified (a hostile bye can claim "lost")
+            self.notice(words("n_fail"), words("lost") + " " + words("mr_ended_unverified", who=who), "osyr-call-private")
+        elif unproven and (self.via == "mail" or self.reason not in ("IDENTITY_FAILED", "NOT_SECURE", "ended")):
+            # the call ended before the other side's proof came: no accusation, but say it was not verified, or an
+            # impostor that ends first would leave only "call ended". A ring by mail says it however it ended; any
+            # other ring also has, above and below, the lost connection, the warning and the person's own hang-up
+            self.notice(words("n_end"), words("mr_ended_unverified", who=who), "osyr-call-private")
+        elif self.reason == "IDENTITY_FAILED" or (unproven and self.reason == "NOT_SECURE"):
+            # (NOT_SECURE before the proof: something wrong DID arrive, a malformed proof or a message that does not
+            # open; the reason and the trace stay, only the notice is the warning)
+            self.notice(words("n_fail"), words("identity_fail", who=who), "osyr-call-private")
         elif self.reason == "CONNECTION_LOST":
             self.notice(words("n_fail"), words("lost"), "osyr-call-private")
         elif not ok:

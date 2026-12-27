@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Avvio, GRUB e i due slot del sistema
 short: Avvio e slot A/B
 summary: Cosa gira tra il pulsante di accensione e l'accesso: GRUB che sceglie lo slot A o B, il kernel, systemd e i servizi che preparano il disco e lo stato della macchina.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -120,7 +120,7 @@ Cosa fa `setup()` per ogni posto:
 
 Quando qualcosa è stato spostato, `mark_other_slot()` scrive la lettera dell'altro slot in `/var/lib/osyr/private-state-other-slot`, così `osyr security status` può dire che l'altro slot potrebbe contenere ancora copie in chiaro ([[security-hardening]]). I fallimenti vengono detti nel journal, contati, e non fermano mai l'avvio.
 
-L'installatore usa `fill()` per creare l'archivio dal sistema della chiavetta prima del primo avvio, così nulla di sensibile tocca mai il disco in chiaro ([[install-and-first-start]]).
+L'installatore usa `fill()` per creare l'archivio dal sistema della chiavetta prima del primo avvio, così nulla di sensibile tocca mai il disco in chiaro ([[install-and-first-start]]). I posti che nessun servizio ha ancora creato vengono creati prima, e la cartella del journal e i prompt salvati del modello arrivano vuoti ([[install-and-first-start#steps]]).
 
 ## zram: memoria compressa {#zram}
 

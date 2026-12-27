@@ -837,11 +837,16 @@ ask (`editkeys.fresh`; keys that do not stop for 5 seconds are a no); a paste at
 was waiting themselves). The start-up window (`osyr-console`) does it before its question, where a paste waits for
 Enter, and before the shell it opens when the first start is left unfinished. The call window takes "y = verify", a
 group's admit or deny and remove only for the question and the list on the screen: when they change, answers that wait
-are dropped, and hang up and mute are kept. The quiet time is 150 ms. The floating prompt's questions keep the vault's
+are dropped, and hang up and mute are kept. The quiet time is 350 ms (`editkeys.QUIET`; `osyr-diag`'s shell reader has
+the same), and the rule is that it stays longer than the keyboard's repeat delay (`repeat_delay 300` in
+`etc/sway/config`; the console's is 250 ms), with a margin for a late terminal: a key pressed just before a question
+and still held is silent until its first repeat, and Enter held that way would take a `[Y/n]`'s yes. No OSYR setting
+changes the delay; a person who sets a longer one by hand in their own sway folder, or types over SSH from a computer
+with a longer one, is outside this guard. The floating prompt's questions keep the vault's
 rule (one letter pressed alone). Not covered: a paste made at the call window's question itself (plain lines, its own
 line break answers). A paste or a key that begins after a password prompt is on the screen answers that prompt; what
 is left of it (a second line for "Repeat it") is dropped before the next one, unless it arrives after that one. Also
-a key held from before a question whose repeat starts after the 150 ms; the
+a key held from before a question whose repeat starts after the 350 ms (a delay set longer by hand); the
 typed-back recovery phrase (a stale line cannot know it). What stays: text pasted while another
 program runs in a terminal goes to that program, and what it leaves unread runs when the shell's prompt returns; a
 shell that is not OSYR's (a box's `sh`, a remote computer's) and a program with a question of its own follow their own
@@ -1362,7 +1367,15 @@ account. What protects what:
   never from what the caller says.
 - **Verified contacts** (CALLS-PLAN.md 5.6, 7.7). In an OSYR-to-OSYR ring each side also proves it holds the key of its
   call card: an X-Wing encapsulation to the other's card key, sealed, and a MAC over this call's transcript and both
-  card keys; no media until it checks, and a wrong or missing proof ends the call (`IDENTITY_FAILED`). Before this, a
+  card keys; no media and no media keys go to the helper until it checks. A proof that arrives wrong, or none within
+  15 s, ends the call with the warning that the other side could not prove who it is (`IDENTITY_FAILED`); so does
+  anything wrong that arrives before the proof (a proof of the wrong size, a message that does not open, a signal
+  ahead of the proof: `NOT_SECURE`). The other side can also end the call before the proof is read (it hangs up, or
+  ends the room, which empties what was not yet read): there is nothing to accuse, and the notice says the call ended
+  before it was verified, after saying that the connection was lost when that is the reason given (the other side can
+  claim it); after the person's own hang-up it is the plain end notice. A call that ends before the keys exist (no
+  check code yet) is shown as before, plain: the ring notice had already said the name was not proven ("Private call
+  from Ana (not yet proven to be their key)"). A ring by mail says "before it was verified" however it ended. Before the proof existed, a
   person holding your card could ring you showing the name of a contact whose card they also had. After the person
   confirms the emoji (window `y`, or `osyr call verify <name>`, which asks them: CONFIRM_REQUIRED bound to the call),
   the contact's key fingerprint is kept in `~/.config/osyr/call/secrets/verified.json` (0600, a secret zone, not
