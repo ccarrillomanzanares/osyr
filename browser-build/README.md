@@ -101,7 +101,17 @@ itself (preferences, folders, languages); policies from both places; extension s
 round trip; no file of Mozilla's branding folders anywhere in the package; no "Firefox"/"Mozilla" in our brand files.
 
 `check/profile_compat.py`, by hand: a profile made with Mozilla's own build (bookmark, history, cookie, password,
-tabs, a signed extension) is opened with ours.
+tabs, a signed extension, and an unsigned one installed by policy) is opened with ours. Run it in the build container:
+
+    sudo docker run --rm --init --name osyr-browser-build -v WORKDIR:/work -v $PWD/browser-build:/recipe:ro \
+      osyr-browser-build python3 -I -B /recipe/check/profile_compat.py /work/<Mozilla's firefox folder> \
+      /work/out/<package> /work/compat
+
+Result on 153.9.0esr (27 December 2026): everything is kept and it opens with no "older version" refusal (only the
+major version is compared; the other build id just rebuilds the caches). **One thing for the image to do:** the
+unsigned extension that the old policy installed **inside the profile** keeps working at first, hides the copy in
+`browser/extensions/`, and is disabled at the browser's daily signature check, leaving no extension at all. Delete
+`<profile>/extensions/<id>.xpi` when moving a profile to this browser; then the copy in the folder is used.
 
 ## Languages
 
@@ -111,7 +121,37 @@ used: they carry Firefox's name. Our own About sentence is in English in every l
 
 ## Marks that remain
 
-MARKS
+Measured on 153.9.0esr (`marks.txt` of each build lists every line). No file of Mozilla's branding folders is in the
+package, and no brand name of ours is Firefox or Mozilla. What a person can still see or meet:
+
+**Said on purpose:** "based on Mozilla Firefox ESR source code, not associated with or endorsed by Mozilla" (About,
+about:license); the licences and about:credits (Mozilla's names and links).
+
+**Texts** (all languages): "Firefox" in three places that mean Mozilla's product: importing data from Firefox, "get
+Firefox for Android/iOS" (sync, which is off), USB debugging of Firefox on a phone. "Mozilla" in: certificate texts
+("the Mozilla CA store"), add-on and extension blocking messages ("violates Mozilla's policies"), "official extension
+created by Mozilla", the OpenH264 plugin's description, "suggestions from Mozilla" (off), "other protection tools
+from Mozilla", two thank-you lines of onboarding (off), "Mozilla content" among process types, about:support's
+"Mozilla location service key", "The Book of Mozilla" (about:mozilla), names of bookmark strings no longer used.
+Product names kept as they are: Mozilla Thunderbird, Fakespot by Mozilla.
+
+**Labels and names:** "Extended Support Release" in About; the font `TwemojiMozilla.ttf` (Twemoji Mozilla, the emoji
+font); `Mozilla/5.0 ... Firefox/153.0` in the User-Agent (wanted); strings inside `libxul.so` and libraries named
+`libmoz*`; built-in extensions with `@mozilla.org` ids (new tab, web compatibility...); the application id is
+Firefox's (extensions and addons.mozilla.org depend on it); `/usr/lib/mozilla` and `~/.mozilla` for native messaging.
+
+**Services and links that stay Mozilla's:** addons.mozilla.org (extension search and updates, its pages say
+Firefox), Remote Settings (certificate and add-on block lists, tracking protection lists), some "learn more" links to
+support.mozilla.org, about:studies and about:telemetry (empty). The default search engines carry the partner codes of
+Mozilla's search configuration: **searches may be counted as Firefox's** (to decide: our own search policy).
+
+**Artwork:** the 91 files of `artwork.txt` are replaced. Other Mozilla drawings without a fox or a logo stay (for
+example the page illustration of about:license). Images with other names that showed a fox would not be detected.
+The new-tab page and pages that only appear after sign-in or long use were not looked at (headless, the new-tab page
+is blank with Mozilla's own build too).
+
+**Source:** the MPL asks that the changed source be available to whoever gets the program: this folder plus Mozilla's
+tarball is that source. It must be published with the first image that carries the browser (to check).
 
 ## Times
 

@@ -111,7 +111,9 @@ step "build"
 export MOZ_BUILD_DATE=$(date -u +%Y%m%d%H%M%S)   # one build id in the program and in application.ini
 t=$(date +%s)
 run=(./mach --no-interactive build)
-[ -n "${PGO:-}" ] && run=(xvfb-run -a -s "-screen 0 1280x1024x24" "${run[@]}")
+# PGO runs the instrumented browser, which refuses to start as root with somebody else's HOME
+[ -n "${PGO:-}" ] && run=(env HOME=/root CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup"
+                          xvfb-run -a -s "-screen 0 1280x1024x24" "${run[@]}")
 "${run[@]}" > /work/logs/build.log 2>&1 || { grep -E -B5 -A20 'error(\[|:)' /work/logs/build.log | head -80; tail -30 /work/logs/build.log; exit 1; }
 t_build=$(( $(date +%s) - t ))
 echo "TIME build $t_build"
