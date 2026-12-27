@@ -4290,9 +4290,11 @@ it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code 
 `tests/vm-checks.sh`: a login after the lock ends with a healthy WirePlumber (`home-sound-state-after-unlock`), and
 [sound] no longer passes on an unreadable journal. Not run in a VM; not confirmed that the report's machine restarted it.
 
-## v0.76.1: fixes only (27 Dec 2026, `next-77`)
+## v0.77.0 in preparation: the first fixes (27 Dec 2026, `next-77`)
 
-A fix version (docs/VERSIONING.md: nothing new to use). Besides the two sections above (the browser's time limit, the
+Prepared as v0.76.1, which was cancelled and never published: these fixes ship in v0.77.0, not released yet. The plan
+for the rest of v0.77.0 (cog removed, Firefox the only browser) is [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md);
+nothing of it is built. Besides the two sections above (the browser's time limit, the
 sound check):
 
 - **Installer** (`night-77`): the copy leaves out this start's temporary folders and journal; the state services
