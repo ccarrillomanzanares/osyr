@@ -1122,6 +1122,144 @@ def review_cases():
           and carry.FIRSTBOOT_FLAG not in files_under(home), res)
 
 
+# --- the system copy while the running system goes on (install() with pretend mounts, the real cp) ----------------------
+
+PRIVATE = "systemd-private-0123456789abcdef-osyr-llama-wake.service-sGcf8U"
+
+# A cp that fails as the real one did when a private folder vanished between its listing and its reading (the folder
+# goes, the message is cp's own), or with the error FAKE_CP_ERROR names; everything else is the real cp
+FAKE_CP = """#!/bin/sh
+err="$FAKE_CP_ERROR"
+dst=""; for a in "$@"; do dst="$a"; done
+for a in "$@"; do
+    [ "$a" = "$dst" ] && continue
+    case "$a" in -*) continue ;; esac
+    gone=$(find "$a/" -name 'systemd-private-*' -prune -print 2>/dev/null | head -n 1)
+    [ -n "$gone" ] && { rm -rf "$gone"; err="cp: cannot stat '$gone': No such file or directory"; }
+done
+REAL_CP "$@"
+rc=$?
+[ -n "$err" ] && { echo "$err" >&2; exit 1; }
+exit $rc
+"""
+
+
+def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=False):
+    """install() over folders: mounts are pretended (a bind is a link; a tmpfs moves the folder aside and leaves an
+    empty one of its mode until umount). Returns (error or None, target, source, commands)."""
+    base = os.path.join(TMP, f"copy-{name}")
+    source, work = os.path.join(base, "running"), os.path.join(base, "work")
+    os.makedirs(base)
+    write(source, "etc/fstab", "")
+    write(source, "etc/passwd", "root:x:0:0::/root:/bin/sh\n")
+    write(source, "etc/group", "root:x:0:\n")
+    os.makedirs(os.path.join(source, "etc/osyr"))
+    write(source, "usr/bin/tool", "a system file")
+    write(source, "var/lib/osyr/keep", "a file that matters")
+    write(source, "var/tmp/leftover", "temporary")
+    write(source, f"var/tmp/{PRIVATE}/tmp/x", "private")
+    write(source, f"tmp/{PRIVATE}/tmp/x", "private")
+    write(source, "var/log/journal/abc/system.journal", "J1")
+    for rel in ("var/tmp", "tmp"):
+        os.chmod(os.path.join(source, rel), 0o1777)
+    if unreadable:
+        os.chmod(write(source, "usr/bin/broken", "x"), 0)
+    commands, moved = [], {}
+
+    def fake_run(args, input=None):
+        commands.append(args)
+        if args[0] != "mount" and args[0] != "umount":
+            return ""
+        where = args[-1]
+        if args[1:2] == ["--bind"] and args[2] == source:
+            os.rmdir(where)
+            os.symlink(source, where)
+        elif "tmpfs" in args and where.startswith(f"{work}/src/"):
+            moved[where] = os.path.join(base, f"aside-{len(moved)}")
+            os.rename(where, moved[where])
+            os.mkdir(where)
+            os.chmod(where, int(args[args.index("-o") + 1].split("mode=")[1], 8))
+        elif args[0] == "umount" and where in moved:
+            os.rmdir(where)
+            os.rename(moved.pop(where), where)
+        return ""
+
+    real_unmount = inst.unmount_all
+
+    def fake_unmount(mounted):
+        real_unmount(mounted, lambda argv: (fake_run(argv), subprocess.CompletedProcess(argv, 0, "", ""))[1])
+
+    names = ("run", "unmount_all", "free_disk", "partition", "blkid", "install_grub", "luks_format", "WORK", "NO_IDLE")
+    keep = {n: getattr(inst, n) for n in names}
+    path, info = os.environ["PATH"], inst.INSTALL_INFO
+    real_fill = privstate.fill   # (the store is root's on a real disk: mine here)
+    privstate.fill = lambda *a, **k: real_fill(*a, owner=ME, **k)
+    fakes = os.path.join(base, "fake-bin")
+    write(fakes, "cp", FAKE_CP.replace("REAL_CP", shutil.which("cp")), 0o755)
+    inst.run, inst.unmount_all = fake_run, fake_unmount
+    inst.free_disk = lambda d: None
+    inst.partition = lambda p, size: (0x1234, ("p1", "p2", "p3", "p4"))
+    inst.blkid = lambda dev, tag: "uuid-" + dev
+    inst.install_grub = lambda *a: None
+    inst.luks_format = lambda *a: None
+    inst.WORK, inst.NO_IDLE = work, os.path.join(base, "no-idle")
+    inst.INSTALL_INFO = "/etc/osyr/install.conf"
+    if vanish or cp_error:
+        os.environ["PATH"] = fakes + os.pathsep + path
+        os.environ["FAKE_CP_ERROR"] = cp_error
+    error = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            inst.install({"name": "vdz", "path": "/dev/vdz", "size": str(64 * 10 ** 9), "model": "M"},
+                         "tea kettle river lamp" if encrypted else None, source=source)
+    except inst.InstallError as e:
+        error = str(e)
+    finally:
+        os.environ["PATH"] = path
+        os.environ.pop("FAKE_CP_ERROR", None)
+        for n, v in keep.items():
+            setattr(inst, n, v)
+        inst.INSTALL_INFO = info
+        privstate.fill = real_fill
+    check(f"copy-{name}-unmounted", not moved, moved)
+    return error, f"{work}/target", source, commands
+
+
+def copy_cases():
+    for enc in (False, True):
+        tag = "encrypted" if enc else "plain"
+        um = os.umask(0o077)
+        try:
+            error, target, source, commands = run_install(tag, encrypted=enc)
+        finally:
+            os.umask(um)
+        check(f"copy-{tag}-installs", error is None, error)
+        for rel in ("tmp", "var/tmp"):
+            d = os.path.join(target, rel)
+            check(f"copy-{tag}-{rel}-empty-1777", os.path.isdir(d) and os.listdir(d) == []
+                  and stat.S_IMODE(os.stat(d).st_mode) == 0o1777, os.path.isdir(d) and os.listdir(d))
+        check(f"copy-{tag}-journal-empty", os.listdir(os.path.join(target, "var/log/journal")) == [])
+        check(f"copy-{tag}-the-rest-copied", os.path.isfile(os.path.join(target, "usr/bin/tool"))
+              and os.path.isfile(os.path.join(target, "var/lib/osyr/keep")))
+        check(f"copy-{tag}-running-system-untouched", os.path.isfile(os.path.join(source, f"var/tmp/{PRIVATE}/tmp/x"))
+              and os.path.isfile(os.path.join(source, "var/log/journal/abc/system.journal")))
+        private = [i for i, c in enumerate(commands) if c[:2] == ["mount", "--make-private"]]
+        masked = [i for i, c in enumerate(commands) if "tmpfs" in c and "/src/" in c[-1]]
+        check(f"copy-{tag}-src-private-before-any-mask", private and masked and private[0] < min(masked), commands)
+        check(f"copy-{tag}-each-place-masked-once", len(masked) == len({commands[i][-1] for i in masked}))
+    error = run_install("vanishes", vanish=True)[0]
+    check("copy-private-folder-vanishing-does-not-fail", error is None, error)
+    # a real failure still stops the installation, with cp's words
+    for name, said in (("disk-full", "cp: error writing 'x': No space left on device"),
+                       ("missing-file", "cp: cannot stat 'usr/bin/tool': No such file or directory"),
+                       ("io-error", "cp: error reading 'x': Input/output error")):
+        error = run_install(name, cp_error=said)[0]
+        check(f"copy-{name}-still-fails", error is not None and error.startswith("copy failed: ") and said in error, error)
+    if os.getuid() != 0:
+        error = run_install("unreadable", unreadable=True)[0]
+        check("copy-unreadable-file-still-fails", error is not None and "copy failed" in error and "broken" in error, error)
+
+
 def main():
     passphrase_cases()
     recovery_cases()
@@ -1134,6 +1272,7 @@ def main():
     person_cases()
     carry_cases()
     review_cases()
+    copy_cases()
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
     return 1 if FAILED else 0
 

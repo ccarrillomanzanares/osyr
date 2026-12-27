@@ -162,6 +162,9 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
 - **Accounts.** A person is an account in the group `osyr-people` with a home of mode 0700 and their own subuid and
   subgid ranges; an administrator is a person who is also in `wheel`. `osyr people` (`lib/people.py`) adds, removes,
   lists them, makes them administrators and resets a forgotten password through a root helper, `osyr-people-root`, called with `sudo` and the administrator's password.
+  `osyr-install` copies the running system without what belongs to this start only: `/tmp`, `/var/tmp` (the
+  services' private temporary folders) and the journal arrive as empty folders (an empty tmpfs hides each from the
+  copy, on a private bind of `/`). Any other copy error stops the installation.
   The first person is made by `osyr-install` from a user name and a password (the USB stick's account and home are
   not copied to the disk: the first person starts with an empty home). The agent may list people and nothing else (the chat's
   refused list and the shell classifier: `USER_ONLY`).

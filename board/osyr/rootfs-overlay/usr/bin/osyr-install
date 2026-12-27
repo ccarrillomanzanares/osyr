@@ -78,6 +78,11 @@ EASY_RUNS = ("0123456789", "abcdefghijklmnopqrstuvwxyz", "qwertyuiop", "asdfghjk
              "qwertzuiop")
 NO_IDLE = "/run/osyr/no-idle"
 HOME_OPTIONS = "defaults,nosuid,nodev"
+# Folders of the running system whose contents belong to this start only, with the mode of the empty folder the new
+# system gets. They are hidden from the system copy: a service's private temporary folder goes away when the service
+# stops, and journald renames and deletes its files, so cp failed on what had vanished between its listing and its
+# reading, and the whole installation with it (v0.76.0, osyr-llama-wake.service in /var/tmp).
+VOLATILE_PLACES = (("tmp", 0o1777), ("var/tmp", 0o1777), ("var/log/journal", 0o755))
 
 sys.path.insert(0, "/usr/lib/osyr")
 if __name__ == "__main__":
@@ -459,6 +464,24 @@ def private_places(root):
             if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
 
 
+def volatile_places(root):
+    """VOLATILE_PLACES that exist under root as folders, as (full path, mode)."""
+    return [(os.path.join(root, place), mode) for place, mode in VOLATILE_PLACES
+            if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
+
+
+def temp_dirs(root):
+    """/tmp and /var/tmp of the new system: root's, 1777, whatever the USB had or the umask is."""
+    for place, mode in VOLATILE_PLACES:
+        path = os.path.join(root, place)
+        if mode != 0o1777 or os.path.islink(path):
+            continue
+        os.makedirs(path, exist_ok=True)
+        if os.geteuid() == 0:    # (always, but in the tests)
+            os.chown(path, 0, 0)
+        os.chmod(path, mode)
+
+
 def helper_in(target):
     """A small program that runs the target's osyr-homekey inside the target (chroot): multiuser.call_helper runs one
     program, and the new person's account, home and key file belong to the target, not to the USB."""
@@ -726,6 +749,9 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
                                  (home_dev, home, [])):
             run(["mount", *opts, dev, where])
             mounted.append(("mount", where))
+        # What is mounted below src from here on stays there: systemd shares /, so a tmpfs over src/var/tmp would
+        # otherwise also cover the running system's /var/tmp
+        run(["mount", "--make-private", src])
 
         # Encrypted: the wifi and Bluetooth keys, crontabs, journal and the model's saved prompt never touch the
         # clear root. Each is hidden from the system copy by an empty tmpfs, and copied to the encrypted volume
@@ -735,12 +761,19 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
                 run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
                 mounted.append(("mount", where))
                 masks.append(where)
+        # This start's temporary files and journal are not copied either: empty folders (the journal is already
+        # among the masks above when encrypted)
+        for where, mode in volatile_places(src):
+            if where not in masks:
+                run(["mount", "-t", "tmpfs", "-o", f"size=1m,mode={mode:o}", "osyr-install-mask", where])
+                mounted.append(("mount", where))
 
         step("Copying the system (several minutes)")
         entries = sorted(e for e in os.listdir(src) if e not in ("home", "lost+found"))
         copy_tree(src, mnt, entries, "system")
         os.makedirs(f"{mnt}/home", exist_ok=True)
         os.chmod(f"{mnt}/home", 0o755)
+        temp_dirs(mnt)
         if passphrase:
             for where in masks:
                 run(["umount", where])
