@@ -106,6 +106,15 @@ apt-get update -qq
 ./mach --no-interactive bootstrap --application-choice browser > /work/logs/bootstrap.log 2>&1 \
   || { tail -40 /work/logs/bootstrap.log; exit 1; }
 echo "TIME bootstrap $(( $(date +%s) - t ))"
+# The Rust that Mozilla builds this release with, not the newest one: a newer Rust carries a newer LLVM than the
+# release's clang, and the PGO+LTO link fails on it
+rust=$(python3 -I -c 'import re,sys
+blocks = re.split(r"(?m)^(?=\S)", open(sys.argv[1]).read())
+found = [re.search(r"\x27--channel\x27,\s*\x27([0-9.]+)\x27", b) for b in blocks if "symbol: TL(rust)\n" in b]
+print(found[0][1])' "$src/taskcluster/kinds/toolchain/rust.yml")
+rustup toolchain install "$rust" --profile minimal --no-self-update > /work/logs/rust.log 2>&1 || { tail /work/logs/rust.log; exit 1; }
+export RUSTUP_TOOLCHAIN=$rust
+echo "Rust $(rustc --version)"
 
 step "build"
 export MOZ_BUILD_DATE=$(date -u +%Y%m%d%H%M%S)   # one build id in the program and in application.ini

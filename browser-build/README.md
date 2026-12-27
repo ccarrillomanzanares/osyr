@@ -34,7 +34,8 @@ work folder's owner as seen from inside. **Not tested** (Podman is not installed
 | product-details.mozilla.org | the current ESR version (`latest`) | HTTPS |
 | ftp.mozilla.org/pub/firefox/releases | source tarball, `SHA512SUMS`, `.asc`, `KEY` | OpenPGP signature by the pinned key, then SHA-512 |
 | github.com/mozilla-l10n/firefox-l10n | translations | the commit id written in the signed source |
-| Mozilla's build servers (`mach bootstrap`) | clang, Rust, Node, sysroot... | `mach` checks them against the source's own list |
+| Mozilla's build servers (`mach bootstrap`) | clang, Node, sysroot... | `mach` checks them against the source's own list |
+| static.rust-lang.org (`rustup`) | the Rust version the source's own build tasks name (1.94.1 for ESR 153) | rustup's checksums |
 | Ubuntu 24.04 | the container's base packages | apt |
 
 ### The key
@@ -155,4 +156,20 @@ tarball is that source. It must be published with the first image that carries t
 
 ## Times
 
-TIMES
+On this server (`--cpus 14 --memory 40g`), clean, 27 December 2026:
+
+| Step | Time |
+|---|---|
+| download, verify, unpack, translations, patches | 1.5 min |
+| `mach bootstrap` with the cache filled | 0.5 min (3.5 min the first time) |
+| build | 27 min |
+| package with the seven languages | 4.5 min |
+| checks | about 13 min |
+| **whole run** | **about 47 min** |
+
+**PGO+LTO (`PGO=1`), as Mozilla ships: not finished, so not the default.** It runs headless in the container (with
+`xvfb`): instrumented build 35 min, profile run about 4 min, optimised build up to the last link 25 min (65 min of
+`mach build`). The link of `libxul.so` then failed because Rust 1.101 (LLVM 23) had been installed and the release's
+clang is LLVM 21. The recipe now installs the Rust Mozilla builds with, which removes that cause; **a whole PGO build
+has not been run since**. Expected: about 1 h 25 min for the run without the checks, under the 2 hour limit; the next
+step is to run it once on a weekday, compare speed, and decide the default.
