@@ -2,7 +2,7 @@
 id: when-you-call
 title: Ce qui se passe quand vous passez un appel privé
 summary: De « appelle Ana » à sa voix : la salle sur le serveur d'appels, le lien par courriel, les clés et le code de vérification, l'assistant média et le relais.
-commit: f709b45d
+commit: 3e5bb6fe
 ---
 
 Ce parcours est un **appel privé 1:1** lancé avec `osyr call private`, comme le fait l'assistant quand vous dites « appelle Ana ». Un appel téléphonique ([[glossary#sip|SIP]]) est un autre chemin ([[calls]]). Les numéros ci-dessous suivent
@@ -31,7 +31,7 @@ l'ordre des événements ; les noms en gras sont les programmes à l'œuvre. L'a
 7. **Votre côté (a)**, dans `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fait de l'interrogation longue sur `room.recv`. Il répond à **hello** avec une clé publique [[glossary#x-wing|X-Wing]] toute neuve. Ana encapsule et envoie **reveal** et **confirm** ; vous vérifiez l'engagement, décapsulez et envoyez votre **confirm**
    (`Caller` et `Guest` dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Les deux côtés dérivent les mêmes clés. Le premier événement est `code` : **quatre images** sont choisies à partir d'une empreinte de la salle, de votre clé publique et du nonce d'Ana. `Session.tell_code()` les montre dans une notification et les dit à voix haute sur votre
-   ordinateur (sauf si vous l'avez éteint avec `osyr call say-code off`). Si vous avez appelé une carte avec une clé prouvée, les images attendent la **preuve d'identité** (`id` et `idok`, 15 s au plus) ; un contact que vous avez vérifié avant reçoit « verified contact » (contact vérifié) à la place. Vous et Ana vous dites les images l'un à l'autre. Avec une carte, les deux côtés calculent aussi une **clé de sonnerie de la paire** avec le même échange ; elle n'est gardée que pour un contact vérifié et c'est elle qui permet à l'ordinateur d'Ana de faire confiance à une invitation ultérieure par mail ([[calls#ring-mode]]).
+   ordinateur (sauf si vous l'avez éteint avec `osyr call say-code off`). Si vous avez appelé une carte avec une clé prouvée, les images attendent la **preuve d'identité** (`id` et `idok`, 15 s au plus) ; un contact que vous avez vérifié avant reçoit « verified contact » (contact vérifié) à la place. Si l'appel se termine avant que la preuve de l'autre côté soit lue, l'avis dit qu'il s'est terminé avant d'être vérifié ([[calls#rings]]). Vous et Ana vous dites les images l'un à l'autre. Avec une carte, les deux côtés calculent aussi une **clé de sonnerie de la paire** avec le même échange ; elle n'est gardée que pour un contact vérifié et c'est elle qui permet à l'ordinateur d'Ana de faire confiance à une invitation ultérieure par mail ([[calls#ring-mode]]).
 
 ## Fabriquer le son {#sound}
 

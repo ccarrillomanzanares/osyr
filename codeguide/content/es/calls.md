@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 19c7b000
+commit: 3e5bb6fe
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -95,6 +95,8 @@ No siempre existe un camino directo. Una vez acordadas las claves, `Peer._start_
 Un enlace por correo sirve para cualquiera. Para otro OSYR hay una forma más agradable, la **tarjeta de llamada** (`osyr call card`): una clave X-Wing de larga duración y un **buzón** en el servidor (un id aleatorio). La cadena de la tarjeta empieza por `osyr-call-card:v1.`; se la das a las personas que pueden hacerte sonar (o viene de la aplicación Contactos). `osyr call private` hace entonces `box.ring`: el secreto de la sala, sellado con la clave de la tarjeta (`ring_seal`), se deja en el buzón. El servicio {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call-ring.service}} (apagado hasta que la persona lo active; `osyr-calld-ring`) mantiene un long poll sobre el buzón (`Listener`), abre cada timbre, ignora las repeticiones y los timbres viejos, y muestra un aviso. Tienes `RING_ANSWER_S` (40 s) para contestar.
 
 Un timbre que demuestra la clave de la tarjeta de quien llama da a la llamada una **comprobación de identidad**: cada lado envía al otro un texto cifrado para la clave de su tarjeta y luego un MAC que solo puede calcular quien tiene la clave (`_on_identity`); los medios solo empiezan cuando es correcto, y la llamada termina con `IDENTITY_FAILED` si la prueba no llega dentro de `ID_S` (15 s). Una vez que la persona ha comparado las cuatro imágenes con ese contacto, `osyr call verify` hace que el contacto quede **verificado** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la llamada siguiente con la misma clave no necesita comparar; si la clave cambia, queda un aviso hasta que comparen otra vez.
+
+Una llamada también puede terminar antes de que se lea esa prueba, por ejemplo porque el otro lado cuelga primero. No ha llegado nada incorrecto, así que no se acusa a nadie, pero el aviso no es el de un final sin más: «La llamada con {who} terminó antes de comprobar quién era.» (`close_out` en `private.py`). Si en un timbre de tarjeta cuelgas tú, el aviso es el de siempre; un timbre por correo dice que no se llegó a comprobar, termine como termine.
 
 Una persona puede tener también un **enlace personal** (`osyr call mylink`, enlaces `r2.`): una dirección estable que cualquiera puede abrir en un navegador para hacerla sonar. La página crea una sala nueva y hace sonar el buzón del propietario (`link.ring`). El propietario puede fijarle un horario, y un timbre que llega fuera de horario se rechaza.
 

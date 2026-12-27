@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 19c7b000
+commit: 3e5bb6fe
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -92,6 +92,8 @@ Un chemin direct n'existe pas toujours. Une fois les clés convenues, `Peer._sta
 Un lien par mail fonctionne pour n'importe qui. Pour un autre OSYR, il y a une façon plus agréable, la **carte d'appel** (`osyr call card`) : une clé X-Wing à long terme et une **boîte aux lettres** sur le serveur (un identifiant aléatoire). La chaîne de la carte commence par `osyr-call-card:v1.` ; vous la donnez aux personnes qui peuvent vous faire sonner (ou elle vient de l'application Contacts). `osyr call private` fait alors `box.ring` : le secret de la salle, scellé à la clé de la carte (`ring_seal`), est déposé dans la boîte aux lettres. Le service {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call-ring.service}} (désactivé jusqu'à ce que la personne l'active ; `osyr-calld-ring`) garde une longue interrogation sur la boîte aux lettres (`Listener`), ouvre chaque sonnerie, ignore les rejeux et les anciennes sonneries, et montre un avis. Vous avez `RING_ANSWER_S` (40 s) pour répondre.
 
 Une sonnerie qui prouve la clé de carte de l'appelant donne à l'appel une **vérification d'identité** : chaque côté envoie à l'autre un chiffré vers sa clé de carte puis un MAC que seul le détenteur de la clé peut calculer (`_on_identity`) ; le flux multimédia ne démarre que lorsque c'est correct, et l'appel se termine avec `IDENTITY_FAILED` si la preuve ne vient pas dans `ID_S` (15 s). Une fois que la personne a comparé les quatre images avec ce contact, `osyr call verify` rend le contact **vérifié** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}) : l'appel suivant avec la même clé n'a pas besoin de comparaison ; si la clé change, un avertissement reste jusqu'à ce qu'elles comparent de nouveau.
+
+Un appel peut aussi se terminer avant que cette preuve soit lue, par exemple parce que l'autre côté raccroche le premier. Rien de faux n'est arrivé, donc personne n'est accusé, mais l'avis n'est pas celui d'une simple fin : « L'appel avec {who} s'est terminé avant d'être vérifié. » (`close_out` dans `private.py`). Si, lors d'une sonnerie par carte, c'est vous qui raccrochez, l'avis est l'avis habituel ; une sonnerie par mail dit que l'appel n'a pas été vérifié, quelle que soit la façon dont il s'est terminé.
 
 Une personne peut aussi avoir un **lien personnel** (`osyr call mylink`, liens `r2.`) : une adresse stable que n'importe qui peut ouvrir dans un navigateur pour la faire sonner. La page fabrique une nouvelle salle et fait sonner la boîte aux lettres du propriétaire (`link.ring`). Le propriétaire peut y fixer des horaires, et une sonnerie qui arrive hors horaires est refusée.
 

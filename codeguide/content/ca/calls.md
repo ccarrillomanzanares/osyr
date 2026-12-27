@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 19c7b000
+commit: 3e5bb6fe
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -172,6 +172,8 @@ Un toc que prova la clau de la targeta de qui truca dona a la trucada una **comp
 i després un MAC que només el posseïdor de la clau pot calcular (`_on_identity`); els mitjans només comencen quan és correcte, i la trucada acaba amb
 `IDENTITY_FAILED` si la prova no arriba dins de `ID_S` (15 s). Quan la persona ha comparat les quatre imatges amb aquell contacte, `osyr call verify` fa que el
 contacte sigui **verificat** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la trucada següent amb la mateixa clau no necessita comparar; si la clau canvia, un avís es queda fins que tornin a comparar.
+
+Una trucada també pot acabar abans que es llegeixi aquesta prova, per exemple perquè l'altre costat penja primer. No ha arribat res d'incorrecte, així que no s'acusa ningú, però l'avís no és el d'un final sense més: «La trucada amb {who} ha acabat abans de comprovar qui era.» (`close_out` a `private.py`). Si en un toc de targeta penges tu, l'avís és el de sempre; un toc per correu diu que no s'ha arribat a comprovar, acabi com acabi.
 
 Una persona també pot tenir un **enllaç personal** (`osyr call mylink`, enllaços `r2.`): una adreça estable que qualsevol pot obrir en un navegador per trucar-li.
 La pàgina fa una sala nova i truca a la bústia del propietari (`link.ring`). El propietari hi pot posar un horari, i un toc que arriba fora d'horari es rebutja.

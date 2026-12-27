@@ -2,7 +2,7 @@
 id: when-you-call
 title: O que acontece quando faz uma chamada privada
 summary: De "liga à Ana" até à voz dela: a sala no servidor de chamadas, a ligação por correio, as chaves e o código de verificação, o auxiliar de multimédia e o repetidor.
-commit: f709b45d
+commit: 3e5bb6fe
 ---
 
 Este percurso é uma **chamada privada 1:1** iniciada com `osyr call private`, tal como o assistente a faz quando diz "liga à Ana". Uma chamada de telefone ([[glossary#sip|SIP]]) é outro caminho ([[calls]]). Os números abaixo estão
@@ -31,7 +31,7 @@ pela ordem em que as coisas acontecem; os nomes a negrito são os programas em a
 7. **O seu lado (a)**, em `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), está em long polling de `room.recv`. Responde ao **hello** com uma chave pública [[glossary#x-wing|X-Wing]] nova. A Ana encapsula e envia **reveal** e **confirm**; verifica o commit, desencapsula e envia o seu **confirm**
    (`Caller` e `Guest` em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Os dois lados derivam as mesmas chaves. O primeiro evento é `code`: escolhem-se **quatro imagens** a partir de um hash da sala, da sua chave pública e do nonce dela. O `Session.tell_code()` mostra-as num aviso e di-las em voz alta no seu
-   computador (a menos que tenha desligado isso com `osyr call say-code off`). Se ligou a um cartão com uma chave comprovada, as imagens esperam pela **prova de identidade** (`id` e `idok`, 15 s no máximo); um contacto que verificou antes recebe "verified contact" (contacto verificado) em vez disso. Você e a Ana dizem as imagens um ao outro. Com um cartão, os dois lados calculam também uma **chave de toque do par** com a mesma troca; só é guardada para um contacto verificado e é o que permite ao computador da Ana confiar num convite posterior por correio ([[calls#ring-mode]]).
+   computador (a menos que tenha desligado isso com `osyr call say-code off`). Se ligou a um cartão com uma chave comprovada, as imagens esperam pela **prova de identidade** (`id` e `idok`, 15 s no máximo); um contacto que verificou antes recebe "verified contact" (contacto verificado) em vez disso. Se a chamada terminar antes de a prova do outro lado ser lida, o aviso diz que terminou antes de ser verificada ([[calls#rings]]). Você e a Ana dizem as imagens um ao outro. Com um cartão, os dois lados calculam também uma **chave de toque do par** com a mesma troca; só é guardada para um contacto verificado e é o que permite ao computador da Ana confiar num convite posterior por correio ([[calls#ring-mode]]).
 
 ## Fazer o som {#sound}
 

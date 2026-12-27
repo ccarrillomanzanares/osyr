@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 19c7b000
+commit: 3e5bb6fe
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -92,6 +92,8 @@ Ein direkter Weg existiert nicht immer. Nachdem die Schlüssel vereinbart sind, 
 Ein Link per Mail funktioniert für jeden. Für ein anderes OSYR gibt es einen schöneren Weg, die **Anrufkarte** (`osyr call card`): ein langlebiger X-Wing-Schlüssel und ein **Postfach** auf dem Server (eine zufällige Kennung). Die Kartenzeichenkette beginnt mit `osyr-call-card:v1.`; man gibt sie Personen, die einen anklingeln dürfen (oder sie kommt aus der Anwendung Kontakte). `osyr call private` führt dann `box.ring` aus: Das Geheimnis des Raums, an den Schlüssel der Karte versiegelt (`ring_seal`), wird ins Postfach gelegt. Der Dienst {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-call-ring.service}} (aus, bis die Person ihn aktiviert; `osyr-calld-ring`) hält einen Long Poll auf das Postfach (`Listener`), öffnet jedes Klingeln, ignoriert Wiederholungen und alte Klingelzeichen und zeigt einen Hinweis. Man hat `RING_ANSWER_S` (40 s) zum Annehmen.
 
 Ein Klingeln, das den Kartenschlüssel des Anrufers beweist, gibt dem Anruf eine **Identitätsprüfung**: Jede Seite sendet der anderen einen Chiffretext an ihren Kartenschlüssel und dann ein MAC, das nur der Besitzer des Schlüssels berechnen kann (`_on_identity`); Medien starten erst, wenn es stimmt, und der Anruf endet mit `IDENTITY_FAILED`, wenn der Beweis nicht innerhalb von `ID_S` (15 s) kommt. Hat die Person die vier Bilder mit diesem Kontakt verglichen, macht `osyr call verify` den Kontakt **verifiziert** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): Der nächste Anruf mit demselben Schlüssel braucht kein Vergleichen; ändert sich der Schlüssel, bleibt eine Warnung, bis sie wieder vergleichen.
+
+Ein Anruf kann auch enden, bevor dieser Beweis gelesen wurde, zum Beispiel weil die andere Seite zuerst auflegt. Es ist nichts Falsches angekommen, also wird niemand beschuldigt, aber die Meldung ist kein bloßes Ende: „Der Anruf mit {who} endete, bevor er bestätigt war.“ (`close_out` in `private.py`). Legt man bei einem Klingeln über die Karte selbst auf, kommt die gewöhnliche Meldung; ein Klingeln per Mail sagt, dass der Anruf nicht bestätigt wurde, egal wie er endete.
 
 Eine Person kann auch einen **persönlichen Link** haben (`osyr call mylink`, `r2.`-Links): eine stabile Adresse, die jeder im Browser öffnen kann, um sie anzuklingeln. Die Seite legt einen frischen Raum an und klingelt das Postfach des Besitzers an (`link.ring`). Der Besitzer kann Zeiten dafür festlegen, und ein Klingeln außerhalb der Zeiten wird abgelehnt.
 

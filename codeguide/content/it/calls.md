@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: 19c7b000
+commit: 3e5bb6fe
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -173,6 +173,8 @@ Uno squillo che prova la chiave della scheda del chiamante dà alla chiamata un 
 e poi un MAC che solo chi possiede la chiave può calcolare (`_on_identity`); il flusso multimediale parte solo quando è giusto, e la chiamata finisce con
 `IDENTITY_FAILED` se la prova non arriva entro `ID_S` (15 s). Una volta che la persona ha confrontato le quattro immagini con quel contatto, `osyr call verify` rende il
 contatto **verificato** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la chiamata successiva con la stessa chiave non richiede confronto; se la chiave cambia, un avviso resta finché non confrontano di nuovo.
+
+Una chiamata può anche finire prima che quella prova venga letta, per esempio perché l'altro lato riaggancia per primo. Non è arrivato nulla di sbagliato, quindi non si accusa nessuno, ma l'avviso non è quello di una semplice fine: "La chiamata con {who} è finita prima di essere verificata." (`close_out` in `private.py`). Se in uno squillo con scheda riagganci tu, l'avviso è quello normale; uno squillo per posta dice che la chiamata non è stata verificata, comunque sia finita.
 
 Una persona può anche avere un **link personale** (`osyr call mylink`, link `r2.`): un indirizzo stabile che chiunque può aprire in un browser per farla squillare.
 La pagina crea una nuova stanza e fa squillare la casella del proprietario (`link.ring`). Il proprietario può impostare degli orari, e uno squillo che arriva fuori orario viene rifiutato.
