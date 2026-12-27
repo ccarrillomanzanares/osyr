@@ -165,7 +165,9 @@ def install_firefox(there=True):
 
 
 def firefox():
-    """A running copy, as the launcher looks for it."""
+    """A running copy, as the launcher looks for it. Only ever one, as the program's lock on its profile makes it: with
+    two, which one is found is the order the file system lists them in (tmpfs and ext4 differ)."""
+    assert R.browser_pid() is None, "a second copy of the other browser for one profile"
     return proc(1, [FFPROG, "--no-remote", "--profile", ob.profile_path()], FFPROG)
 
 
@@ -222,7 +224,7 @@ class FakePopen:
         if argv[0] == R.BROWSER_ARGV[0]:    # the launcher: Firefox's windows, the first where it was asked; it ends
             self.code = FakePopen.launcher
             if self.code == 0:
-                pid = firefox()
+                pid = self.ff_pid = firefox()
                 for i in range(FakePopen.ff_windows):
                     # (grabbing: still where the person is, with the keyboard; else placed already)
                     SWAY.add(pid, SWAY.shown if FakePopen.grabs else env.get(ob.DESKTOP_ENV) or "2", app_id=ob.APP_ID,
@@ -1128,7 +1130,7 @@ def other_browser_windows():
         check(f"browser-{name}-silent", len(launched()) == 1 and not R.missing() and not os.path.exists(R.missing_path())
               and not NOTICES and "NO_WINDOW" in log() and "0 failed" in log() and len(R.LATE) == later,
               (R.missing(), NOTICES, R.LATE, log()))
-    pid = firefox()                             # the late one comes: to its desktop, once
+    pid = launched()[0].ff_pid                  # its window, late, comes: to its desktop, once
     con = SWAY.add(pid, "1", app_id=ob.APP_ID)
     R.adopt()
     check("browser-late-adopted", not R.LATE and places() == [("3", True, 0)] and "CAME_LATE" in log()

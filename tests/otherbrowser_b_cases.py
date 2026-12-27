@@ -1282,6 +1282,26 @@ def ask_as(world, args, urls=(), path=None, env=None):
     return [json.loads(x) for x in p.stdout.split("\n") if x]
 
 
+# Another program of this user's, on the interpreter the guard asks for. The suite's own process may run another one (a
+# venv of another python3), and would be refused for that ("not_python") before its arguments were looked at
+OTHER_PROGRAM = r"""import json, socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.connect(sys.argv[1])
+f = s.makefile("rwb")
+f.write(json.dumps({"op": "firefox", "tabs": "person-open", "url": sys.argv[2]}).encode() + b"\n")
+f.flush()
+print(f.readline().decode().strip())
+"""
+
+
+def ask_as_other_program(world, url):
+    p = subprocess.run([world.bl.PYTHON, "-I", "-c", OTHER_PROGRAM, world.control_path, url], capture_output=True,
+                       text=True, timeout=30)
+    if p.returncode:
+        print(p.stderr[-600:])
+    return [json.loads(x) for x in p.stdout.split("\n") if x]
+
+
 def person_open_cases(world, real, slot):
     """"person-open", with the setting off (slot "opener": the host open-only) and on (slot "host"): served to the
     launcher alone."""
@@ -1317,8 +1337,7 @@ def person_open_cases(world, real, slot):
     other = "https://refused-address.example/p"
     no = {"ok": False, "error": "NOT_THE_LAUNCHER"}
     refused = [
-        ("another program of this user's", "arguments",
-         lambda: [world.control({"op": "firefox", "tabs": "person-open", "url": other})]),
+        ("another program of this user's", "arguments", lambda: ask_as_other_program(world, other)),
         ("another program's path, the launcher's arguments", "arguments",
          lambda: ask_as(world, ["--open", other], [other], path=launcher_script(world, "osyr-other-browsex"))),
         ("the launcher's --quit", "arguments", lambda: ask_as(world, ["--quit"], [other])),
@@ -1335,7 +1354,7 @@ def person_open_cases(world, real, slot):
         ("another address than its command line", "other_address",
          lambda: ask_as(world, ["--open", url], [other])),
     ]
-    for label, why, run in refused:
+    def refused_as(label, why, run):
         link.opens = []
         n, k = len(creates()), len(world.events("open_refused"))
         out = run()
@@ -1343,6 +1362,14 @@ def person_open_cases(world, real, slot):
         check(f"person-open refused: {label}", out == [no] and len(creates()) == n
               and [e.get("why") for e in world.events("open_refused")[k:]] == [why],
               (out, world.events("open_refused")[k:]))
+    for label, why, run in refused:
+        refused_as(label, why, run)
+    # the launcher itself, when it does not run the interpreter the guard names
+    saved, bl.PYTHON = bl.PYTHON, "/bin/sh"
+    try:
+        refused_as("the launcher on another interpreter", "not_python", lambda: ask_as(world, ["--open", other], [other]))
+    finally:
+        bl.PYTHON = saved
     # an address the link's rule refuses, from the launcher itself: BAD_ADDRESS, never sent on
     # (an address the launcher would percent-encode is not the one in its command line)
     for raw in ("https://refused-address.example/\x01", "https://refused-address.example/a b"):
