@@ -41,6 +41,18 @@ Services.obs.addObserver(async function probe(win) {
     out.addons = (await AddonManager.getAddonsByTypes(["extension"])).map(a => ({
       id: a.id, version: a.version, active: a.isActive, userDisabled: a.userDisabled, appDisabled: a.appDisabled,
       signedState: a.signedState, scope: a.scope }));
+    const shot = Services.env.get("OSYR_SHOT");   // the new-tab page, which --screenshot does not capture
+    if (shot) {
+      win.gBrowser.selectedTab = win.gBrowser.addTab("about:newtab", {
+        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      await new Promise(r => win.setTimeout(r, 8000));
+      const browser = win.gBrowser.selectedBrowser;
+      const bitmap = await browser.browsingContext.currentWindowGlobal.drawSnapshot(null, 1, "white");
+      const canvas = new win.OffscreenCanvas(bitmap.width, bitmap.height);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      await IOUtils.write(shot, new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer()));
+      out.newtab = { title: browser.contentTitle, width: bitmap.width, height: bitmap.height };
+    }
   } catch (e) {
     out.error = String(e) + " " + e.stack;
   }

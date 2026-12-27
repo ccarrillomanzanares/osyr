@@ -153,11 +153,11 @@ def policies(path, value):
         json.dump({"policies": value}, f)
 
 
-def probe(lang):
+def probe(lang, **extra):
     home = new_home()
     result = os.path.join(home, "probe.json")
     return run_until([os.path.join(probe_app, "osyr-browser"), "--headless", "--no-remote", "--profile", profile(home),
-                      "about:blank"], environment(home, lang, OSYR_PROBE=result), result)
+                      "about:blank"], environment(home, lang, OSYR_PROBE=result, **extra), result)
 
 
 def policy_pref(value):
@@ -165,10 +165,13 @@ def policy_pref(value):
 
 
 policies(os.path.join(probe_app, "distribution", "policies.json"), policy_pref(False))
-first = probe("en_US.UTF-8") or {}
+newtab = os.path.join(report, "new-tab.png")
+first = probe("en_US.UTF-8", OSYR_SHOT=newtab) or {}
 with open(os.path.join(report, "probe.json"), "w") as f:
     json.dump(first, f, indent=1)
 say(bool(first) and "error" not in first, "probe ran: %s" % first.get("error", "ok" if first else "no answer"))
+say(bool(first.get("newtab")) and os.path.isfile(newtab) and os.path.getsize(newtab) > 3000,
+    "new-tab page of a fresh profile draws: %s" % first.get("newtab"))
 say(None, "appinfo: %s" % first.get("appinfo"))
 say(None, "build constants: %s" % first.get("build"))
 say(None, "directories: %s" % first.get("dirs"))
@@ -283,10 +286,15 @@ tree = os.path.join(work, "resources")
 
 
 def unpack_omni(jar, target):
-    """omni.ja is a zip in Mozilla's own order (central directory first), which zipfile and unzip do not read:
-    modules/libjar/nsZipArchive.cpp. Layout: 4 bytes, central directory, end record, local headers and data."""
+    """omni.ja is a zip; after a PGO build it is in Mozilla's own order (central directory first), which zipfile
+    does not read: modules/libjar/nsZipArchive.cpp. Layout: 4 bytes, central directory, end record, local headers
+    and data."""
     with open(jar, "rb") as f:
         blob = f.read()
+    if blob[:4] == b"PK\x03\x04":   # an ordinary zip
+        with zipfile.ZipFile(jar) as z:
+            z.extractall(target)
+            return len(z.namelist())
     at, count = 4, 0
     while blob[at:at + 4] == b"PK\x01\x02":
         method, = struct.unpack_from("<H", blob, at + 10)
