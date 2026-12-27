@@ -1,0 +1,3 @@
+# From https://www.kernel.org/pub/linux/kernel/v6.x/sha256sums.asc, its signature checked by
+# scripts/weekly-build.py (key B8868C80BA62A1FFFAF5FDA9632D3A06589DA6B1, scripts/weekly/trusted-signers.txt).
+sha256  d11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536  linux-6.18.71.tar.xz
