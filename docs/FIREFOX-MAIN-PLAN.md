@@ -18,7 +18,7 @@ The related documents: [BROWSER-PLAN.md](BROWSER-PLAN.md) (the cog browser), [BR
 ## 0. Summary
 
 - v0.76.0 already makes an installed Firefox "the browser", and can let the assistant drive it behind a switch that is
-  off by default. What is missing: Firefox on a new computer with no network, permission for each use, the two things
+  off by default. What is missing: Firefox arriving by itself on a new computer, permission for each use, the two things
   only cog does (the Diagrams editor and personal certificates), and then the removal itself.
 - The branches `fx-main-a` (routing), `fx-person-open` (a person's address as a new tab) and `press-guard` (every
   press asks) are already in `main` and in v0.76.0: there is nothing to merge. All three were tested with stand-ins
@@ -90,15 +90,24 @@ application (only the extension and the vault know it).
 
 ### 2.1 The owner's (25 to 27 December 2026)
 
-1. **cog is removed; Firefox is the only browser.** "Open the browser" opens it. It is called "the browser", and
-   "Firefox" where the name helps.
+1. **cog is removed; Firefox is the only browser.** "Open the browser" opens it. In OSYR's own texts it is "the
+   browser": they carry no Mozilla marks. The model must still understand a person who says "firefox" as the browser
+   (a point for the texts review, section 5). This plan and other developer documents name it.
 2. **The assistant works in the person's own Firefox tabs.** It is off until the person asks for something, and it asks
    permission each time it reads or acts in a tab: one yes is reading one tab for the request just made; every press,
    tick or send still asks on its own, as already ships; sending, paying and deleting keep their usual confirmations.
    The risk of the assistant acting where the person's accounts are signed in was already accepted when cog was to be
    the only browser. A separate container space is an optional extra for later, not a condition.
-3. **A copy of Firefox comes inside the OSYR image** and updates itself from Mozilla afterwards. This changes the
-   decision of 20 December that it is only downloaded apart from the image.
+3. **OSYR does not distribute the browser,** as agreed on 20 December 2026
+   ([BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md)): each computer downloads Mozilla's own file from Mozilla,
+   checked and updated daily, and OSYR prepares it there. Mozilla's
+   [Distribution Policy](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/) allows handing out
+   unaltered copies only ("you may not add any extensions to Firefox, change default settings"), and Mozilla refused a
+   similar request from another distribution in March 2024. A copy inside the image, considered on 27 December, is
+   withdrawn. No request goes to Mozilla for now.
+   **New in this plan:** the download starts by itself at the first network connection, not at the first open, and is
+   retried until it is installed. Until then "open the browser" says plainly that it is coming, or that it needs a
+   connection.
 4. **Firefox reopens windows and tabs by default;** it can be turned off in Firefox.
 5. **Personal certificates are imported once, into OSYR** (the person's own encrypted vault on their device, as today:
    nothing personal ever ships in the image), and **OSYR serves them** to Firefox and to any other application that
@@ -139,19 +148,22 @@ say "breaking" (on 0.x it raises the minor number, which v0.77.0 does).
 - With the switch on: read, press, a private window in front.
 - **Gate:** this covers the untested parts of v0.76.0. Stage 3 is not built into an image before it passes.
 
-### Stage 1. Firefox is always there
+### Stage 1. The browser arrives by itself
 
-- **Files:** `lib/firefox_update.py` (a new `run --by seed` and/or a first-connection run; `RETRY_PAUSES`), its units and
-  preset, `lib/other_browser.py` (`condition`, `words`, `start_install`, `the_browser`), a new package for the copy in
-  the image (the "seed"), `board/osyr/post-build.sh`, `[other-browser]` in `tests/vm-checks.sh`.
-- The seed goes through the same signature, hash and version-floor checks as a download.
-- Code must tolerate a missing seed: code updates reach older images (`package/` is in `IMAGE_PATHS`, so the seed
-  arrives only with an image).
-- Retry by itself while not installed, and one clear message while it is still coming.
-- cog stays as the fallback in this stage.
-- **Risks:** the installer copies the system but not the stick's home, so the seed must unpack on the installed disk
-  too; a seed older than 56 days shows as late until the first update.
-- **Real machine:** a fresh install with no network, then "open the browser".
+- A run that starts at the first network connection, without anybody asking, and is retried while the browser is not
+  installed (after a lost connection, at each new one and from the timer). The daily timer then works on every computer,
+  not only where somebody asked.
+- The same signature, hash and version-floor checks as today, and the same account and folder (`/home/.osyr/firefox`).
+- "Open the browser" before it is there says one of two things: it is coming, or it needs a connection.
+- **Files:** `lib/firefox_update.py` (the first-connection run; `RETRY_PAUSES`), its units, a network trigger and preset,
+  `lib/other_browser.py` (`condition`, `words`, `start_install`, `the_browser`), `[other-browser]` in
+  `tests/vm-checks.sh`. No new package and nothing added to the image.
+- cog stays as the fallback in this stage only; stage 5 removes it, and from then on there is no fallback.
+- **Risks:** a computer that has never been online has no browser (nor anything to browse, except what needs one
+  locally, such as the Diagrams editor); the installer does not copy the stick's home, so an installed disk downloads
+  it again; about 85 MB fetched without being asked, also on a connection that is paid by volume.
+- **Real machine:** a fresh install with no network, "open the browser"; then connect, wait, and open it again; a
+  connection cut during the download.
 
 ### Stage 2. Firefox as the person's browser
 
@@ -220,7 +232,7 @@ say "breaking" (on 0.x it raises the minor number, which v0.77.0 does).
 
 | Can run together | Must wait |
 |---|---|
-| Stage 1 (updater, units, seed), 4a (diagrams), 4b (bridge), the XPI package split, bench and VM test drafts | Stage 2 after stage 1: both edit `lib/other_browser.py` |
+| Stage 1 (updater, units), 4a (diagrams), 4b (bridge), the XPI package split, bench and VM test drafts | Stage 2 after stage 1: both edit `lib/other_browser.py` |
 | Docs and code guide per stage | Stages 3 and 5 one after the other: both rewrite `app/browser_app.py`, `app/browser_link.py` and `lib/agent/core.py`. One agent at a time on those three files |
 | | 4b against stage 2: both touch `lib/passwords/daemon.py`; merge stage 2 first |
 
@@ -232,26 +244,30 @@ Wording is a proposal. **Each one needs the owner's yes** before it is built.
 
 | # | Place | Change | Owner's yes |
 |---|---|---|---|
-| T1 | `app/browser_app.py`, description of `open` | Drop from "This works in OSYR's own browser" on. Add: "It opens in the user's browser (Firefox); the user is asked before a page is read" | needed |
-| T2 | `app/browser_app.py` `OTHER_BROWSER` | Remove; "firefox" as a target opens the browser | needed |
-| T3 | `app/browser_app.py` `NOT_ON_OSYR` | "That browser is not on OSYR, and nothing was searched. OSYR's browser is Firefox: this tool opens it." | needed |
+| T1 | `app/browser_app.py`, description of `open` | Drop from "This works in OSYR's own browser" on. Add: "It opens in the user's browser; the user is asked before a page is read" | needed |
+| T2 | `app/browser_app.py` `OTHER_BROWSER` | Remove; "firefox" as a target still opens the browser (the model must understand the word) | needed |
+| T3 | `app/browser_app.py` `NOT_ON_OSYR` | "That browser is not on OSYR, and nothing was searched. OSYR has one browser, and this tool opens it. If the user says Firefox, they mean it." | needed |
 | T4 | `app/browser_app.py`, "opened in OSYR's own browser" | Remove | needed |
 | T5 | `app/browser_app.py`, cog's stay hint and "no browser engine (cog)" | Remove | needed |
 | T6 | `app/browser_app.py`, the `engine` capability | Remove with the switch | needed |
 | T7 | `usr/bin/osyr-chat`, the "browser engine firefox on" line | Remove | needed |
 | T8 | `lib/falkencli.py` `ENGINE_*` | Remove; the new permission question is OSYR's own text | needed |
 | T9 | `lib/agent/core.py` `OPENED_NOT_FIREFOX` | Remove, with `firefox_notice` | needed |
-| T10 | `lib/shellguard.py`, Firefox in the shell | "Firefox is OSYR's browser, not in the shell's path. Open it with the browser tool. Do not install it." | needed |
+| T10 | `lib/shellguard.py`, Firefox in the shell | "The browser is not in the shell's path. Open it with the browser tool (firefox means the same browser). Do not install it." | needed |
 | T11 | `lib/shellguard.py`, the tab bar and file chooser refusals; the focus one | Remove the first two; the third: "This moves the focus or a window of the browser" | needed |
-| T12 | `app.py`, the list of applications | "Other browser" and the built-in "Browser" become one entry, "Browser (Firefox)" | needed |
+| T12 | `app.py`, the list of applications | "Other browser" and the built-in "Browser" become one entry, "Browser"; "firefox" stays a name the model resolves to it | needed |
 | T13 | `lib/front.py`, the refusal to read | "The user did not allow reading this tab" | needed |
-| T14 | `lib/other_browser.py` `words`, `VAULT_REMINDER` | New name; remove the reminder | needed |
+| T14 | `lib/other_browser.py` `words`, `VAULT_REMINDER` | "the browser"; "it is coming" and "it needs a connection"; remove the reminder | needed |
 | T15 | `apps/diagrams/diagrams_editor.py`, engine missing | "the browser that shows the editor is not installed yet" | needed |
 | T16 | New: permission refused | "The user did not allow this. Do not ask again for this request; tell them it was not done." | needed |
 | T17 | New: `PAGE_NOT_READABLE` | Text in OTHER-BROWSER-PHASE-B.md 3.1 | needed |
 | T18 | `usr/share/osyr/help.md`, the browser sections | One browser section and a new certificate section; the model reads it through `osyr doc` | needed |
 
-Before stage 3 a final search for "cog", "built-in browser" and "Other browser" is owed: not every hint in
+**For the texts review:** OSYR's own texts say "the browser" and carry no Mozilla marks, while "firefox" from a person
+must keep meaning the browser; the texts above that quote the word to the model are there for that only. v0.76.0's texts
+already say "Firefox" in places (help, notices, application names, the changelog) and must be reviewed.
+
+Before stage 3 a final search for "Firefox", "cog", "built-in browser" and "Other browser" is owed: not every hint in
 `lib/passwords/cli.py` and `lib/drive.py` was checked.
 
 ## 6. Tests, bench and docs affected
@@ -264,8 +280,8 @@ Before stage 3 a final search for "cog", "built-in browser" and "Other browser" 
   `restore`, `agent`, `consent_slash`, `diagrams`, `weekly`.
 - **VM sections to remove:** `[falken-browser]`, `[browser-popup]`, `[browser-title]`, `[browser-tabs]`,
   `[browser-bar]`, `[browser-clientcert]` (replaced by one for the bridge). `[browser]` is rewritten.
-  `[other-browser-b]` becomes the main one; today it runs only with `OTHER_BROWSER_NET=1`, and the seed would let it
-  run always.
+  `[other-browser-b]` becomes the main one; today it runs only with `OTHER_BROWSER_NET=1`, so it still needs the
+  download. New cases: first connection, retry, and the two answers before it is installed.
 - **Bench:** `browser-other-open`, `-address`, `-installed`, `-turn-on` and `app-desktop-browser-own`/`-other` change
   meaning. All `browser-*` and `front-this-page` families need a permission answer in `bench/driver.py`. New families:
   permission refused, permission given, unreadable page (in the seven languages).
@@ -280,10 +296,9 @@ All sizes come from the docs or are estimates; no image was opened **[not confir
 
 - WebKit's library alone is 114 MB. WOFF2, AVIF and JPEG XL add about 7.5 MB. cog, libwpe, wpebackend-fdo, the
   GStreamer plugins, libsoup, glib-networking and bubblewrap probably go too: 130 to 170 MB less, unpacked.
-- GTK 3 (about 28 MB) stays for Firefox, and draw.io (about 51 MB) stays.
-- The raw image stays 7168 MB (fixed size); only the download changes.
-- The seed adds back about 85 MB that does not compress, so the download may end about the same size or larger. It is
-  also one 85 MB file to fetch in an update whenever it changes, unless updates skip it.
+- GTK 3 (about 28 MB) stays for the browser, and draw.io (about 51 MB) stays.
+- The raw image stays 7168 MB (fixed size); the download shrinks. The browser is not in the image: each computer
+  fetches about 85 MB from Mozilla at its first connection.
 - Build: the slowest package goes (wpewebkit takes hours), and with it the WebKit security tracking and the cog
   patches.
 - Before dropping GStreamer: check that mpv keeps ffmpeg (the defconfig does not name it) and that Firefox gets its
@@ -314,17 +329,15 @@ For the security owner. None is answered; where the planning pass had a proposal
    sandbox and site isolation.
 9. **Unsigned extension:** `xpinstall.signatures.required` is locked off. Accepted "for now" on 21 December; is it
    still acceptable for the only browser?
-10. **The seed in the image:** same trust chain, no shortcut because it came with the image.
+10. **Withdrawn:** it was about a copy of the browser inside the image, and there is none.
 11. **The Diagrams editor:** its main barrier changes from WebKit's bubblewrap to Firefox's sandbox.
 
 ## 9. Open points
 
 - **The certificate bridge:** design pending (security owner), stage 4b.
-- **Mozilla's name and redistribution:** the engine study says the name "Firefox" is allowed only for unaltered
-  software, that an added extension and changed settings very likely count as altered, and that downloading at first
-  use sidestepped part of the question. Shipping a copy in the image (decision 3) hands out Mozilla's file, so the
-  question to Mozilla matters more; this plan found no answer to it.
-- The size of the download with the seed, and whether updates skip it (section 7).
+- **Mozilla's name:** closed by decision 3 (nothing distributed, no marks in OSYR's texts, no request for now). Still
+  to do: v0.76.0's texts already say "Firefox" in places and must be reviewed.
+- The download at first connection on a connection paid by volume: nothing is decided about waiting or asking (stage 1).
 - Whether a policy default shows in `prefs.js` (stage 2); whether Firefox runs under the Diagrams editor's Landlock
   domain (stage 4a); ffmpeg after GStreamer goes (section 7).
 - The stage 0 checks on a real laptop.
