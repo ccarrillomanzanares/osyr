@@ -21,7 +21,7 @@ files:
   - board/osyr/rootfs-overlay/etc/login.defs
   - board/osyr/rootfs-overlay/etc/locale.conf
   - board/osyr/rootfs-overlay/etc/vconsole.conf
-commit: 9229c25e
+commit: 3de3bd11
 ---
 
 ## Why this piece exists {#why}
@@ -125,7 +125,7 @@ share one):
 6. **Copy the system** with `cp -a`, with a percentage. The USB's `/home` is not copied. The masks are then removed and
    `copy_live()` copies the state folders one by one; encrypted, `privstate.fill()` puts the private ones into
    `/home/.osyr-state` instead. The USB's wifi networks are thus carried over. In both, a folder in which a file
-   vanished or was replaced during the copy is copied again, at most `VANISH_TRIES` times (3, in
+   vanished or was replaced during the copy is copied again, `VANISH_TRIES` tries in all at most (3, in
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). The model's saved prompts are not
    copied: their folder arrives empty. Any other copy error stops the installation.
 7. **Make the first person** inside the new system (`first_person()`, with `chroot`): it removes the USB's `osyr` account,
