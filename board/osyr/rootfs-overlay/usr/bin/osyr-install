@@ -96,6 +96,10 @@ from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update imag
 # State the running system's services rewrite (a temporary file renamed over the real one) or delete: iwd, bluetoothd,
 # crontab, the model's cache, OSYR's own services. Each is hidden from the system copy too and copied afterwards by
 # copy_live, which starts again when a file vanishes. (The journal is volatile: above.)
+# Still in the big copy, where a file that vanishes stops the installation: files of /etc replaced by rename, CUPS's
+# state (/var/cache/cups, /var/spool/cups), /var/lib/systemd and the vision model's shader cache
+# (/var/cache/private/osyr-llama-vision, graphics card only). And /var/lib/osyr/src, the git clone that
+# osyr-update-check updates, can keep changing for longer than copy_live's tries.
 LIVE_STATE = tuple(p for p, _ in privstate.PLACES if p != "var/log/journal") + ("var/lib/osyr",)
 
 
@@ -475,6 +479,37 @@ def volatile_places(root):
             if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
 
 
+def make_private_places(root):
+    """Encrypted installation: every place of privstate.PLACES exists under root before the masks are made. One that
+    a service creates during the copy (the model's cache, on the first chat) would otherwise reach the clear root.
+    The missing ones are made root's: empty and 0700 (systemd gives each to its service when that starts), the journal
+    as tmpfiles.d has it; var/cache/private is 0700 (privstate.CLOSED_PARENTS). A link or a file on the way stops the
+    installation: nothing is made through it, and it could not be hidden."""
+    for place, name in privstate.PLACES:
+        path = root
+        for part in place.split("/"):
+            path = os.path.join(path, part)
+            if os.path.lexists(path) and (os.path.islink(path) or not os.path.isdir(path)):
+                raise InstallError(f"/{os.path.relpath(path, root)} is a link or not a folder: the files in it could "
+                                   "not be kept off the unencrypted part")
+        if os.path.isdir(path):
+            continue
+        for _ in range(2):   # (again if its service made it between the look and the making)
+            try:
+                privstate.make_folder(root, os.path.dirname(place))
+                if name == "journal":
+                    journal_dir(root)
+                else:
+                    privstate.make_folder(root, place, 0o700)
+                break
+            except FileExistsError:
+                pass
+            except OSError as e:
+                raise InstallError(f"making /{place}: {e.strerror}")
+        if not os.path.isdir(path) or os.path.islink(path):
+            raise InstallError(f"/{place} could not be made")
+
+
 def live_places(root):
     """LIVE_STATE that exists under root as folders, as full paths."""
     return [os.path.join(root, place) for place in LIVE_STATE
@@ -812,6 +847,7 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
         # clear root. Each is hidden from the system copy by an empty tmpfs, and copied to the encrypted volume
         masks = []
         if passphrase:
+            make_private_places(src)   # (also those no service has made yet: one may, during the copy)
             for where in private_places(src):
                 run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
                 mounted.append(("mount", where))

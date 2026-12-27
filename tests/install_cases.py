@@ -1137,6 +1137,8 @@ if [ -n "$FAKE_LIVE_PLACE" ]; then
         place=$(echo "$2" | sed "s|\\(/src/$FAKE_LIVE_PLACE\\)/.*|\\1|")
         gone="cp: cannot stat '$place/x.tmp': No such file or directory"
         full="cp: error writing 'x': No space left on device"
+        # (the person's language: cp's words are only known in the C locale)
+        [ "$LC_ALL" = C ] || gone="cp: no se puede efectuar 'stat' sobre 'x': No existe el fichero o el directorio"
         case "$FAKE_LIVE_MODE" in
             once|replaced) if [ "$n" = 1 ]; then
                     REAL_CP "$@"; rm "$place/going"; printf final > "$place/state"
@@ -1170,10 +1172,13 @@ exit $rc
 """
 
 
-def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=False, without=(), live=None, merging=None):
+def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=False, without=(), live=None, merging=None, late=False, chowns=None,
+                links=()):
     """install() over folders: mounts are pretended (a bind is a link; a tmpfs moves the folder aside and leaves an
     empty one of its mode until umount). live: (place, mode) for FAKE_LIVE; merging: the same for the encrypted part's
-    copier (shutil.copy2). without: folders the running system does not have. Returns (error or None, target, source,
+    copier (shutil.copy2). without: folders the running system does not have; links: places that are links instead.
+    late: the services write in every place of PLACES just before the big copy (making the folders that are missing).
+    chowns: a list that gets os.chown's calls. Returns (error or None, target, source,
     commands)."""
     base = os.path.join(TMP, f"copy-{name}")
     source, work = os.path.join(base, "running"), os.path.join(base, "work")
@@ -1188,7 +1193,7 @@ def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=Fal
     write(source, f"var/tmp/{PRIVATE}/tmp/x", "private")
     write(source, f"tmp/{PRIVATE}/tmp/x", "private")
     write(source, "var/log/journal/abc/system.journal", "J1")
-    for place in ("var/lib/iwd", "var/lib/bluetooth", "var/spool/cron", "var/lib/osyr"):
+    for place in ("var/lib/iwd", "var/lib/bluetooth", "var/spool/cron", "var/lib/osyr", "var/cache/private/osyr-llama"):
         write(source, f"{place}/state", "old")
     write(source, "var/cache/private/osyr-llama/slots/prefix-u1000-aaaa.bin", "S")
     write(source, "var/cache/private/osyr-llama/shaders/s", "mesa")
@@ -1200,6 +1205,10 @@ def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=Fal
         write(source, f"{live[0]}/going", "stale")
     for rel in without:
         shutil.rmtree(os.path.join(source, rel))
+    for rel in links:
+        os.makedirs(os.path.join(base, "elsewhere"), exist_ok=True)
+        shutil.rmtree(os.path.join(source, rel))
+        os.symlink(os.path.join(base, "elsewhere"), os.path.join(source, rel))
     if unreadable:
         os.chmod(write(source, "usr/bin/broken", "x"), 0)
     commands, moved = [], {}
@@ -1237,7 +1246,22 @@ def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=Fal
     env = {"FAKE_CP_ERROR": cp_error}
     log = os.path.join(base, "live.log")
     if live:
-        env.update(FAKE_LIVE_PLACE=live[0], FAKE_LIVE_MODE=live[1], FAKE_LIVE_LOG=log)
+        env.update(FAKE_LIVE_PLACE=live[0], FAKE_LIVE_MODE=live[1], FAKE_LIVE_LOG=log, LC_ALL="es_ES.UTF-8")
+    real_tree, real_chown = inst.copy_tree, os.chown
+
+    def services_write(*a):
+        for place, _ in privstate.PLACES:   # (on the running system: under a mask it is the folder set aside)
+            real = moved.get(f"{work}/src/{place}", os.path.join(source, place))
+            if not os.path.isdir(real):
+                privstate.make_folder(source, place, 0o700)
+            write(real, "late", "written during the copy")
+            if place == "var/cache/private/osyr-llama":
+                write(real, "slots/prefix-u1000-b.bin", "a prompt")
+        return real_tree(*a)
+
+    def chown(path, uid, gid, **kw):
+        chowns.append((str(path), uid, gid))
+        return real_chown(path, uid, gid, **kw)
     real_copy2, pause = shutil.copy2, privstate.VANISH_PAUSE
     privstate.VANISH_PAUSE = 0
 
@@ -1270,7 +1294,11 @@ def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=Fal
         os.environ.update(env)
     if merging:
         shutil.copy2 = copy2
-    error = None
+    if late:
+        inst.copy_tree = services_write
+    if chowns is not None:
+        os.chown = chown
+    error, before = None, os.environ.get("LC_ALL")
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             inst.install({"name": "vdz", "path": "/dev/vdz", "size": str(64 * 10 ** 9), "model": "M"},
@@ -1278,9 +1306,12 @@ def run_install(name, encrypted=False, vanish=False, cp_error="", unreadable=Fal
     except inst.InstallError as e:
         error = str(e)
     finally:
+        inst.copy_tree, os.chown = real_tree, real_chown
         os.environ["PATH"] = path
         for k in env:
             os.environ.pop(k, None)
+        if before is not None:
+            os.environ["LC_ALL"] = before
         shutil.copy2, privstate.VANISH_PAUSE = real_copy2, pause
         for n, v in keep.items():
             setattr(inst, n, v)
@@ -1399,7 +1430,7 @@ def live_cases():
             check(f"live-{mode}-stops-{tag}", error is not None and error.startswith("copy failed: ")
                   and calls(f"{mode}-{tag}") == tries, (error, calls(f"{mode}-{tag}")))
     # the same on the way to the encrypted part (privstate.fill)
-    for place, name in (("var/lib/iwd", "iwd"), ("var/lib/bluetooth", "bluetooth"), ("var/spool/cron", "cron")):
+    for place, name in [(p, n) for p, n in privstate.PLACES if n != "journal"]:
         run = f"fill-once-{name}"
         error = run_install(run, encrypted=True, merging=(place, "once"))[0]
         d = os.path.join(TMP, f"copy-{run}", "work", "home", ".osyr-state", name)
@@ -1410,6 +1441,64 @@ def live_cases():
             error = run_install(run, encrypted=True, merging=(place, mode))[0]
             check(f"fill-{mode}-stops-{name}", error is not None and "to the encrypted part" in error
                   and calls(run) == tries, (error, calls(run)))
+
+
+def absent_cases():
+    """Encrypted: a place that no service has made yet when the installation starts stays off the clear root."""
+    absent = [p for p, _ in privstate.PLACES]
+
+    def clear(target):
+        return {p: os.listdir(os.path.join(target, p)) for p in absent
+                if os.path.isdir(os.path.join(target, p)) and os.listdir(os.path.join(target, p))}
+
+    um = os.umask(0o077)
+    try:
+        error, target, source, commands = run_install("absent-late", encrypted=True, without=absent, late=True)
+    finally:
+        os.umask(um)
+    check("absent-installs", error is None, error)
+    check("absent-nothing-on-the-clear-root", clear(target) == {}, clear(target))
+    masked = {c[-1].split("/work/src/")[1] for c in commands if "tmpfs" in c and "/work/src/" in c[-1]}
+    check("absent-all-masked", set(absent) <= masked, masked)
+    store = os.path.join(TMP, "copy-absent-late", "work", "home", ".osyr-state")
+    for place, name in privstate.PLACES:
+        check(f"absent-{name}-folder-on-the-clear-root", os.path.isdir(os.path.join(target, place)))
+        got = text(os.path.join(store, name, "late"))
+        check(f"absent-{name}-in-the-store", os.path.isdir(os.path.join(store, name))
+              and got == (None if name == "journal" else "written during the copy"), got)
+    check("absent-late-prompt-not-copied", not os.path.exists(os.path.join(store, "llama-cache/slots/prefix-u1000-b.bin")))
+    # as they are made on the running system, whatever the umask
+    error, target, source, _ = run_install("absent-quiet", encrypted=True, without=absent + ["var/cache/private"])
+    for place, mode in [(p, 0o2755 if n == "journal" else 0o700) for p, n in privstate.PLACES] + [("var/cache/private", 0o700)]:
+        d = os.path.join(source, place)
+        got = os.path.isdir(d) and stat.S_IMODE(os.stat(d).st_mode)
+        check(f"absent-made-{place}-{mode:o}", error is None and got == mode, (error, got))
+    # failure paths: the big copy fails, the encrypted part's copier fails
+    for name, kw in (("absent-cp-fails", {"cp_error": "cp: error writing 'x': No space left on device"}),
+                     ("absent-fill-fails", {"merging": ("var/lib/iwd", "other")})):
+        error, target = run_install(name, encrypted=True, without=absent[1:], late=True, **kw)[:2]
+        check(f"{name}-and-nothing-on-the-clear-root", error is not None and clear(target) == {}, (error, clear(target)))
+    # a link in a place's stead: the installation stops, nothing is made or copied through it
+    error, target = run_install("absent-link", encrypted=True, links=("var/lib/bluetooth",))[:2]
+    check("absent-link-stops", error is not None and "var/lib/bluetooth" in error
+          and os.listdir(os.path.join(TMP, "copy-absent-link", "elsewhere")) == []
+          and not os.path.exists(os.path.join(target, "var/lib/bluetooth")), error)
+    # unencrypted: nothing is made on the running system
+    error, target, source, _ = run_install("absent-plain", without=absent)
+    made = [p for p in absent if os.path.exists(os.path.join(source, p))]
+    check("absent-plain-makes-nothing-on-the-running-system", error is None and made == [], (error, made))
+    # each mask is taken away once; the copied folders get the owner of the running system's
+    for enc in (False, True):
+        chowns = []
+        error, target, source, commands = run_install(f"once-{enc}", encrypted=enc, chowns=chowns)
+        masked = [c[-1] for c in commands if "tmpfs" in c and "/work/src/" in c[-1]]
+        times = {w: sum(c[0] == "umount" and c[-1] == w for c in commands) for w in masked}
+        check(f"each-mask-unmounted-once-{enc}", error is None and masked and set(times.values()) == {1}, times)
+        copied = ["var/lib/osyr"] if enc else list(inst.LIVE_STATE) + ["var/cache/private/osyr-llama/slots"]
+        for place in copied:
+            st = os.stat(os.path.join(source, place))
+            check(f"copied-owner-set-{enc}-{place}",
+                  (os.path.join(target, place), st.st_uid, st.st_gid) in chowns, chowns[-8:])
 
 
 def main():
@@ -1426,6 +1515,7 @@ def main():
     review_cases()
     copy_cases()
     live_cases()
+    absent_cases()
     print(f"{COUNT[0] - len(FAILED)}/{COUNT[0]} cases pass")
     return 1 if FAILED else 0
 
