@@ -4293,8 +4293,10 @@ it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code 
 ## v0.77.0 in preparation: the first fixes (27 Dec 2026, `next-77`)
 
 Prepared as v0.76.1, which was cancelled and never published: these fixes ship in v0.77.0, not released yet. The plan
-for the rest of v0.77.0 (cog removed, Firefox the only browser) is [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md);
-nothing of it is built. Besides the two sections above (the browser's time limit, the
+for the rest of v0.77.0 (cog removed, one browser) is [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md). Decided on
+27 December: the browser ships inside the image as "OSYR Browser", built by us from Mozilla's Firefox ESR source in the
+Sunday build and signed with the release. Measured: 29 min 13 s to build and 4 min 08 s to package (81 MB; 315 MB
+unpacked). None of it is in an image yet. Besides the two sections above (the browser's time limit, the
 sound check):
 
 - **Installer** (`night-77`): the copy leaves out this start's temporary folders and journal; the state services
