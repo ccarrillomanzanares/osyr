@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 3e5bb6fe
+commit: 8a9d9847
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -96,7 +96,7 @@ Un enlace por correo sirve para cualquiera. Para otro OSYR hay una forma más ag
 
 Un timbre que demuestra la clave de la tarjeta de quien llama da a la llamada una **comprobación de identidad**: cada lado envía al otro un texto cifrado para la clave de su tarjeta y luego un MAC que solo puede calcular quien tiene la clave (`_on_identity`); los medios solo empiezan cuando es correcto, y la llamada termina con `IDENTITY_FAILED` si la prueba no llega dentro de `ID_S` (15 s). Una vez que la persona ha comparado las cuatro imágenes con ese contacto, `osyr call verify` hace que el contacto quede **verificado** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la llamada siguiente con la misma clave no necesita comparar; si la clave cambia, queda un aviso hasta que comparen otra vez.
 
-Una llamada también puede terminar antes de que se lea esa prueba, por ejemplo porque el otro lado cuelga primero. No ha llegado nada incorrecto, así que no se acusa a nadie, pero el aviso no es el de un final sin más: «La llamada con {who} terminó antes de comprobar quién era.» (`close_out` en `private.py`). Si en un timbre de tarjeta cuelgas tú, el aviso es el de siempre; un timbre por correo dice que no se llegó a comprobar, termine como termine.
+Una llamada también puede terminar antes de que se acepte la prueba del otro lado (`close_out` en `private.py`). En un timbre de tarjeta, una vez que existen las claves: una prueba errónea o tardía, o cualquier otra cosa incorrecta que llegue antes (una prueba mal formada, un mensaje sellado que no se abre: `NOT_SECURE`), da el aviso de que el otro lado no pudo demostrar quién es. Una conexión perdida se comunica junto con «La llamada con {who} terminó antes de comprobar quién era.» Si cuelgas tú, el aviso es el de siempre. Cualquier otro final, por ejemplo que el otro lado cuelgue primero, da solo esa frase, sin acusar a nadie. Un timbre por correo la da termine como termine la llamada. Una llamada que termina antes de que existan las claves da el aviso habitual.
 
 Una persona puede tener también un **enlace personal** (`osyr call mylink`, enlaces `r2.`): una dirección estable que cualquiera puede abrir en un navegador para hacerla sonar. La página crea una sala nueva y hace sonar el buzón del propietario (`link.ring`). El propietario puede fijarle un horario, y un timbre que llega fuera de horario se rechaza.
 

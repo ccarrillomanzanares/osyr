@@ -2,7 +2,7 @@
 id: when-you-call
 title: Cosa succede quando fai una chiamata privata
 summary: Da "chiama Ana" alla sua voce: la stanza sul server delle chiamate, il link per email, le chiavi e il codice di controllo, l'aiutante dei media e il ripetitore.
-commit: 3e5bb6fe
+commit: 8a9d9847
 ---
 
 Questo percorso è una **chiamata privata 1:1** avviata con `osyr call private`, nel modo in cui lo fa l'assistente quando dici "chiama Ana". Una chiamata telefonica ([[glossary#sip|SIP]]) è un altro percorso ([[calls]]). I numeri qui sotto sono
@@ -31,7 +31,7 @@ nell'ordine in cui avvengono le cose; i nomi in grassetto sono i programmi al la
 7. **Il tuo lato (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), fa un long poll su `room.recv`. Risponde a **hello** con una nuova chiave pubblica [[glossary#x-wing|X-Wing]]. Ana la incapsula e invia **reveal** e **confirm**; tu controlli il commit, decapsuli e invii il tuo **confirm**
    (`Caller` e `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Entrambi i lati ricavano le stesse chiavi. Il primo evento è `code`: **quattro immagini** vengono scelte da un hash della stanza, della tua chiave pubblica e del suo nonce. `Session.tell_code()` le mostra in un avviso e le dice ad alta voce sul tuo
-   computer (a meno che tu non l'abbia spento con `osyr call say-code off`). Se hai chiamato una scheda con una chiave provata, le immagini aspettano la **prova di identità** (`id` e `idok`, al massimo 15 s); un contatto che hai verificato prima riceve invece "verified contact" (contatto verificato). Se la chiamata finisce prima che la prova dell'altro lato venga letta, l'avviso dice che è finita prima di essere verificata ([[calls#rings]]). Tu e Ana vi dite le immagini a vicenda. Con una scheda, i due lati calcolano anche una **chiave di squillo della coppia** con lo stesso scambio; viene conservata solo per un contatto verificato ed è ciò che permette al computer di Ana di fidarsi di un invito successivo per posta ([[calls#ring-mode]]).
+   computer (a meno che tu non l'abbia spento con `osyr call say-code off`). Se hai chiamato una scheda con una chiave provata, le immagini aspettano la **prova di identità** (`id` e `idok`, al massimo 15 s); un contatto che hai verificato prima riceve invece "verified contact" (contatto verificato). Se la chiamata finisce prima che la prova dell'altro lato venga accettata, l'avviso dipende dal motivo: un allarme se la prova è sbagliata, in ritardo o malformata; altrimenti, di solito, che la chiamata è finita prima di essere verificata; e l'avviso normale se riagganci tu ([[calls#rings]]). Tu e Ana vi dite le immagini a vicenda. Con una scheda, i due lati calcolano anche una **chiave di squillo della coppia** con lo stesso scambio; viene conservata solo per un contatto verificato ed è ciò che permette al computer di Ana di fidarsi di un invito successivo per posta ([[calls#ring-mode]]).
 
 ## Creare il suono {#sound}
 

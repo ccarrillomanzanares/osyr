@@ -3,7 +3,7 @@ id: calls
 title: Chiamate: SIP, chiamate private, gruppi e video
 short: Chiamate
 summary: Chiamate SIP con baresip, e chiamate private cifrate end-to-end tramite link: le chiavi in Python, l'aiuto multimediale in C++, il server delle chiamate, il relay e l'inoltratore di gruppo in Go.
-commit: 3e5bb6fe
+commit: 8a9d9847
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -174,7 +174,7 @@ e poi un MAC che solo chi possiede la chiave può calcolare (`_on_identity`); il
 `IDENTITY_FAILED` se la prova non arriva entro `ID_S` (15 s). Una volta che la persona ha confrontato le quattro immagini con quel contatto, `osyr call verify` rende il
 contatto **verificato** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la chiamata successiva con la stessa chiave non richiede confronto; se la chiave cambia, un avviso resta finché non confrontano di nuovo.
 
-Una chiamata può anche finire prima che quella prova venga letta, per esempio perché l'altro lato riaggancia per primo. Non è arrivato nulla di sbagliato, quindi non si accusa nessuno, ma l'avviso non è quello di una semplice fine: "La chiamata con {who} è finita prima di essere verificata." (`close_out` in `private.py`). Se in uno squillo con scheda riagganci tu, l'avviso è quello normale; uno squillo per posta dice che la chiamata non è stata verificata, comunque sia finita.
+Una chiamata può anche finire prima che la prova dell'altro lato venga accettata (`close_out` in `private.py`). In uno squillo con scheda, una volta che le chiavi esistono: una prova sbagliata o in ritardo, o qualsiasi altra cosa anomala che arrivi prima (una prova malformata, un messaggio sigillato che non si apre: `NOT_SECURE`), dà l'avviso che l'altro lato non ha potuto dimostrare chi è. Una connessione persa viene segnalata insieme a "La chiamata con {who} è finita prima di essere verificata." Se riagganci tu, l'avviso è quello normale. Ogni altra fine, per esempio l'altro lato che riaggancia per primo, dà solo quella frase, senza accusare nessuno. Uno squillo per posta la dà comunque sia finita la chiamata. Una chiamata che finisce prima che le chiavi esistano riceve l'avviso consueto.
 
 Una persona può anche avere un **link personale** (`osyr call mylink`, link `r2.`): un indirizzo stabile che chiunque può aprire in un browser per farla squillare.
 La pagina crea una nuova stanza e fa squillare la casella del proprietario (`link.ring`). Il proprietario può impostare degli orari, e uno squillo che arriva fuori orario viene rifiutato.

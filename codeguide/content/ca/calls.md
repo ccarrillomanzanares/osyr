@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 3e5bb6fe
+commit: 8a9d9847
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -173,7 +173,7 @@ i després un MAC que només el posseïdor de la clau pot calcular (`_on_identit
 `IDENTITY_FAILED` si la prova no arriba dins de `ID_S` (15 s). Quan la persona ha comparat les quatre imatges amb aquell contacte, `osyr call verify` fa que el
 contacte sigui **verificat** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): la trucada següent amb la mateixa clau no necessita comparar; si la clau canvia, un avís es queda fins que tornin a comparar.
 
-Una trucada també pot acabar abans que es llegeixi aquesta prova, per exemple perquè l'altre costat penja primer. No ha arribat res d'incorrecte, així que no s'acusa ningú, però l'avís no és el d'un final sense més: «La trucada amb {who} ha acabat abans de comprovar qui era.» (`close_out` a `private.py`). Si en un toc de targeta penges tu, l'avís és el de sempre; un toc per correu diu que no s'ha arribat a comprovar, acabi com acabi.
+Una trucada també pot acabar abans que s'accepti la prova de l'altre costat (`close_out` a `private.py`). En un toc de targeta, un cop existeixen les claus: una prova errònia o que arriba tard, o qualsevol altra cosa incorrecta que arribi abans (una prova mal formada, un missatge segellat que no s'obre: `NOT_SECURE`), dona l'avís que l'altre costat no ha pogut demostrar qui és. Una connexió perduda es comunica juntament amb «La trucada amb {who} ha acabat abans de comprovar qui era.» Si penges tu, l'avís és el de sempre. Qualsevol altre final, per exemple que l'altre costat pengi primer, dona només aquesta frase, sense acusar ningú. Un toc per correu la dona acabi com acabi la trucada. Una trucada que acaba abans que existeixin les claus dona l'avís habitual.
 
 Una persona també pot tenir un **enllaç personal** (`osyr call mylink`, enllaços `r2.`): una adreça estable que qualsevol pot obrir en un navegador per trucar-li.
 La pàgina fa una sala nova i truca a la bústia del propietari (`link.ring`). El propietari hi pot posar un horari, i un toc que arriba fora d'horari es rebutja.
