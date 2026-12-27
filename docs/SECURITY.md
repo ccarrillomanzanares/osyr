@@ -1363,11 +1363,14 @@ account. What protects what:
 - **Verified contacts** (CALLS-PLAN.md 5.6, 7.7). In an OSYR-to-OSYR ring each side also proves it holds the key of its
   call card: an X-Wing encapsulation to the other's card key, sealed, and a MAC over this call's transcript and both
   card keys; no media and no media keys go to the helper until it checks. A proof that arrives wrong, or none within
-  15 s, ends the call with the warning that the other side could not prove who it is (`IDENTITY_FAILED`). The other
-  side can also end the call before the proof is read (it hangs up, or ends the room, which empties what was not yet
-  read): nothing wrong has arrived, so there is no accusation, and the notice says the call ended before it was
-  verified; after the person's own hang-up it is the plain end notice (a ring by mail says "before it was verified"
-  however it ended). Before the proof existed, a
+  15 s, ends the call with the warning that the other side could not prove who it is (`IDENTITY_FAILED`); so does
+  anything wrong that arrives before the proof (a proof of the wrong size, a message that does not open, a signal
+  ahead of the proof: `NOT_SECURE`). The other side can also end the call before the proof is read (it hangs up, or
+  ends the room, which empties what was not yet read): there is nothing to accuse, and the notice says the call ended
+  before it was verified, after saying that the connection was lost when that is the reason given (the other side can
+  claim it); after the person's own hang-up it is the plain end notice. A call that ends before the keys exist (no
+  check code yet) is shown as before, plain: the ring notice had already said the name was not proven ("Private call
+  from Ana (not yet proven to be their key)"). A ring by mail says "before it was verified" however it ended. Before the proof existed, a
   person holding your card could ring you showing the name of a contact whose card they also had. After the person
   confirms the emoji (window `y`, or `osyr call verify <name>`, which asks them: CONFIRM_REQUIRED bound to the call),
   the contact's key fingerprint is kept in `~/.config/osyr/call/secrets/verified.json` (0600, a secret zone, not

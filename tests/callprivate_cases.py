@@ -982,16 +982,25 @@ def unproven_call(how, impostor=True, name_b="Ana", via=None):
     """a rings b and b's device never gets to check a proof from the other side; `how` fixes the order:
     "hangup" (a ends the call, no proof), "bye" (only the sealed bye, the room stays), "room-end" (only room.end,
     before b's own proof goes out), "late" (nothing hostile in a's code: b reads after a ended the room), "b-hangup"
-    (b hangs up first) and "silent" (no proof and no end: b's own ID_S)."""
+    (b hangs up first), "silent" (no proof and no end: b's own ID_S), "bye-lost" (a sealed bye that claims the
+    connection was lost), "network" (b loses the call server), "bad-mac" and "bad-ct" (a proof, or its first half, too
+    short), "limit" (the call server refuses b's own proof) and "no-keys" (a ends before the keys exist)."""
     a, b = two_cards()
     caller = dict(a, seed=cc.b64url(os.urandom(32))) if impostor else a
-    at_idok, idok_sent, room_gone, a_done, b_done = (threading.Event() for _ in range(5))
+    at_idok, idok_sent, room_gone, a_done, b_done, cut = (threading.Event() for _ in range(6))
 
     def a_before(s, op, sealed):
+        if how == "no-keys" and op == "room.send" and not cut.is_set():
+            cut.set()                               # a's first message never leaves: a hangs up instead
+            sa.peer.hangup()
         if how in ("late", "b-hangup") and sealed and s.sealed == 2:   # a's proof leaves only once b's is out
             (idok_sent if how == "late" else b_done).wait(25)
 
     def b_before(s, op, sealed):
+        if how == "network" and idok_sent.is_set():
+            raise pv.ServerError("network")
+        if how == "limit" and sealed and s.sealed == 2:
+            raise pv.ServerError("limit")
         if how == "room-end" and sealed and s.sealed == 2:
             at_idok.set()
             room_gone.wait(25)
@@ -1021,6 +1030,18 @@ def unproven_call(how, impostor=True, name_b="Ana", via=None):
             return
         if msg["t"] != "id":
             return proof(msg)
+        if how == "bad-mac":
+            sa.peer.send_signal({"t": "idok", "mac": cc.b64url(os.urandom(8))})
+            b_done.wait(25)
+            raise pv.rtc.CallEnded("other")
+        if how == "bye-lost":
+            idok_sent.wait(25)
+            sa.peer.send_signal({"t": "bye", "lost": True})
+            b_done.wait(25)
+            raise pv.rtc.CallEnded("other")
+        if how == "network":                        # a's proof never leaves: it stays until b has given up
+            b_done.wait(25)
+            raise pv.rtc.CallEnded("other")
         if how == "hangup":
             idok_sent.wait(25)
             raise pv.rtc.CallEnded("hangup")
@@ -1033,8 +1054,13 @@ def unproven_call(how, impostor=True, name_b="Ana", via=None):
         sa.peer.api("room.end", room=sa.peer.room, cap=sa.peer.cap)
         room_gone.set()
         raise pv.rtc.CallEnded("other")
-    if how in ("hangup", "bye", "room-end", "silent"):
+    if how in ("hangup", "bye", "room-end", "silent", "bad-mac", "bye-lost", "network"):
         sa.peer._on_identity = no_proof
+    if how == "network":
+        sb.peer.reconnect_s = 1                     # (the window the call waits for the network to come back)
+    if how == "bad-ct":
+        send = sa.peer.send_signal
+        sa.peer.send_signal = lambda obj: send(dict(obj, ct=cc.b64url(os.urandom(8))) if obj.get("t") == "id" else obj)
     if how == "silent":
         sa.peer._id_check = lambda: None            # only b's timer ends this one
     out = {}
@@ -1056,8 +1082,9 @@ def unproven_call(how, impostor=True, name_b="Ana", via=None):
 
 
 def unproven_cases():
-    """A call that ends before the other side's proof (CALLS-PLAN 5.6): b is told it ended before it was verified,
-    except after a wrong or late proof (the warning) and after b's own hang-up (the plain end)."""
+    """A call that ends before the other side's proof (CALLS-PLAN 5.6): b is told it ended before it was verified
+    (with the lost connection when that is the reason), except after a wrong, late or malformed proof (the warning),
+    after b's own hang-up and before the keys (the plain end)."""
     check("unproven-words-7-languages", len(pv.WORDS) == 7
           and all("{who}" in w.get("mr_ended_unverified", "") for w in pv.WORDS.values()))
     end, unverified = "Private call ended", "The call with Ana ended before it was verified."
@@ -1104,6 +1131,36 @@ def unproven_cases():
         case("mail-id-timeout", "silent", "IDENTITY_FAILED", (end, unverified), via="mail")
     finally:
         pv.rtc.ID_S = id_s
+
+
+def unproven_reason_cases():
+    """The same, for the ends that are not soft (a lost connection, something wrong that arrived), a limit, and an end
+    before the keys."""
+    end, unverified = "Private call ended", "The call with Ana ended before it was verified."
+    warning = ("The private call could not be made", "The other side could not prove it is Ana: the call was ended.")
+
+    def case(name, how, reason, notice, **kw):
+        sa, sb, out, said, paths = unproven_call(how, **kw)
+        check(f"unproven-{name}-reason", out.get("b") == reason, str(out))
+        check(f"unproven-{name}-notice", said["b"] == [notice], str(said["b"]))
+        check(f"unproven-{name}-no-proof", sb.peer.id_outcome() == "missing" and sb.peer.pair_ring_key() is None)
+        check(f"unproven-{name}-no-keys-no-media", sb.peer.helper is None and not read_log(paths["b"]),
+              str(read_log(paths["b"]))[:200])
+        return sa, said
+
+    failed = "The private call could not be made"
+    both = (failed, "The connection was lost and could not be restored. " + unverified)
+    for how, reason, card, mail in (("bye-lost", "CONNECTION_LOST", both, (end, unverified)),
+                                    ("network", "CONNECTION_LOST", both, (end, unverified)),
+                                    ("bad-mac", "NOT_SECURE", warning, (end, unverified)),
+                                    ("bad-ct", "NOT_SECURE", warning, (end, unverified)),
+                                    ("limit", "LIMIT", (end, unverified), (end, unverified))):
+        case(how, how, reason, card)
+        case(f"mail-{how}", how, reason, mail, via="mail")
+    sa, sb, out, said, paths = unproven_call("no-keys")
+    check("unproven-before-keys-plain", out.get("b") == "ended_other" and sb.code is None and said["b"] == [(end, "")],
+          f"{out} {said['b']}")
+    check("unproven-before-keys-no-media", sb.peer.helper is None and not read_log(paths["b"]))
 
 
 def _ring_mail_cases():
@@ -1285,6 +1342,7 @@ try:
     identity_cases()
     ring_mail_cases()
     on_own_server("unproven", unproven_cases)
+    on_own_server("unproven-reason", unproven_reason_cases)
     rtc_identity_order_cases()
     process_cases()
     trace_cases()
