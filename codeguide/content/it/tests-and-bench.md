@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Test, l'ambiente QEMU e il benchmark
 short: Test e benchmark
 summary: Come si controlla OSYR: le suite di test native, i test dell'immagine in QEMU, il benchmark dell'assistente con famiglie di compiti e verificatori, e i dati creati per l'addestramento.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -92,6 +92,8 @@ lanciatore, l'host di sola apertura e chi può chiedere "person-open", e dove va
 una suite la propria risposta a «lo schermo è bloccato?», e alcune suite sono state cambiate perché il loro risultato non
 dipenda più da cos'altro gira sulla macchina. In `tests/vm-checks.sh` il clic sulla barra delle schede in una sessione nuova
 si ritenta fino a 5 volte, e i controlli del "+" e di Ctrl+T si saltano quando nessuna scheda è in mostra.
+
+`tests/install_cases.py` esegue anche `install()` su cartelle normali, con mount simulati e un `cp` che si può far fallire: le cartelle temporanee e il journal arrivano vuoti, una cartella in cui è sparito un file viene ricopiata, un errore vero ferma ancora l'installazione e, con la cifratura, nulla di privato raggiunge il disco in chiaro, nemmeno da un servizio che crea la sua cartella durante la copia.
 
 ### Sostituti di prova: un computer finto {#doubles}
 

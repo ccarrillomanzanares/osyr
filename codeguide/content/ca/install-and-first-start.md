@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: ccd2d8a5
+commit: 27f25347
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -92,11 +92,24 @@ en comparteixin mai):
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (vegeu més avall), la contrasenya a la ranura de clau 0 i la [[glossary#recovery-key|clau de recuperació]] a la 1, totes dues
    per una canonada, mai per una línia d'ordres ni un fitxer. El volum de la carpeta personal es fa després amb `mkfs.ext4 -O encrypt`, de manera que
    la carpeta de cada persona pugui tenir després la seva pròpia clau ([[people-and-homes]]).
-4. **Muntar** l'arrel nova, el sistema en marxa (un [[glossary#bind-mount|muntatge bind]] veu l'arrel sense el que hi ha muntat a sobre), l'[[glossary#esp|ESP]] i la carpeta personal.
-5. **Amagar els llocs privats.** Si és xifrat, les carpetes del wifi, Bluetooth, crontab, diari i memòria cau del model es cobreixen amb un
-   `tmpfs` buit mentre es copia el sistema, i després s'omplen a `/home/.osyr-state` al volum xifrat amb
-   `privstate.fill()`. Així mai no toquen el disc en clar ([[boot-and-slots#privstate]]).
-6. **Copiar el sistema** amb `cp -a`, amb un percentatge. El `/home` del llapis USB no es copia. Les xarxes wifi del llapis USB sí.
+4. **Muntar** l'arrel nova, el sistema en marxa (un [[glossary#bind-mount|muntatge bind]] veu l'arrel sense el que hi ha muntat a sobre), l'[[glossary#esp|ESP]] i la carpeta personal. Després, aquest muntatge bind del sistema en marxa es fa privat (`mount --make-private`), perquè el que s'hi munti a continuació no tapi també el sistema en marxa.
+5. **Amagar el que la còpia gran no s'ha d'endur.** Algunes carpetes d'aquest muntatge es cobreixen amb `tmpfs` buits (sistemes de fitxers en memòria):
+   - el que és només d'aquesta arrencada: `/tmp`, `/var/tmp` (on els serveis tenen les seves carpetes temporals privades)
+     i el diari (`VOLATILE_PLACES`). Arriben com a carpetes buides, `/tmp` i `/var/tmp` obertes a tothom com sempre
+     (`temp_dirs()`). Copiar-les fallaria: la carpeta d'un servei desapareix quan s'atura, i journald reanomena i
+     esborra els seus fitxers;
+   - l'estat que els serveis en marxa reescriuen (`LIVE_STATE`: wifi, Bluetooth, crontabs, la memòria cau del model i
+     `/var/lib/osyr`), que es copia a part després;
+   - si és xifrat, els llocs privats de `privstate.PLACES` (wifi, Bluetooth, crontabs, diari, memòria cau del model), que
+     van al volum xifrat i mai al disc en clar ([[boot-and-slots#privstate]]). Abans, `make_private_places()` crea els
+     que cap servei no ha creat encara, perquè quedin tots amagats; un enllaç o un fitxer al seu camí atura la
+     instal·lació.
+6. **Copiar el sistema** amb `cp -a`, amb un percentatge. El `/home` del llapis USB no es copia. Després es treuen les
+   màscares i `copy_live()` copia les carpetes d'estat una a una; si és xifrat, `privstate.fill()` posa les privades a
+   `/home/.osyr-state`. Així es conserven les xarxes wifi del llapis USB. En tots dos casos, una carpeta en què un fitxer
+   ha desaparegut o ha estat substituït durant la còpia es torna a copiar, com a màxim `VANISH_TRIES` vegades (3, a
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Els prompts desats del model no es
+   copien: la seva carpeta arriba buida. Qualsevol altre error de còpia atura la instal·lació.
 7. **Fer la primera persona** dins del sistema nou (`first_person()`, amb `chroot`): treu el compte `osyr` del llapis USB,
    fa la carpeta d'estat i crida `people.create_account()` amb `admin=True`. Això fa el compte, la carpeta personal xifrada i
    la [[glossary#recovery-phrase|frase de recuperació]]. La persona ha escrit aquesta contrasenya ella mateixa, de manera que el `must_change` del fitxer de clau queda apagat (a diferència de

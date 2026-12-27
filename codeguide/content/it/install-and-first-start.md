@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: ccd2d8a5
+commit: 27f25347
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -57,9 +57,24 @@ Ciò che è stato digitato o incollato prima di una semplice domanda viene scart
 1. **Liberare il disco** (`free_disk()`: smontare, chiudere, spegnere lo swap) e fermarsi se qualcosa è ancora in uso, prima di toccare la tabella. Da questo punto `ERASED` è vero, così un messaggio di errore può dire che il disco non si avvia più.
 2. **Partizionare** e creare i file system.
 3. **Cifrare `/home`** se richiesto: `luks_format()` esegue `cryptsetup luksFormat` con le opzioni di {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} (vedi sotto), la passphrase nello slot di chiave 0 e la [[glossary#recovery-key|chiave di recupero]] nello slot 1, entrambe tramite una pipe, mai una riga di comando o un file. Il volume della cartella personale è poi creato con `mkfs.ext4 -O encrypt`, così che la cartella di ogni persona possa avere in seguito la propria chiave ([[people-and-homes]]).
-4. **Montare** la nuova radice, il sistema in esecuzione (un [[glossary#bind-mount|bind mount]] vede la radice senza ciò che è montato sopra), l'[[glossary#esp|ESP]] e la cartella personale.
-5. **Nascondere i posti privati.** Se cifrato, le cartelle di wifi, Bluetooth, crontab, journal e cache del modello sono coperte da un `tmpfs` vuoto mentre il sistema viene copiato, e poi riempite in `/home/.osyr-state` sul volume cifrato con `privstate.fill()`. Così non toccano mai il disco in chiaro ([[boot-and-slots#privstate]]).
-6. **Copiare il sistema** con `cp -a`, con una percentuale. La `/home` della chiavetta non viene copiata. Le reti wifi della chiavetta sì.
+4. **Montare** la nuova radice, il sistema in esecuzione (un [[glossary#bind-mount|bind mount]] vede la radice senza ciò che è montato sopra), l'[[glossary#esp|ESP]] e la cartella personale. Questo bind mount del sistema in esecuzione viene poi reso privato (`mount --make-private`), così che ciò che vi si monta sopra in seguito non copra anche il sistema in esecuzione.
+5. **Nascondere ciò che la copia grande non deve prendere.** Alcune cartelle di quel mount sono coperte da `tmpfs` vuoti (file system in memoria):
+   - ciò che appartiene solo a questo avvio: `/tmp`, `/var/tmp` (dove i servizi hanno le loro cartelle temporanee private)
+     e il journal (`VOLATILE_PLACES`). Arrivano come cartelle vuote, `/tmp` e `/var/tmp` aperte a tutti come sempre
+     (`temp_dirs()`). Copiarle fallirebbe: la cartella di un servizio sparisce quando si ferma, e journald rinomina ed
+     elimina i suoi file;
+   - lo stato che i servizi in esecuzione riscrivono (`LIVE_STATE`: wifi, Bluetooth, crontab, cache del modello e
+     `/var/lib/osyr`), copiato a parte dopo;
+   - se cifrato, i posti privati di `privstate.PLACES` (wifi, Bluetooth, crontab, journal, cache del modello), che vanno
+     sul volume cifrato e mai sul disco in chiaro ([[boot-and-slots#privstate]]). Prima, `make_private_places()` crea
+     quelli che nessun servizio ha ancora creato, così che siano tutti nascosti; un collegamento o un file sul loro
+     percorso ferma l'installazione.
+6. **Copiare il sistema** con `cp -a`, con una percentuale. La `/home` della chiavetta non viene copiata. Poi le maschere
+   vengono tolte e `copy_live()` copia le cartelle di stato una a una; se cifrato, `privstate.fill()` mette quelle private
+   in `/home/.osyr-state`. Così le reti wifi della chiavetta vengono conservate. In entrambi i casi, una cartella in cui
+   un file è sparito o è stato sostituito durante la copia viene ricopiata, al massimo `VANISH_TRIES` volte (3, in
+   {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). I prompt salvati del modello non vengono
+   copiati: la loro cartella arriva vuota. Qualsiasi altro errore di copia ferma l'installazione.
 7. **Creare la prima persona** dentro il nuovo sistema (`first_person()`, con `chroot`): rimuove l'account `osyr` della chiavetta, crea la cartella dello stato e chiama `people.create_account()` con `admin=True`. Questo crea l'account, la cartella personale cifrata e la [[glossary#recovery-phrase|frase di recupero]]. La persona ha digitato questa password da sé, quindi `must_change` del file della chiave resta spento (a differenza di `osyr people add`). La persona è un amministratore ([[people-and-homes]]).
    Poi **portare le risposte del primo avvio della chiavetta** (`carry_first_start()`, vedi [[install-and-first-start#carry|sotto]]), se il primo avvio della chiavetta era finito.
 8. **Configurare la radice** (`configure_root()`): `/etc/crypttab`, una riga in `/etc/fstab` e `/etc/osyr/install.conf` (vedi sotto).

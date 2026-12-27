@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Pruebas, el arnés de QEMU y el benchmark
 short: Pruebas y benchmark
 summary: Cómo se comprueba OSYR: los conjuntos de pruebas nativos, las pruebas de la imagen en QEMU, el benchmark del asistente con familias de tareas y verificadores, y los datos hechos para el entrenamiento.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -77,6 +77,8 @@ lanzador, el anfitrión de solo abrir y quién puede pedir «person-open», y ad
 batería su propia respuesta a «¿está bloqueada la pantalla?», y se cambiaron unas pocas baterías para que su resultado ya no dependa de
 qué más se esté ejecutando en la máquina. En `tests/vm-checks.sh` el clic en la barra de pestañas en una sesión nueva se intenta hasta 5 veces,
 y las comprobaciones del «+» y de Ctrl+T se saltan cuando no hay ninguna pestaña a la vista.
+
+`tests/install_cases.py` también ejecuta `install()` sobre carpetas normales, con montajes simulados y un `cp` al que se puede hacer fallar: las carpetas temporales y el journal llegan vacíos, una carpeta en la que desapareció un archivo se copia otra vez, un error real sigue deteniendo la instalación y, con cifrado, nada privado llega al disco en claro, ni siquiera desde un servicio que crea su carpeta durante la copia.
 
 ### Dobles: un ordenador de mentira {#doubles}
 

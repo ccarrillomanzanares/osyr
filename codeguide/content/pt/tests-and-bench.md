@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Porque existe esta peça {#why}
@@ -94,6 +94,8 @@ o navegador: os modos do lançador, o anfitrião só-para-abrir e quem pode pedi
 alteradas para que o seu resultado já não dependa do que mais corre na máquina. Em `tests/vm-checks.sh` o clique na barra de
 separadores numa sessão nova é tentado até 5 vezes, e as verificações do "+" e de Ctrl+T são ignoradas quando nenhum
 separador está à vista.
+
+O `tests/install_cases.py` também executa `install()` sobre pastas normais, com montagens simuladas e um `cp` que se pode fazer falhar: as pastas temporárias e o journal chegam vazios, uma pasta em que desapareceu um ficheiro é copiada de novo, um erro verdadeiro continua a interromper a instalação e, com cifragem, nada de privado chega ao disco em claro, nem sequer de um serviço que cria a sua pasta durante a cópia.
 
 ### Duplos: um computador de faz de conta {#doubles}
 

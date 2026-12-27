@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -77,6 +77,8 @@ llançador, l'amfitrió de només obrir i qui pot demanar «person-open», i on 
 bateria la seva pròpia resposta a «la pantalla és blocada?», i s'han canviat unes quantes bateries perquè el seu resultat ja no depengui de
 què més s'executa a la màquina. A `tests/vm-checks.sh` el clic a la barra de pestanyes en una sessió nova s'intenta fins a 5 vegades,
 i les comprovacions del «+» i de Ctrl+T s'ometen quan no hi ha cap pestanya a la vista.
+
+`tests/install_cases.py` també executa `install()` sobre carpetes normals, amb muntatges simulats i un `cp` que es pot fer fallar: les carpetes temporals i el diari arriben buits, una carpeta en què ha desaparegut un fitxer es torna a copiar, un error real continua aturant la instal·lació i, amb xifratge, res de privat no arriba al disc en clar, ni tan sols des d'un servei que crea la seva carpeta durant la còpia.
 
 ### Dobles: un ordinador de mentida {#doubles}
 

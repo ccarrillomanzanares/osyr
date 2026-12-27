@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Arranque, GRUB e as duas ranhuras do sistema
 short: Arranque e ranhuras A/B
 summary: O que corre entre o botão de ligar e o início de sessão: o GRUB a escolher a ranhura A ou B, o kernel, o systemd e os serviços que preparam o disco e o estado da máquina.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Porque existe esta peça {#why}
@@ -206,7 +206,7 @@ Quando algo foi movido, `mark_other_slot()` escreve a letra da outra ranhura em
 guardar cópias em claro ([[security-hardening]]). As falhas são ditas no journal, contadas, e nunca param o arranque.
 
 O instalador usa `fill()` para fazer o armazém a partir do sistema da pen USB antes do primeiro arranque, para que
-nada sensível toque alguma vez no disco em claro ([[install-and-first-start]]).
+nada sensível toque alguma vez no disco em claro ([[install-and-first-start]]). Os sítios que nenhum serviço criou ainda são criados primeiro, e a pasta do journal e os prompts guardados do modelo chegam vazios ([[install-and-first-start#steps]]).
 
 ## zram: memória comprimida {#zram}
 

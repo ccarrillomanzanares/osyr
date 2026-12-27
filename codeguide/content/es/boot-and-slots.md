@@ -3,7 +3,7 @@ id: boot-and-slots
 title: El arranque, GRUB y las dos ranuras del sistema
 short: Arranque y ranuras A/B
 summary: Lo que se ejecuta entre el botón de encendido y el inicio de sesión: GRUB eligiendo la ranura A o B, el kernel, systemd y los servicios que preparan el disco y el estado de la máquina.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -120,7 +120,7 @@ Lo que hace `setup()` con cada lugar:
 
 Cuando se movió algo, `mark_other_slot()` escribe la letra de la otra ranura en `/var/lib/osyr/private-state-other-slot`, para que `osyr security status` pueda decir que la otra ranura aún puede tener copias en claro ([[security-hardening]]). Los fallos se dicen en el journal, se cuentan y nunca detienen el arranque.
 
-El instalador usa `fill()` para hacer el almacén con el sistema de la memoria USB antes del primer arranque, de modo que nada delicado toque nunca el disco en claro ([[install-and-first-start]]).
+El instalador usa `fill()` para hacer el almacén con el sistema de la memoria USB antes del primer arranque, de modo que nada delicado toque nunca el disco en claro ([[install-and-first-start]]). Los lugares que ningún servicio ha creado todavía se crean antes, y la carpeta del journal y los prompts guardados del modelo llegan vacíos ([[install-and-first-start#steps]]).
 
 ## zram: memoria comprimida {#zram}
 

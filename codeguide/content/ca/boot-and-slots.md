@@ -3,7 +3,7 @@ id: boot-and-slots
 title: L'arrencada, GRUB i les dues ranures del sistema
 short: Arrencada i ranures A/B
 summary: Què s'executa entre el botó d'engegada i l'inici de sessió: GRUB triant la ranura A o B, el kernel, systemd i els serveis que preparen el disc i l'estat de la màquina.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -196,7 +196,7 @@ Quan s'ha mogut alguna cosa, `mark_other_slot()` escriu la lletra de l'altra ran
 en clar ([[security-hardening]]). Els errors es diuen al diari, es compten i mai no aturen l'arrencada.
 
 L'instal·lador fa servir `fill()` per fer el magatzem a partir del sistema del llapis USB abans de la primera arrencada, de manera que res de sensible no
-toqui mai el disc en clar ([[install-and-first-start]]).
+toqui mai el disc en clar ([[install-and-first-start]]). Els llocs que cap servei no ha creat encara es creen abans, i la carpeta del diari i els prompts desats del model arriben buits ([[install-and-first-start#steps]]).
 
 ## zram: memòria comprimida {#zram}
 

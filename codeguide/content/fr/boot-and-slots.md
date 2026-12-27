@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Le démarrage, GRUB et les deux emplacements système
 short: Démarrage, emplacements A/B
 summary: Ce qui s'exécute entre le bouton d'alimentation et la connexion : GRUB qui choisit l'emplacement A ou B, le noyau, systemd, et les services qui préparent le disque et l'état de la machine.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -120,7 +120,7 @@ Ce que fait `setup()` pour chaque emplacement :
 
 Quand quelque chose a été déplacé, `mark_other_slot()` écrit la lettre de l'autre emplacement dans `/var/lib/osyr/private-state-other-slot`, pour que `osyr security status` puisse dire que l'autre emplacement peut encore contenir des copies en clair ([[security-hardening]]). Les échecs sont dits dans le journal, comptés, et n'arrêtent jamais le démarrage.
 
-L'installateur utilise `fill()` pour fabriquer le magasin à partir du système de la clé USB avant le premier démarrage, de sorte que rien de sensible ne touche jamais le disque en clair ([[install-and-first-start]]).
+L'installateur utilise `fill()` pour fabriquer le magasin à partir du système de la clé USB avant le premier démarrage, de sorte que rien de sensible ne touche jamais le disque en clair ([[install-and-first-start]]). Les emplacements qu'aucun service n'a encore créés le sont d'abord, et le dossier du journal ainsi que les prompts enregistrés du modèle arrivent vides ([[install-and-first-start#steps]]).
 
 ## zram : la mémoire compressée {#zram}
 

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Tests, die QEMU-Testumgebung und der Benchmark
 short: Tests & Benchmark
 summary: Wie OSYR geprüft wird: die nativen Test-Suiten, die Image-Tests in QEMU, der Benchmark des Assistenten mit Aufgabenfamilien und Prüfern und die für das Training erzeugten Daten.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -78,6 +78,8 @@ gibt einer Suite eine eigene Antwort auf „ist der Bildschirm gesperrt?“, und
 ihr Ergebnis nicht mehr davon abhängt, was sonst auf der Maschine läuft. In `tests/vm-checks.sh` wird der Klick auf die
 Tab-Leiste in einer neuen Sitzung bis zu 5-mal versucht, und die Prüfungen von „+“ und Strg+T werden übersprungen, wenn
 kein Tab zu sehen ist.
+
+`tests/install_cases.py` führt `install()` außerdem auf gewöhnlichen Ordnern aus, mit vorgetäuschten Mounts und einem `cp`, das man scheitern lassen kann: Temporäre Ordner und das Journal kommen leer an, ein Ordner, in dem eine Datei verschwunden ist, wird erneut kopiert, ein echter Fehler bricht die Installation weiterhin ab, und bei Verschlüsselung gelangt nichts Privates auf die unverschlüsselte Festplatte, auch nicht von einem Dienst, der seinen Ordner während des Kopierens anlegt.
 
 ### Testattrappen: ein vorgetäuschter Computer {#doubles}
 

@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Les tests, le banc QEMU et le banc d'essai
 short: Tests et banc d'essai
 summary: Comment OSYR est vérifié : les suites de tests natifs, les tests de l'image dans QEMU, le banc d'essai de l'assistant avec ses familles de tâches et ses vérificateurs, et les données fabriquées pour l'entraînement.
-commit: 17149501
+commit: 27f25347
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -78,6 +78,8 @@ ouverture. {{file:tests/nolock.py}} donne à une suite sa propre réponse à « 
 suites ont été changées pour que leur résultat ne dépende plus de ce qui tourne d'autre sur la machine. Dans
 `tests/vm-checks.sh`, le clic sur la barre d'onglets dans une nouvelle session est tenté jusqu'à 5 fois, et les contrôles du
 « + » et de Ctrl+T sont sautés quand aucun onglet n'est affiché.
+
+`tests/install_cases.py` exécute aussi `install()` sur des dossiers ordinaires, avec des montages simulés et un `cp` qu'on peut faire échouer : les dossiers temporaires et le journal arrivent vides, un dossier dans lequel un fichier a disparu est recopié, une vraie erreur arrête toujours l'installation et, avec le chiffrement, rien de privé n'atteint le disque en clair, pas même depuis un service qui crée son dossier pendant la copie.
 
 ### Les doublures : un ordinateur pour de faux {#doubles}
 

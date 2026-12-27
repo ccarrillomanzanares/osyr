@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: ccd2d8a5
+commit: 27f25347
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -57,9 +57,25 @@ Was vor einer einfachen Frage getippt oder eingefügt wurde, wird verworfen und 
 1. **Die Festplatte freigeben** (`free_disk()`: aushängen, schließen, Swap aus) und anhalten, wenn noch etwas in Benutzung ist, bevor die Tabelle berührt wird. Von hier an ist `ERASED` wahr, sodass eine Fehlermeldung sagen kann, dass die Festplatte nicht mehr startet.
 2. **Partitionieren** und die Dateisysteme anlegen.
 3. **`/home` verschlüsseln**, wenn gewünscht: `luks_format()` führt `cryptsetup luksFormat` mit den Optionen aus {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diskcrypt.py}} aus (siehe unten), die Passphrase in Schlüssel-Slot 0 und den [[glossary#recovery-key|Wiederherstellungsschlüssel]] in Slot 1, beide über eine Pipe, nie über eine Befehlszeile oder eine Datei. Das Home-Volume wird dann mit `mkfs.ext4 -O encrypt` angelegt, damit der Ordner jeder Person später einen eigenen Schlüssel bekommen kann ([[people-and-homes]]).
-4. **Einbinden** der neuen Wurzel, des laufenden Systems (ein [[glossary#bind-mount|Bind-Mount]] sieht die Wurzel ohne das, was darüber eingebunden ist), der [[glossary#esp|ESP]] und des Home.
-5. **Die privaten Orte verstecken.** Bei Verschlüsselung werden die Ordner für WLAN, Bluetooth, Crontab, Journal und Modell-Cache von einem leeren `tmpfs` verdeckt, während das System kopiert wird, und dann mit `privstate.fill()` in `/home/.osyr-state` auf dem verschlüsselten Volume gefüllt. So berühren sie nie die unverschlüsselte Festplatte ([[boot-and-slots#privstate]]).
-6. **Das System kopieren** mit `cp -a`, mit Prozentanzeige. Das `/home` des USB-Sticks wird nicht kopiert. Die WLAN-Netze des USB-Sticks schon.
+4. **Einbinden** der neuen Wurzel, des laufenden Systems (ein [[glossary#bind-mount|Bind-Mount]] sieht die Wurzel ohne das, was darüber eingebunden ist), der [[glossary#esp|ESP]] und des Home. Dieser Bind-Mount des laufenden Systems wird dann privat gemacht (`mount --make-private`), damit das, was als Nächstes darüber eingebunden wird, nicht auch das laufende System verdeckt.
+5. **Verstecken, was die große Kopie nicht mitnehmen darf.** Ordner dieses Mounts werden von leeren `tmpfs` (Dateisystemen im Arbeitsspeicher) verdeckt:
+   - was nur zu diesem Start gehört: `/tmp`, `/var/tmp` (dort haben die Dienste ihre privaten temporären Ordner) und das
+     Journal (`VOLATILE_PLACES`). Sie kommen als leere Ordner an, `/tmp` und `/var/tmp` wie üblich für alle offen
+     (`temp_dirs()`). Sie zu kopieren würde fehlschlagen: Der Ordner eines Dienstes verschwindet, wenn er anhält, und
+     journald benennt seine Dateien um und löscht sie;
+   - der Zustand, den laufende Dienste neu schreiben (`LIVE_STATE`: WLAN, Bluetooth, Crontabs, Modell-Cache und
+     `/var/lib/osyr`), der danach einzeln kopiert wird;
+   - bei Verschlüsselung die privaten Orte aus `privstate.PLACES` (WLAN, Bluetooth, Crontabs, Journal, Modell-Cache), die
+     auf das verschlüsselte Volume kommen und nie auf die unverschlüsselte Festplatte ([[boot-and-slots#privstate]]).
+     `make_private_places()` legt zuerst diejenigen an, die noch kein Dienst erzeugt hat, damit alle versteckt sind; ein
+     Link oder eine Datei im Weg bricht die Installation ab.
+6. **Das System kopieren** mit `cp -a`, mit Prozentanzeige. Das `/home` des USB-Sticks wird nicht kopiert. Danach werden
+   die Masken entfernt, und `copy_live()` kopiert die Zustandsordner einzeln; bei Verschlüsselung legt
+   `privstate.fill()` die privaten in `/home/.osyr-state` ab. So werden die WLAN-Netze des USB-Sticks übernommen. In
+   beiden Fällen wird ein Ordner, in dem während des Kopierens eine Datei verschwunden ist oder ersetzt wurde, erneut
+   kopiert, höchstens `VANISH_TRIES`-mal (3, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}).
+   Die gespeicherten Prompts des Modells werden nicht kopiert: Ihr Ordner kommt leer an. Jeder andere Kopierfehler bricht
+   die Installation ab.
 7. **Die erste Person anlegen** im neuen System (`first_person()`, mit `chroot`): Es entfernt das Konto `osyr` des USB-Sticks, legt den Zustandsordner an und ruft `people.create_account()` mit `admin=True` auf. Das erzeugt das Konto, das verschlüsselte Home und den [[glossary#recovery-phrase|Wiederherstellungssatz]]. Die Person hat dieses Passwort selbst getippt, also bleibt `must_change` der Schlüsseldatei aus (anders als bei `osyr people add`). Die Person ist Administrator ([[people-and-homes]]).
    Dann **die Antworten des ersten Starts vom Stick mitnehmen** (`carry_first_start()`, siehe [[install-and-first-start#carry|unten]]), wenn der erste Start des Sticks abgeschlossen war.
 8. **Die Wurzel konfigurieren** (`configure_root()`): `/etc/crypttab`, eine Zeile in `/etc/fstab` und `/etc/osyr/install.conf` (siehe unten).

@@ -3,7 +3,7 @@ id: boot-and-slots
 title: Start, GRUB und die zwei System-Slots
 short: Start & A/B-Slots
 summary: Was zwischen dem Einschaltknopf und der Anmeldung läuft: GRUB wählt Slot A oder B, der Kernel, systemd und die Dienste, die die Festplatte und den Zustand der Maschine vorbereiten.
-commit: 9db4fdde
+commit: 27f25347
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -120,7 +120,7 @@ Was `setup()` für jeden Platz tut:
 
 Wurde etwas verschoben, schreibt `mark_other_slot()` den Buchstaben des anderen Slots nach `/var/lib/osyr/private-state-other-slot`, damit `osyr security status` sagen kann, dass der andere Slot noch Klartextkopien enthalten kann ([[security-hardening]]). Fehler werden im Journal gemeldet, gezählt und halten den Start nie auf.
 
-Der Installer benutzt `fill()`, um den Speicher vor dem ersten Start aus dem System des USB-Sticks zu füllen, damit nie etwas Sensibles die unverschlüsselte Festplatte berührt ([[install-and-first-start]]).
+Der Installer benutzt `fill()`, um den Speicher vor dem ersten Start aus dem System des USB-Sticks zu füllen, damit nie etwas Sensibles die unverschlüsselte Festplatte berührt ([[install-and-first-start]]). Orte, die noch kein Dienst erzeugt hat, werden zuerst angelegt, und der Journal-Ordner und die gespeicherten Prompts des Modells kommen leer an ([[install-and-first-start#steps]]).
 
 ## zram: komprimierter Speicher {#zram}
 
