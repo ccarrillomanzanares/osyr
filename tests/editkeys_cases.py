@@ -396,20 +396,23 @@ class HeldKey:
     the terminal are these (the terminal and what is read from it are real). A busy machine widens no gap: with a
     thread and real sleeps, one late wake of 60 ms looked like the key let go."""
 
-    def __init__(self, master, *gaps):
-        self.master, self.gaps = master, itertools.cycle(gaps)
+    def __init__(self, master, *gaps, first=None, key=b"y"):
+        self.master, self.gaps, self.key = master, itertools.cycle(gaps), key
         self.now = self.sent = 0
-        self.due = next(self.gaps)
+        self.due = next(self.gaps) if first is None else first   # (first: a keyboard's repeat delay)
 
     def monotonic(self):
         return self.now
 
     def select(self, r, w, x, timeout):
+        waiting = select.select(r, w, x, 0)
+        if waiting[0]:   # (what is there already takes no time)
+            return waiting
         if self.due - self.now > timeout:
             self.now += timeout
             return select.select(r, w, x, 0)
         self.now = max(self.now, self.due)
-        os.write(self.master, b"y")
+        os.write(self.master, self.key)
         self.sent += 1
         self.due = self.now + next(self.gaps)
         return select.select(r, w, x, 10)   # (until the terminal has it)
@@ -680,9 +683,22 @@ def held_key_case():
         held = [editkeys.fresh(s, limit=0.6) for _ in range(3)]
     check("question-held-key-with-jitter-is-a-no", held == [False] * 3 and key.sent >= 36, (held, key.sent))
     # (and the gaps decide it: keys 200 ms apart are not a held key)
-    with HeldKey(m, 0.2):
+    with HeldKey(m, 0.5):
         apart = editkeys.fresh(s, limit=0.6)
     check("question-keys-far-apart-are-not-held", apart is True, apart)
+    # Enter pressed just before the question and still held: nothing more until the repeat delay has passed
+    delay = int(re.search(r"^\s*repeat_delay\s+(\d+)", text("board/osyr/rootfs-overlay/etc/sway/config"), re.M)[1]) / 1000
+    termios.tcflush(s, termios.TCIFLUSH)
+    os.write(m, b"\r")
+    with HeldKey(m, 0.033, first=delay, key=b"\r") as key:
+        late = editkeys.fresh(s, limit=0.6)
+    check("question-key-held-since-just-before-is-a-no", late is False and key.sent >= 5, (late, key.sent))
+    # every reader's wait is longer than the repeat delay set for the keyboard
+    from osyr.passwords import prompt
+    diag = re.findall(r"read -r -s -t ([0-9.]+) -n 1 ans", text("board/osyr/rootfs-overlay/usr/bin/osyr-diag"))
+    waits = [editkeys.QUIET, *map(float, diag), prompt.SETTLE, prompt.ALONE]
+    check("question-waits-exceed-the-repeat-delay", len(diag) == 1 and float(diag[0]) == editkeys.QUIET
+          and editkeys.fresh.__defaults__[1] == editkeys.QUIET and min(waits) > delay, (delay, waits))
     os.close(m)
     os.close(s)
 

@@ -35,6 +35,10 @@ PASTE_QUIET = 3.0
 # after a lost end mark would never count. A real paste is over well before; what comes later is typed keys.
 PASTE_MAX = 6.0
 PASTE_LATE = "[the paste did not end: it was not taken; what you type counts now]"
+# The silence fresh() takes for "no key is held". It must be longer than the keyboard's repeat delay (repeat_delay 300
+# in etc/sway/config; the console's is 250 ms): a key pressed just before a question and still held says nothing until
+# its first repeat. 50 ms more for a terminal that is late. osyr-diag's drop_waiting has the same number.
+QUIET = 0.35
 _KEPT = []                    # what readline calls must stay alive
 
 
@@ -130,11 +134,10 @@ class Paste:
         return False
 
 
-def fresh(fd=None, quiet=0.15, limit=5.0, taken=None, paste=None):
+def fresh(fd=None, quiet=QUIET, limit=5.0, taken=None, paste=None):
     """Just before a question: drops the keys and the pasted text that are waiting, and what is still coming of a long
     paste, until the terminal is quiet. False when it does not stop within the limit: the answer is then a no.
-    quiet: a held key repeats every 33 to 40 ms, and gaps of 70 to 80 ms were measured, so 50 ms took a held key for
-    released; 150 ms is not noticed before a question.
+    quiet: see QUIET (a held key then repeats every 33 to 40 ms, with gaps of 70 to 80 ms measured).
     A paste whose start mark is among them is dropped up to its end mark, or until its time is over (Paste). paste: the
     caller's, which may be open already; the caller then says when it ended by time (paste.late), else this does.
     Ctrl+C stops the wait as it stops anything else.

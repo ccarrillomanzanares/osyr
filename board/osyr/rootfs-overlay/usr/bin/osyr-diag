@@ -97,9 +97,11 @@ copy() { # copy <source> <destination in the bundle>
 
 # A question is answered only by what is typed after it (as osyr/yesno.py typed): what was typed or pasted before it is
 # dropped, and a text pasted at it waits for Enter (bash's line editor asks the terminal to mark pastes)
+# (one key at a time: the wait starts again at each, until none comes for longer than the keyboard's repeat delay, so a
+# held key, Enter above all, is waited out; the number is editkeys.QUIET's)
 drop_waiting() {
     [ -t 0 ] && [ -n "$BASH_VERSION" ] || return 0
-    while IFS= read -r -s -t 0.05 -n 1000 ans; do :; done
+    while IFS= read -r -s -t 0.35 -n 1 ans; do :; done
     ans=
 }
 read_answer() {
