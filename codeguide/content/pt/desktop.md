@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Porque existe esta peça {#why}
@@ -187,10 +187,12 @@ continuam a ir para o programa, Alt+arrastar é do programa e Ctrl+arrastar sele
   que leem linhas com o [[glossary#readline|readline]], e `/etc/osyr/inputrc` para o chat. No chat, o `chatline.py`
   trata de escrever e colar enquanto o assistente trabalha ([[assistant#waiting]]).
 - **Perguntas.** O `fresh()` no `editkeys.py` deita fora o que foi escrito ou colado antes de uma pergunta, para que só
-  teclas premidas depois dela a respondam. Desde a v0.76.0 espera por 150 ms de silêncio (uma tecla mantida premida
-  repete-se a cada 33 a 40 ms), e a mesma regra cobre o primeiro arranque, o teste de hardware, a consola que aparece ao
-  sair do assistente, os pedidos de palavra-passe e a janela da chamada (como os comandos `osyr` perguntam está em
-  [[osyr-cli]]).
+  teclas premidas depois dela a respondam. Espera por 350 ms de silêncio (`QUIET`), mais do que o atraso de repetição do
+  teclado (`repeat_delay 300` em `/etc/sway/config`): uma tecla premida mesmo antes da pergunta e ainda mantida não
+  envia nada até à primeira repetição, e um Enter mantido assim teria respondido sim a uma pergunta `[Y/n]`. Um atraso
+  maior definido à mão, ou o de outro computador que escreve por SSH, fica fora desta proteção. Desde a v0.76.0 a mesma
+  regra cobre o primeiro arranque, o teste de hardware, a consola que aparece ao sair do assistente, os pedidos de
+  palavra-passe e a janela da chamada (como os comandos `osyr` perguntam está em [[osyr-cli]]).
 Um texto colado que ainda está a chegar é deitado fora até à sua marca de fim, até passarem 3 s sem nenhum byte, ou 6 s depois do seu início.
 
 ## Capturas de ecrã {#screenshots}

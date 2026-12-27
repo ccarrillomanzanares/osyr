@@ -3,7 +3,7 @@ id: desktop
 title: Le bureau : sway, la barre, l'apparence et l'accessibilité
 short: Bureau et apparence
 summary: La session graphique après la connexion : sway et sa configuration, la barre du haut, les thèmes et les couleurs d'accent, les notifications, l'historique du presse-papiers, les écrans, l'inactivité et l'accessibilité.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -107,11 +107,14 @@ Le fichier est traité comme non fiable : quoi qu'il dise, seules trois choses s
 
 - **Le shell.** Le terminal transforme Ctrl+Z en « suspendre » avant que le shell puisse le lire : `edit-keys.bash` désactive donc cela pendant que l'invite attend et le réactive avant qu'une commande s'exécute : Ctrl+Z suspend toujours un programme en cours. L'annulation et le rétablissement demandent les touches habituelles (emacs) du shell. Chaque [[glossary#bash|bash]] interactif lit le fichier : {{file:board/osyr/rootfs-overlay/etc/bash.bashrc}} (que bash ne lit que grâce à {{file:board/osyr/patches/bash/0001-system-bashrc.patch}}), {{file:board/osyr/rootfs-overlay/etc/profile.d/osyr-keys.sh}} pour les shells de connexion, le `.bashrc` qu'OSYR donne à chaque personne, et le shell de la boîte, à qui le texte est transmis ([[the-box]]).
 - **Le texte collé attend Entrée.** Avec le [[glossary#bracketed-paste|collage encadré]], un saut de ligne dans un collage n'exécute rien. {{file:board/osyr/rootfs-overlay/etc/inputrc}} l'active pour tout programme qui lit des lignes avec [[glossary#readline|readline]], et `/etc/osyr/inputrc` pour le chat. Dans le chat, `chatline.py` gère la frappe et le collage pendant que l'assistant travaille ([[assistant#waiting]]).
-- **Les questions.** `fresh()` dans `editkeys.py` retire ce qui a été tapé ou collé avant une question, si bien que seules
-  les touches pressées après elle y répondent. Depuis la v0.76.0, elle attend 150 ms de silence (une touche maintenue se
-  répète toutes les 33 à 40 ms), et la même règle vaut pour le premier démarrage, le test du matériel, la console qu'on
-  obtient en quittant l'assistant, les invites de mot de passe et la fenêtre d'appel (la façon dont les commandes `osyr`
-  demandent est dans [[osyr-cli]]).
+- **Les questions.** `fresh()` dans `editkeys.py` retire ce qui a été tapé ou collé avant une question, si bien que
+  seules les touches pressées après elle y répondent. Elle attend 350 ms de silence (`QUIET`), plus que le délai de
+  répétition du clavier (`repeat_delay 300` dans `/etc/sway/config`) : une touche pressée juste avant la question et
+  encore maintenue n'envoie rien avant sa première répétition, et une touche Entrée maintenue ainsi aurait répondu oui à
+  une question `[Y/n]`. Un délai plus long réglé à la main, ou celui d'un autre ordinateur qui tape par SSH, échappe à
+  cette protection. Depuis la v0.76.0, la même règle vaut pour le premier démarrage, le test du matériel, la console
+  qu'on obtient en quittant l'assistant, les invites de mot de passe et la fenêtre d'appel (la façon dont les commandes
+  `osyr` demandent est dans [[osyr-cli]]).
 Un collage encore en train d'arriver est écarté jusqu'à sa marque de fin, jusqu'à 3 s sans aucun octet, ou 6 s après son début.
 
 ## Les captures d'écran {#screenshots}

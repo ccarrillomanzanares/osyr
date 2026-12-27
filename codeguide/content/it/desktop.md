@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -180,9 +180,13 @@ Ctrl+trascinamento seleziona un rettangolo.
   che legge righe con [[glossary#readline|readline]], e `/etc/osyr/inputrc` per la chat. Nella chat, `chatline.py`
   gestisce la digitazione e l'incollare mentre l'assistente lavora ([[assistant#waiting]]).
 - **Domande.** `fresh()` in `editkeys.py` scarta ciò che è stato digitato o incollato prima di una domanda, così
-  rispondono solo i tasti premuti dopo. Dalla v0.76.0 aspetta 150 ms di silenzio (un tasto tenuto premuto si ripete ogni
-  33-40 ms), e la stessa regola vale per il primo avvio, il test dell'hardware, la console che si ottiene uscendo
-  dall'assistente, le richieste di password e la finestra della chiamata (come chiedono i comandi `osyr` è in [[osyr-cli]]).
+  rispondono solo i tasti premuti dopo. Aspetta 350 ms di silenzio (`QUIET`), più del ritardo di ripetizione della
+  tastiera (`repeat_delay 300` in `/etc/sway/config`): un tasto premuto subito prima della domanda e ancora tenuto non
+  invia nulla fino alla prima ripetizione, e un Invio tenuto così avrebbe risposto sì a una domanda `[Y/n]`. Un ritardo
+  più lungo impostato a mano, o quello di un altro computer che scrive via SSH, resta fuori da questa protezione. Dalla
+  v0.76.0 la stessa regola vale per il primo avvio, il test dell'hardware, la console che si ottiene uscendo
+  dall'assistente, le richieste di password e la finestra della chiamata (come chiedono i comandi `osyr` è in
+  [[osyr-cli]]).
 Un testo incollato che sta ancora arrivando viene scartato fino al suo segno di fine, finché passano 3 s senza alcun byte, o 6 s dal suo inizio.
 
 ## Schermate {#screenshots}

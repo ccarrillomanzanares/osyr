@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -175,10 +175,14 @@ anant al programa, Alt+arrossegar és del programa i Ctrl+arrossegar selecciona 
   no executa res. {{file:board/osyr/rootfs-overlay/etc/inputrc}} l'activa per a tots els programes que llegeixen línies amb
   [[glossary#readline|readline]], i `/etc/osyr/inputrc` per al xat. Al xat, `chatline.py` gestiona el que s'escriu i
   s'enganxa mentre l'assistent treballa ([[assistant#waiting]]).
-- **Preguntes.** `fresh()` a `editkeys.py` descarta el que s'ha escrit o enganxat abans d'una pregunta, de manera que només les tecles
-  premudes després la responen. Des de la v0.76.0 espera 150 ms de silenci (una tecla mantinguda es repeteix cada 33 a 40 ms), i
-  la mateixa regla val per a la primera arrencada, la prova de maquinari, la consola que surt en deixar l'assistent, les
-  peticions de contrasenya i la finestra de trucada (com pregunten les ordres `osyr` és a [[osyr-cli]]).
+- **Preguntes.** `fresh()` a `editkeys.py` descarta el que s'ha escrit o enganxat abans d'una pregunta, de manera que
+  només les tecles premudes després la responen. Espera 350 ms de silenci (`QUIET`), més que el retard de repetició del
+  teclat (`repeat_delay 300` a `/etc/sway/config`): una tecla premuda just abans de la pregunta i encara mantinguda no
+  envia res fins a la primera repetició, i un Enter mantingut així hauria respost que sí a una pregunta `[Y/n]`. Un
+  retard més llarg posat a mà, o el d'un altre ordinador que escriu per SSH, queda fora d'aquesta protecció. Des de la
+  v0.76.0 la mateixa regla val per a la primera arrencada, la prova de maquinari, la consola que surt en deixar
+  l'assistent, les peticions de contrasenya i la finestra de trucada (com pregunten les ordres `osyr` és a
+  [[osyr-cli]]).
 Un enganxat que encara arriba es descarta fins a la seva marca de final, fins que passin 3 s sense cap byte, o 6 s des del seu començament.
 
 ## Captures de pantalla {#screenshots}

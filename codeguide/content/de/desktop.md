@@ -3,7 +3,7 @@ id: desktop
 title: "Der Desktop: sway, die Leiste, das Aussehen und Barrierefreiheit"
 short: Desktop & Aussehen
 summary: Die grafische Sitzung nach der Anmeldung: sway und seine Konfiguration, die obere Leiste, Themen und Akzentfarben, Benachrichtigungen, der Verlauf der Zwischenablage, Bildschirme, Leerlauf und Barrierefreiheit.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -147,10 +147,13 @@ das Mausrad gehen weiterhin an das Programm, Alt+Ziehen gehört dem Programm, un
   [[glossary#readline|readline]] liest, und `/etc/osyr/inputrc` für den Chat. Im Chat behandelt `chatline.py` das Tippen und
   Einfügen, während der Assistent arbeitet ([[assistant#waiting]]).
 - **Fragen.** `fresh()` in `editkeys.py` verwirft, was vor einer Frage getippt oder eingefügt wurde, sodass nur Tasten,
-  die danach gedrückt werden, sie beantworten. Seit v0.76.0 wartet es auf 150 ms Stille (eine gehaltene Taste wiederholt
-  sich alle 33 bis 40 ms), und dieselbe Regel gilt für den ersten Start, den Hardwaretest, die Konsole, die man beim
-  Verlassen des Assistenten bekommt, Passwortabfragen und das Anruffenster (wie die `osyr`-Befehle fragen, steht in
-  [[osyr-cli]]).
+  die danach gedrückt werden, sie beantworten. Es wartet auf 350 ms Stille (`QUIET`), länger als die
+  Wiederholverzögerung der Tastatur (`repeat_delay 300` in `/etc/sway/config`): Eine Taste, die kurz vor der Frage
+  gedrückt wurde und noch gehalten wird, sendet bis zur ersten Wiederholung nichts, und ein so gehaltenes Enter hätte
+  eine `[Y/n]`-Frage mit Ja beantwortet. Eine von Hand länger eingestellte Verzögerung oder die eines anderen Rechners,
+  der über SSH tippt, fällt nicht unter diesen Schutz. Seit v0.76.0 dieselbe Regel gilt für den ersten Start, den
+  Hardwaretest, die Konsole, die man beim Verlassen des Assistenten bekommt, Passwortabfragen und das Anruffenster (wie
+  die `osyr`-Befehle fragen, steht in [[osyr-cli]]).
 Eingefügter Text, der noch ankommt, wird bis zu seiner Endmarke verworfen, bis 3 s lang kein Byte kommt oder 6 s nach seinem Beginn.
 
 ## Screenshots {#screenshots}

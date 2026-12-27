@@ -3,7 +3,7 @@ id: desktop
 title: "El escritorio: sway, la barra, el aspecto y la accesibilidad"
 short: Escritorio y aspecto
 summary: La sesión gráfica tras iniciar sesión: sway y su configuración, la barra superior, los temas y los colores de énfasis, las notificaciones, el historial del portapapeles, las pantallas, la inactividad y la accesibilidad.
-commit: acdc79aa
+commit: 74600714
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -152,9 +152,13 @@ selecciona un rectángulo.
   líneas con [[glossary#readline|readline]], y `/etc/osyr/inputrc` para el chat. En el chat, `chatline.py` se ocupa de
   escribir y pegar mientras el asistente trabaja ([[assistant#waiting]]).
 - **Preguntas.** `fresh()` en `editkeys.py` descarta lo que se escribió o se pegó antes de una pregunta, así que solo la
-  contestan las teclas pulsadas después. Desde la v0.76.0 espera 150 ms de silencio (una tecla mantenida se repite cada 33 a
-  40 ms), y la misma regla vale para el primer arranque, la prueba de hardware, la consola que aparece al salir del asistente,
-  las peticiones de contraseña y la ventana de llamada (cómo preguntan las órdenes de `osyr` está en [[osyr-cli]]).
+  contestan las teclas pulsadas después. Espera 350 ms de silencio (`QUIET`), más que el retardo de repetición del
+  teclado (`repeat_delay 300` en `/etc/sway/config`): una tecla pulsada justo antes de la pregunta y aún mantenida no
+  envía nada hasta su primera repetición, y un Enter mantenido así habría respondido que sí a una pregunta `[Y/n]`. Un
+  retardo mayor puesto a mano, o el de otro ordenador que escribe por SSH, queda fuera de esta protección. Desde la
+  v0.76.0 la misma regla vale para el primer arranque, la prueba de hardware, la consola que aparece al salir del
+  asistente, las peticiones de contraseña y la ventana de llamada (cómo preguntan las órdenes de `osyr` está en
+  [[osyr-cli]]).
 Un pegado que aún está llegando se descarta hasta su marca de fin, hasta que pasen 3 s sin ningún byte, o 6 s desde su comienzo.
 
 ## Capturas de pantalla {#screenshots}
