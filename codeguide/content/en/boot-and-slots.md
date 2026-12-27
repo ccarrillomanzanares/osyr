@@ -24,7 +24,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/multi-user.target.d/
   - board/osyr/rootfs-overlay/etc/systemd/system/emergency.service.d/
   - board/osyr/rootfs-overlay/etc/systemd/system-preset/10-osyr.preset
-commit: ca048e4e
+commit: 9229c25e
 ---
 
 ## Why this piece exists {#why}
@@ -217,7 +217,7 @@ When something was moved, `mark_other_slot()` writes the letter of the other slo
 copies ([[security-hardening]]). Failures are said in the journal, counted, and never stop the start.
 
 The installer uses `fill()` to make the store from the USB's system before the first start, so nothing sensitive ever
-touches the clear disk ([[install-and-first-start]]).
+touches the clear disk ([[install-and-first-start]]). Places that no service has made yet are created first, and the journal's folder and the model's saved prompts arrive empty ([[install-and-first-start#steps]]).
 
 ## zram: compressed memory {#zram}
 

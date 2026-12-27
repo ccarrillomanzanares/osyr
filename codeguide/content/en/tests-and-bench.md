@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 10fe41b3
+commit: 9229c25e
 ---
 
 ## Why this piece exists {#why}
@@ -89,6 +89,8 @@ modes, the open-only host and who may ask for "person-open", and where each open
 suite its own answer to "is the screen locked?", and a few suites were changed so that their result no longer depends on
 what else runs on the machine. In `tests/vm-checks.sh` the click on the tab bar in a new session is tried up to 5 times,
 and the "+" and Ctrl+T checks are skipped when no tab is on show.
+
+`tests/install_cases.py` also runs `install()` over ordinary folders, with pretend mounts and a `cp` that can be made to fail: temporary folders and the journal arrive empty, a folder in which a file vanished is copied again, a real error still stops the installation, and with encryption nothing private reaches the clear disk, not even from a service that creates its folder during the copy.
 
 ### Doubles: a pretend computer {#doubles}
 
