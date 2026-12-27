@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Installare su disco e il primo avvio
 short: Installazione e primo avvio
 summary: osyr-install cancella un disco e vi prepara i due slot del sistema e una /home cifrata; osyr-firstboot poi, al primo avvio, chiede lingua, tastiera, fuso orario, password, rete e assistente.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -72,7 +72,7 @@ Ciò che è stato digitato o incollato prima di una semplice domanda viene scart
 6. **Copiare il sistema** con `cp -a`, con una percentuale. La `/home` della chiavetta non viene copiata. Poi le maschere
    vengono tolte e `copy_live()` copia le cartelle di stato una a una; se cifrato, `privstate.fill()` mette quelle private
    in `/home/.osyr-state`. Così le reti wifi della chiavetta vengono conservate. In entrambi i casi, una cartella in cui
-   un file è sparito o è stato sostituito durante la copia viene ricopiata, al massimo `VANISH_TRIES` volte (3, in
+   un file è sparito o è stato sostituito durante la copia viene ricopiata, con al massimo `VANISH_TRIES` tentativi in tutto (3, in
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). I prompt salvati del modello non vengono
    copiati: la loro cartella arriva vuota. Qualsiasi altro errore di copia ferma l'installazione.
 7. **Creare la prima persona** dentro il nuovo sistema (`first_person()`, con `chroot`): rimuove l'account `osyr` della chiavetta, crea la cartella dello stato e chiama `people.create_account()` con `admin=True`. Questo crea l'account, la cartella personale cifrata e la [[glossary#recovery-phrase|frase di recupero]]. La persona ha digitato questa password da sé, quindi `must_change` del file della chiave resta spento (a differenza di `osyr people add`). La persona è un amministratore ([[people-and-homes]]).

@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instal·lar al disc i la primera arrencada
 short: Instal·lació i 1a arrencada
 summary: osyr-install esborra un disc i hi prepara les dues ranures del sistema i un /home xifrat; osyr-firstboot pregunta després, a la primera arrencada, la llengua, el teclat, el fus horari, la contrasenya, la xarxa i l'assistent.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -107,7 +107,7 @@ en comparteixin mai):
 6. **Copiar el sistema** amb `cp -a`, amb un percentatge. El `/home` del llapis USB no es copia. Després es treuen les
    màscares i `copy_live()` copia les carpetes d'estat una a una; si és xifrat, `privstate.fill()` posa les privades a
    `/home/.osyr-state`. Així es conserven les xarxes wifi del llapis USB. En tots dos casos, una carpeta en què un fitxer
-   ha desaparegut o ha estat substituït durant la còpia es torna a copiar, com a màxim `VANISH_TRIES` vegades (3, a
+   ha desaparegut o ha estat substituït durant la còpia es torna a copiar, amb `VANISH_TRIES` intents en total com a màxim (3, a
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Els prompts desats del model no es
    copien: la seva carpeta arriba buida. Qualsevol altre error de còpia atura la instal·lació.
 7. **Fer la primera persona** dins del sistema nou (`first_person()`, amb `chroot`): treu el compte `osyr` del llapis USB,

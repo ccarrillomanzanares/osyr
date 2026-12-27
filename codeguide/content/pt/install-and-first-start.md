@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar no disco e o primeiro arranque
 short: Instalar e 1.º arranque
 summary: O osyr-install apaga um disco e cria as duas ranhuras do sistema e um /home cifrado; depois o osyr-firstboot pergunta, no primeiro arranque, a língua, o teclado, o fuso horário, a palavra-passe, a rede e o assistente.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Porque existe esta peça {#why}
@@ -118,7 +118,7 @@ instalado nunca partilhem uma):
 6. **Copiar o sistema** com `cp -a`, com uma percentagem. O `/home` da pen não é copiado. Depois as máscaras são retiradas
    e `copy_live()` copia as pastas de estado uma a uma; se for cifrado, `privstate.fill()` põe as privadas em
    `/home/.osyr-state`. Assim as redes wifi da pen são mantidas. Nos dois casos, uma pasta em que um ficheiro desapareceu
-   ou foi substituído durante a cópia é copiada de novo, no máximo `VANISH_TRIES` vezes (3, em
+   ou foi substituído durante a cópia é copiada de novo, com no máximo `VANISH_TRIES` tentativas no total (3, em
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Os prompts guardados do modelo não são
    copiados: a sua pasta chega vazia. Qualquer outro erro de cópia interrompe a instalação.
 7. **Fazer a primeira pessoa** dentro do sistema novo (`first_person()`, com `chroot`): remove a conta `osyr` da pen,

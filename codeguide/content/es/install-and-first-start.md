@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Instalar en el disco y el primer arranque
 short: Instalar y primer arranque
 summary: osyr-install borra un disco y prepara las dos ranuras del sistema y una /home cifrada; osyr-firstboot pregunta después, en el primer arranque, el idioma, el teclado, la zona horaria, la contraseña, la red y el asistente.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -72,7 +72,7 @@ Lo que se escribió o se pegó antes de una pregunta corriente se descarta, no s
 6. **Copiar el sistema** con `cp -a`, con un porcentaje. La `/home` de la memoria USB no se copia. Luego se quitan las
    máscaras y `copy_live()` copia las carpetas de estado una a una; si está cifrado, `privstate.fill()` pone las privadas
    en `/home/.osyr-state`. Así se conservan las redes wifi de la memoria USB. En los dos casos, una carpeta en la que un
-   archivo desapareció o fue sustituido durante la copia se copia otra vez, como mucho `VANISH_TRIES` veces (3, en
+   archivo desapareció o fue sustituido durante la copia se copia otra vez, con `VANISH_TRIES` intentos en total como mucho (3, en
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Los prompts guardados del modelo no se
    copian: su carpeta llega vacía. Cualquier otro error de copia detiene la instalación.
 7. **Crear la primera persona** dentro del sistema nuevo (`first_person()`, con `chroot`): quita la cuenta `osyr` de la memoria USB, crea la carpeta de estado y llama a `people.create_account()` con `admin=True`. Eso crea la cuenta, la carpeta personal cifrada y la [[glossary#recovery-phrase|frase de recuperación]]. La persona escribió esta contraseña ella misma, así que el `must_change` del archivo de clave sigue apagado (a diferencia de `osyr people add`). La persona es administradora ([[people-and-homes]]).

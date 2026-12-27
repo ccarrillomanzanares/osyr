@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -73,7 +73,7 @@ Was vor einer einfachen Frage getippt oder eingefügt wurde, wird verworfen und 
    die Masken entfernt, und `copy_live()` kopiert die Zustandsordner einzeln; bei Verschlüsselung legt
    `privstate.fill()` die privaten in `/home/.osyr-state` ab. So werden die WLAN-Netze des USB-Sticks übernommen. In
    beiden Fällen wird ein Ordner, in dem während des Kopierens eine Datei verschwunden ist oder ersetzt wurde, erneut
-   kopiert, höchstens `VANISH_TRIES`-mal (3, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}).
+   kopiert, mit insgesamt höchstens `VANISH_TRIES` Versuchen (3, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}).
    Die gespeicherten Prompts des Modells werden nicht kopiert: Ihr Ordner kommt leer an. Jeder andere Kopierfehler bricht
    die Installation ab.
 7. **Die erste Person anlegen** im neuen System (`first_person()`, mit `chroot`): Es entfernt das Konto `osyr` des USB-Sticks, legt den Zustandsordner an und ruft `people.create_account()` mit `admin=True` auf. Das erzeugt das Konto, das verschlüsselte Home und den [[glossary#recovery-phrase|Wiederherstellungssatz]]. Die Person hat dieses Passwort selbst getippt, also bleibt `must_change` der Schlüsseldatei aus (anders als bei `osyr people add`). Die Person ist Administrator ([[people-and-homes]]).

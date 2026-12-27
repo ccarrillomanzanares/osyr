@@ -3,7 +3,7 @@ id: install-and-first-start
 title: L'installation sur disque et le premier démarrage
 short: Installation, 1er démarrage
 summary: osyr-install efface un disque et y installe les deux emplacements système et un /home chiffré ; osyr-firstboot demande ensuite, au premier démarrage, la langue, le clavier, le fuseau horaire, le mot de passe, le réseau et l'assistant.
-commit: 27f25347
+commit: af94d714
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -72,7 +72,7 @@ Ce qui a été tapé ou collé avant une question simple est retiré, et n'est p
 6. **Copier le système** avec `cp -a`, avec un pourcentage. Le `/home` de la clé n'est pas copié. Les masques sont
    ensuite retirés et `copy_live()` copie les dossiers d'état un par un ; si c'est chiffré, `privstate.fill()` met les
    dossiers privés dans `/home/.osyr-state`. Les réseaux wifi de la clé sont ainsi repris. Dans les deux cas, un dossier
-   dans lequel un fichier a disparu ou a été remplacé pendant la copie est recopié, au plus `VANISH_TRIES` fois (3, dans
+   dans lequel un fichier a disparu ou a été remplacé pendant la copie est recopié, avec au plus `VANISH_TRIES` essais en tout (3, dans
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/privstate.py}}). Les prompts enregistrés du modèle ne
    sont pas copiés : leur dossier arrive vide. Toute autre erreur de copie arrête l'installation.
 7. **Créer la première personne** dans le nouveau système (`first_person()`, avec `chroot`) : il retire le compte `osyr` de la clé, crée le dossier d'état, et appelle `people.create_account()` avec `admin=True`. Cela crée le compte, le dossier personnel chiffré et la [[glossary#recovery-phrase|phrase de récupération]]. La personne a tapé ce mot de passe elle-même, donc le `must_change` du fichier de clé reste désactivé (contrairement à `osyr people add`). La personne est administratrice ([[people-and-homes]]).
