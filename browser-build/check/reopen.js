@@ -1,14 +1,19 @@
 // (autoconfig: the first line of the file is skipped)
 // Run by OSYR Browser on the same profile: what is still there.
-Services.obs.addObserver(async function reopen() {
+Services.obs.addObserver(async function reopen(win) {
   Services.obs.removeObserver(reopen, "browser-delayed-startup-finished");
+  const { IOUtils } = win;   // (autoconfig's own scope has neither)
   const result = Services.env.get("OSYR_PROBE"), out = {};
-  const sleep = ms => new Promise(r => Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer)
-    .initWithCallback(r, ms, Ci.nsITimer.TYPE_ONE_SHOT));
+  const sleep = ms => new Promise(r => win.setTimeout(r, ms));   // (a bare nsITimer would be collected)
   try {
     const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs");
     const { AddonManager } = ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
     await sleep(8000);
+    if (Services.env.get("OSYR_VERIFY")) {   // what the browser does by itself once a day
+      const { XPIExports } = ChromeUtils.importESModule("resource://gre/modules/addons/XPIExports.sys.mjs");
+      await XPIExports.XPIDatabase.verifySignatures();
+      await sleep(3000);
+    }
     out.bookmark = !!(await PlacesUtils.bookmarks.fetch({ url: "https://example.org/kept" }));
     out.history = !!(await PlacesUtils.history.fetch("https://example.org/visited"));
     out.cookie = Services.cookies.cookies.some(c => c.name == "kept" && c.value == "cookie-value");

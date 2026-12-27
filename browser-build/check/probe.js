@@ -1,7 +1,8 @@
 // (autoconfig: the first line of the file is skipped)
 // Runs with chrome rights in a throwaway copy of the package: writes what the browser itself says to $OSYR_PROBE.
-Services.obs.addObserver(async function probe() {
+Services.obs.addObserver(async function probe(win) {
   Services.obs.removeObserver(probe, "browser-delayed-startup-finished");
+  const { IOUtils, Localization } = win;   // (autoconfig's own scope has neither)
   const out = {};
   try {
     const { AppConstants } = ChromeUtils.importESModule("resource://gre/modules/AppConstants.sys.mjs");

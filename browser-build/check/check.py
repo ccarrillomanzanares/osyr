@@ -11,12 +11,14 @@ import os
 import re
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 package, version, src, obj, report = sys.argv[1:]
@@ -79,7 +81,8 @@ say(out == "OSYR Browser " + version, "--version: %r" % out)
 names = []
 for folder, dirs, files in os.walk(app):
     names += [os.path.relpath(os.path.join(folder, n), app) for n in files + dirs]
-odd = sorted(n for n in names if re.search(r"firefox|fox|mozilla", n, re.I))
+# (TwemojiMozilla.ttf is the name of the emoji font, set in the preferences)
+odd = sorted(n for n in names if re.search(r"firefox|fox|mozilla", n, re.I) and n != "fonts/TwemojiMozilla.ttf")
 say(not odd, "file names with fox/mozilla in the package: %s" % (odd or "none"))
 
 # 3. User-Agent on the wire, and screenshots of fresh profiles
@@ -116,7 +119,7 @@ def profile(home):
 
 shots = [("user-agent", "http://127.0.0.1:%d/" % server.server_address[1], "en_US.UTF-8")]
 for lang in ("en_US", "es_ES"):
-    for label, url in (("home", "about:home"), ("preferences", "about:preferences"),
+    for label, url in (("robots", "about:robots"), ("preferences", "about:preferences"),
                        ("about-dialog", "chrome://browser/content/aboutDialog.xhtml")):
         shots.append(("%s-%s" % (label, lang[:2]), url, lang + ".UTF-8"))
 shots += [("license-en", "about:license", "en_US.UTF-8"), ("private-en", "about:privatebrowsing", "en_US.UTF-8")]
@@ -277,9 +280,38 @@ say(".osyr-browser" in made and ".mozilla" not in made and "osyr-browser" not in
 
 # 6. resources: official artwork, the marks in the texts
 tree = os.path.join(work, "resources")
-for jar in ("omni.ja", "browser/omni.ja"):
-    subprocess.run(["unzip", "-qq", "-o", os.path.join(app, jar), "-d", os.path.join(tree, jar + ".d")],
-                   capture_output=True)   # (Mozilla's optimised zip: unzip warns and extracts it all)
+
+
+def unpack_omni(jar, target):
+    """omni.ja is a zip in Mozilla's own order (central directory first), which zipfile and unzip do not read:
+    modules/libjar/nsZipArchive.cpp. Layout: 4 bytes, central directory, end record, local headers and data."""
+    with open(jar, "rb") as f:
+        blob = f.read()
+    at, count = 4, 0
+    while blob[at:at + 4] == b"PK\x01\x02":
+        method, = struct.unpack_from("<H", blob, at + 10)
+        csize, = struct.unpack_from("<I", blob, at + 20)
+        name_len, extra_len, comment_len = struct.unpack_from("<HHH", blob, at + 28)
+        local, = struct.unpack_from("<I", blob, at + 42)
+        name = blob[at + 46:at + 46 + name_len].decode()
+        at += 46 + name_len + extra_len + comment_len
+        if name.endswith("/") or name.startswith("/") or ".." in name.split("/"):
+            continue
+        local_name, local_extra = struct.unpack_from("<HH", blob, local + 26)
+        start = local + 30 + local_name + local_extra
+        data = blob[start:start + csize]
+        if method == 8:
+            data = zlib.decompress(data, -15)
+        path = os.path.join(target, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        count += 1
+    return count
+
+
+entries = [unpack_omni(os.path.join(app, jar), os.path.join(tree, jar + ".d")) for jar in ("omni.ja", "browser/omni.ja")]
+say(min(entries) > 1000, "resources unpacked: %d and %d files of omni.ja and browser/omni.ja" % tuple(entries))
 
 
 def files_under(root):

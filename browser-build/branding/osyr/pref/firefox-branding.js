@@ -55,6 +55,10 @@ pref("browser.ml.chat.enabled", false);
 // The new-tab page is not updated over the air (the updates carry Firefox artwork)
 pref("browser.newtabpage.trainhopAddon.xpiBaseURL", "");
 
+// No terms-of-use or data notice on first start (they are Mozilla's, and nothing is sent)
+pref("termsofuse.bypassNotification", true);
+pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+
 // No data reporting, no studies
 pref("datareporting.healthreport.uploadEnabled", false);
 pref("datareporting.usage.uploadEnabled", false);

@@ -108,6 +108,7 @@ apt-get update -qq
 echo "TIME bootstrap $(( $(date +%s) - t ))"
 
 step "build"
+export MOZ_BUILD_DATE=$(date -u +%Y%m%d%H%M%S)   # one build id in the program and in application.ini
 t=$(date +%s)
 run=(./mach --no-interactive build)
 [ -n "${PGO:-}" ] && run=(xvfb-run -a -s "-screen 0 1280x1024x24" "${run[@]}")
@@ -140,7 +141,7 @@ cat > "$app/distribution/distribution.ini" <<INI
 [Global]
 id=osyr
 version=$version-$n
-about=OSYR Browser, based on Mozilla Firefox ESR source; not associated with Mozilla
+about=Built by OSYR
 INI
 tar --sort=name --owner=0 --group=0 --numeric-owner -C "$stage" -cf - osyr-browser | xz -T0 -6 > "$stage/$name.tar.xz"
 

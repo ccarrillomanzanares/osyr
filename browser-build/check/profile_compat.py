@@ -56,11 +56,11 @@ def policies(app, value):
         json.dump({"policies": value}, f)
 
 
-def run(binary, label):
+def run(binary, label, **extra):
     result = os.path.join(report, label + ".json")
     env = {"PATH": "/usr/bin:/bin", "HOME": home, "XDG_RUNTIME_DIR": os.path.join(home, "run"), "LANG": "en_US.UTF-8",
            "MOZ_HEADLESS": "1", "DBUS_SESSION_BUS_ADDRESS": "disabled:", "DBUS_SYSTEM_BUS_ADDRESS": "disabled:",
-           "OSYR_PROBE": result}
+           "OSYR_PROBE": result, **extra}
     if os.path.exists(result):
         os.remove(result)
     with open(os.path.join(report, label + ".log"), "w") as log:
@@ -99,6 +99,10 @@ os.makedirs(os.path.join(ours, "browser", "extensions"), exist_ok=True)
 shutil.copy(own, os.path.join(ours, "browser", "extensions"))
 first = run(os.path.join(ours, "osyr-browser"), "2-osyr-browser")
 second = run(os.path.join(ours, "osyr-browser"), "3-osyr-browser-again")
+verified = run(os.path.join(ours, "osyr-browser"), "4-after-signature-check", OSYR_VERIFY="1")
+# what the image has to do when it moves to the new build: take its old unsigned copy out of the profile
+os.remove(os.path.join(profile, "extensions", OWN + ".xpi"))
+cleaned = run(os.path.join(ours, "osyr-browser"), "5-old-copy-removed")
 
 ok = True
 
@@ -119,4 +123,14 @@ for label, r in (("first start", first), ("second start", second)):
     by = {a["id"]: a for a in r.get("addons", [])}
     check(by.get(UBLOCK, {}).get("active"), "%s: signed extension active %s" % (label, by.get(UBLOCK)))
     check(by.get(OWN, {}).get("active"), "%s: our own (unsigned) extension active %s" % (label, by.get(OWN)))
+def own_state(r):
+    return next((a for a in (r or {}).get("addons", []) if a["id"] == OWN), None)
+
+
+print("INFO after the daily signature check: the old unsigned copy in the profile is %s" % own_state(verified))
+check({a["id"]: a for a in (verified or {}).get("addons", [])}.get(UBLOCK, {}).get("active"),
+      "signed extension still active after the signature check")
+state = own_state(cleaned)
+check(state and state["active"] and state["scope"] == 4, "with the old copy removed, the one in the browser's folder "
+      "is used: %s" % state)
 sys.exit(0 if ok else 1)
