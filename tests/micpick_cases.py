@@ -447,7 +447,9 @@ def _talk_cases():
     t, shown, events, mics = make(lambda: pick[0], present, choice=lambda: chosen[0])
     t.start()
     pick[0], chosen[0] = dict(decision(HEAD, "chosen"), desc="Buds Pro"), {"use": "headset"}
-    check("talk-move-keeps-the-recogniser", wait(lambda: len(mics) == 2 and t.on) and t.stt.starts == 1
+    # (the line is made after the new microphone is opened: waited for too)
+    check("talk-move-keeps-the-recogniser", wait(lambda: len(mics) == 2 and t.on and "Buds Pro" in t.mic_line)
+          and t.stt.starts == 1
           and t.source == HEAD and "Buds Pro" in t.mic_line, (t.stt.starts, len(mics)))
     # ...and the move is the person's: it is still found lost afterwards
     present.discard(HEAD)
@@ -498,8 +500,10 @@ def _talk_cases():
     wait(lambda: not t.on)
     pick[0] = dict(decision(BUILTIN, "default"), desc="Built-in Audio")   # (what a fresh pick would give now)
     busy[0] = False
-    check("talk-after-call-same-microphone", wait(lambda: t.on and len(mics) == 2) and mics[1].target == HEAD
-          and any("on again (listening with Buds Pro" in x for x in shown), ([m.target for m in mics], shown))
+    # (the mode is "on" before start() returns and the line saying so is printed: the line is waited for too)
+    check("talk-after-call-same-microphone",
+          wait(lambda: t.on and len(mics) == 2 and any("on again (listening with Buds Pro" in x for x in shown))
+          and mics[1].target == HEAD, ([m.target for m in mics], shown))
     t.stop("off")
     t, shown, events, mics = make(lambda: pick[0], present, call_busy=lambda: busy[0])
     pick[0] = dict(decision(HEAD), desc="Buds Pro")
