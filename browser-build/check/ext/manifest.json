@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "OSYR build check",
+  "version": "1.0",
+  "browser_specific_settings": { "gecko": { "id": "build-check@osyr.org" } },
+  "permissions": ["nativeMessaging"],
+  "background": { "scripts": ["background.js"] }
+}
