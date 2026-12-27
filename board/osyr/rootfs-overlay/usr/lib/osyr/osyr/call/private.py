@@ -1524,10 +1524,12 @@ class Session:
             h["via"] = self.via
         store.add_history(h)
         unproven = self.peer.id_outcome() == "missing" and self.code is not None
-        if self.via == "mail" and unproven:
-            # a ring by mail that ended, for whatever reason, before the other side's proof came: no accusation
-            # (nothing wrong arrived), the call just was not verified
-            self.notice(words("n_end"), words("mr_ended_unverified", who=self.name), "osyr-call-private")
+        if unproven and (self.via == "mail" or self.reason not in ("IDENTITY_FAILED", "ended")):
+            # the call ended before the other side's proof came: no accusation (nothing wrong arrived), but say it was
+            # not verified, or an impostor that ends first would leave only "call ended". A ring by mail says it
+            # however it ended; any other ring keeps the warning (IDENTITY_FAILED) and, after the person's own
+            # hang-up, the plain notice
+            self.notice(words("n_end"), words("mr_ended_unverified", who=self.name or words("unknown")), "osyr-call-private")
         elif self.reason == "IDENTITY_FAILED":
             self.notice(words("n_fail"), words("identity_fail", who=self.name or words("unknown")), "osyr-call-private")
         elif self.reason == "CONNECTION_LOST":

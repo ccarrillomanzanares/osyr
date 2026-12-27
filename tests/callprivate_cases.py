@@ -772,12 +772,12 @@ def two_cards():
     return a, b
 
 
-def id_call(a, b, name_a="Bea", name_b="Ana", b_holds=None, hang=True):
+def id_call(a, b, name_a="Bea", name_b="Ana", b_holds=None, hang=True, server_a=None):
     """An OSYR-to-OSYR call: a rings b (a holds card a, knows b's card; b knows a's card from the ring)."""
     room = pv.make_room(srv)
     said = {"a": [], "b": [], "na": [], "nb": []}
     paths = {x: os.path.join(HOME, f"rtc-id-{x}-{time.time_ns()}.log") for x in "ab"}
-    sa = pv.Session("a", room["s"], cap=room["cap"], name=name_a, server=srv, helper=helper(paths["a"]),
+    sa = pv.Session("a", room["s"], cap=room["cap"], name=name_a, server=server_a or srv, helper=helper(paths["a"]),
                     run=os.path.join(HOME, f"run-ida-{time.time_ns()}"), notice=lambda t, bd, tag: said["na"].append((t, bd)),
                     identity=pv.identity_for(pv.card_string(b), a), speak=lambda t, *x: said["a"].append(t))
     sb = pv.Session("b", room["s"], name=name_b, server=srv, helper=helper(paths["b"]),
@@ -867,7 +867,16 @@ def identity_cases():
     check("id3-still-changed-next-call", pv.trust.state("Bea", pv.parse_card(pv.card_string(b2))["pk"]) == "changed")
     # an impostor: someone with b's card rings claiming to be a (b checks a's real key): no media, the call ends
     impostor = dict(a, seed=cc.b64url(os.urandom(32)))
-    sa, sb, ta, tb, out, said, paths = id_call(impostor, b, b_holds=a)
+    b_done = threading.Event()
+
+    class Waiting(pv.Server):   # the impostor's room.end waits for b: it purges the proof b has not read yet
+        def call(self, op, timeout=35, **body):
+            if op == "room.end":
+                b_done.wait(25)
+            return super().call(op, timeout, **body)
+    sa, sb, ta, tb, out, said, paths = id_call(impostor, b, b_holds=a, server_a=Waiting(URL))
+    tb.join(30)
+    b_done.set()
     ta.join(30)
     tb.join(30)
     check("impostor-refused", out.get("b") == "IDENTITY_FAILED", str(out))
@@ -923,9 +932,8 @@ def identity_cases():
         check(f"action-{w}", ccli.action_of([w, "Bea"])[0] == w)
 
 
-def ring_mail_cases():
-    """Ring mode R0+R1 (CALLS-PLAN 5.10): room.peek from the client, the invitation's tags and words. On a server of
-    its own (the first one's room limit per visitor is used up by the cases above)."""
+def on_own_server(name, cases):
+    """Runs cases on a call server of their own (the first one's room limit per visitor is used up by then)."""
     global srv
     own = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "scripts", "call-server.py"), "serve", "--port", "0",
                             "--pow-bits", "8"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -933,10 +941,10 @@ def ring_mail_cases():
     try:
         ln = own.stdout.readline()
         port = int(ln.split(":")[1].split(",")[0]) if "127.0.0.1:" in ln else 0
-        check("ring-server-started", port > 0, ln)
+        check(f"{name}-server-started", port > 0, ln)
         os.environ["OSYR_CALL_SERVER"] = f"http://127.0.0.1:{port}/call/api/v1"
         srv = pv.Server()
-        _ring_mail_cases()
+        cases()
     finally:
         srv, os.environ["OSYR_CALL_SERVER"] = first, url0
         own.terminate()   # (our own child, by its handle)
@@ -944,6 +952,158 @@ def ring_mail_cases():
             own.wait(timeout=5)
         except subprocess.TimeoutExpired:
             own.kill()
+
+
+def ring_mail_cases():
+    """Ring mode R0+R1 (CALLS-PLAN 5.10): room.peek from the client, the invitation's tags and words."""
+    on_own_server("ring", _ring_mail_cases)
+
+
+class Hooked(pv.Server):
+    """A side's way to the call server with a hook before each request and one after: how the cases below fix the order
+    of events. sealed counts this side's sealed sends (after the keys: the first is its "id", the second its "idok")."""
+
+    def __init__(self, before=None, after=None):
+        super().__init__(os.environ["OSYR_CALL_SERVER"])
+        self.before, self.after, self.sealed = before, after, 0
+
+    def call(self, op, timeout=35, **body):
+        sealed = op == "room.send" and base64.b64decode(body["blob"])[0] == 2
+        self.sealed += sealed
+        if self.before:
+            self.before(self, op, sealed)
+        r = super().call(op, timeout, **body)
+        if self.after:
+            self.after(self, op, sealed)
+        return r
+
+
+def unproven_call(how, impostor=True, name_b="Ana", via=None):
+    """a rings b and b's device never gets to check a proof from the other side; `how` fixes the order:
+    "hangup" (a ends the call, no proof), "bye" (only the sealed bye, the room stays), "room-end" (only room.end,
+    before b's own proof goes out), "late" (nothing hostile in a's code: b reads after a ended the room), "b-hangup"
+    (b hangs up first) and "silent" (no proof and no end: b's own ID_S)."""
+    a, b = two_cards()
+    caller = dict(a, seed=cc.b64url(os.urandom(32))) if impostor else a
+    at_idok, idok_sent, room_gone, a_done, b_done = (threading.Event() for _ in range(5))
+
+    def a_before(s, op, sealed):
+        if how in ("late", "b-hangup") and sealed and s.sealed == 2:   # a's proof leaves only once b's is out
+            (idok_sent if how == "late" else b_done).wait(25)
+
+    def b_before(s, op, sealed):
+        if how == "room-end" and sealed and s.sealed == 2:
+            at_idok.set()
+            room_gone.wait(25)
+        if how == "late" and op == "room.recv" and idok_sent.is_set():
+            a_done.wait(25)
+
+    def b_after(s, op, sealed):
+        if sealed and s.sealed == 2:
+            idok_sent.set()
+
+    room = pv.make_room(srv)
+    said = {"a": [], "b": []}
+    paths = {x: os.path.join(HOME, f"rtc-up-{x}-{time.time_ns()}.log") for x in "ab"}
+
+    def session(side, server, name, me, other, **kw):
+        return pv.Session(side, room["s"], name=name, server=server, helper=helper(paths[side]),
+                          run=os.path.join(HOME, f"run-up{side}-{time.time_ns()}"),
+                          notice=lambda t, bd, tag: said[side].append((t, bd)),
+                          identity=pv.identity_for(pv.card_string(other), me), speak=lambda *x: None, **kw)
+    sa = session("a", Hooked(a_before), "Bea", caller, b, cap=room["cap"])
+    sb = session("b", Hooked(b_before, b_after), name_b, b, a)
+    sb.via = via
+    proof = sa.peer._on_identity
+
+    def no_proof(msg):
+        if how == "silent":
+            return
+        if msg["t"] != "id":
+            return proof(msg)
+        if how == "hangup":
+            idok_sent.wait(25)
+            raise pv.rtc.CallEnded("hangup")
+        if how == "bye":
+            idok_sent.wait(25)
+            sa.peer.send_signal({"t": "bye"})
+            b_done.wait(25)
+            raise pv.rtc.CallEnded("other")
+        at_idok.wait(25)                            # "room-end"
+        sa.peer.api("room.end", room=sa.peer.room, cap=sa.peer.cap)
+        room_gone.set()
+        raise pv.rtc.CallEnded("other")
+    if how in ("hangup", "bye", "room-end", "silent"):
+        sa.peer._on_identity = no_proof
+    if how == "silent":
+        sa.peer._id_check = lambda: None            # only b's timer ends this one
+    out = {}
+
+    def run(side, s, done):
+        out[side] = s.run()
+        done.set()
+    ta = threading.Thread(target=run, args=("a", sa, a_done), daemon=True)
+    tb = threading.Thread(target=run, args=("b", sb, b_done), daemon=True)
+    ta.start()
+    time.sleep(0.2)
+    tb.start()
+    if how == "b-hangup":
+        check("unproven-b-hangup-reached", idok_sent.wait(25))
+        sb.handle("hangup")
+    ta.join(40)
+    tb.join(40)
+    return sa, sb, out, said, paths
+
+
+def unproven_cases():
+    """A call that ends before the other side's proof (CALLS-PLAN 5.6): b is told it ended before it was verified,
+    except after a wrong or late proof (the warning) and after b's own hang-up (the plain end)."""
+    check("unproven-words-7-languages", len(pv.WORDS) == 7
+          and all("{who}" in w.get("mr_ended_unverified", "") for w in pv.WORDS.values()))
+    end, unverified = "Private call ended", "The call with Ana ended before it was verified."
+    warning = ("The private call could not be made", "The other side could not prove it is Ana: the call was ended.")
+
+    def case(name, how, reason, notice, **kw):
+        sa, sb, out, said, paths = unproven_call(how, **kw)
+        check(f"unproven-{name}-reason", out.get("b") == reason, str(out))
+        check(f"unproven-{name}-notice", said["b"] == [notice], str(said["b"]))
+        check(f"unproven-{name}-no-proof", sb.peer.id_outcome() == "missing" and sb.peer.pair_ring_key() is None)
+        check(f"unproven-{name}-no-keys-no-media", sb.peer.helper is None and not read_log(paths["b"]),
+              str(read_log(paths["b"]))[:200])
+        return sa, said
+    log = trace.log_path()
+    before = os.path.getsize(log) if os.path.exists(log) else 0
+    case("hangup", "hangup", "ended_other", (end, unverified))
+    h = next((x for x in store.history() if x["dir"] == "in"), {})   # (newest first)
+    check("unproven-history-as-before", sorted(h) == ["answered", "dir", "kind", "name", "peer", "seconds", "t"]
+          and h["answered"] is False and h["name"] == "Ana" and h["seconds"] == 0, str(h))
+    with open(log) as f:
+        f.seek(before)
+        new = f.read()
+    check("unproven-trace-as-before", '"code": "ENDED_OTHER"' in new and "UNVERIFIED" not in new, new[-300:])
+    case("bye-only", "bye", "ended_other", (end, unverified))
+    case("room-end-only", "room-end", "GONE", (end, unverified))
+    sa, said = case("late-reader", "late", "ended_other", (end, unverified))
+    check("unproven-late-reader-caller-detected", sa.reason == "IDENTITY_FAILED", sa.reason)
+    case("unknown-name", "hangup", "ended_other",
+         (end, "The call with someone who is not in your contacts ended before it was verified."), name_b="")
+    os.environ["LANG"] = "es_ES.UTF-8"
+    try:
+        case("spanish", "hangup", "ended_other",
+             ("Llamada privada terminada", "La llamada con Ana terminó antes de comprobar quién era."))
+    finally:
+        os.environ["LANG"] = "en_US.UTF-8"
+    sa, said = case("b-hangs-up", "b-hangup", "ended", (end, ""), impostor=False)
+    check("unproven-b-hangs-up-caller-told", sa.reason != "ended" and said["a"]
+          == [(end, "The call with Bea ended before it was verified.")], f"{sa.reason} {said['a']}")
+    case("mail-hangup", "hangup", "ended_other", (end, unverified), via="mail")
+    case("mail-b-hangs-up", "b-hangup", "ended", (end, unverified), impostor=False, via="mail")
+    id_s, pv.rtc.ID_S = pv.rtc.ID_S, 2
+    try:
+        case("id-timeout", "silent", "IDENTITY_FAILED", warning)
+        case("mail-id-timeout", "silent", "IDENTITY_FAILED", (end, unverified), via="mail")
+    finally:
+        pv.rtc.ID_S = id_s
 
 
 def _ring_mail_cases():
@@ -1124,6 +1284,7 @@ try:
     mylink_cases()
     identity_cases()
     ring_mail_cases()
+    on_own_server("unproven", unproven_cases)
     rtc_identity_order_cases()
     process_cases()
     trace_cases()

@@ -1362,7 +1362,12 @@ account. What protects what:
   never from what the caller says.
 - **Verified contacts** (CALLS-PLAN.md 5.6, 7.7). In an OSYR-to-OSYR ring each side also proves it holds the key of its
   call card: an X-Wing encapsulation to the other's card key, sealed, and a MAC over this call's transcript and both
-  card keys; no media until it checks, and a wrong or missing proof ends the call (`IDENTITY_FAILED`). Before this, a
+  card keys; no media and no media keys go to the helper until it checks. A proof that arrives wrong, or none within
+  15 s, ends the call with the warning that the other side could not prove who it is (`IDENTITY_FAILED`). The other
+  side can also end the call before the proof is read (it hangs up, or ends the room, which empties what was not yet
+  read): nothing wrong has arrived, so there is no accusation, and the notice says the call ended before it was
+  verified; after the person's own hang-up it is the plain end notice (a ring by mail says "before it was verified"
+  however it ended). Before the proof existed, a
   person holding your card could ring you showing the name of a contact whose card they also had. After the person
   confirms the emoji (window `y`, or `osyr call verify <name>`, which asks them: CONFIRM_REQUIRED bound to the call),
   the contact's key fingerprint is kept in `~/.config/osyr/call/secrets/verified.json` (0600, a secret zone, not
