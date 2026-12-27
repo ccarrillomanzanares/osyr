@@ -5,6 +5,7 @@
 """
 import collections
 import hashlib
+import html.parser
 import http.server
 import json
 import os
@@ -21,6 +22,9 @@ import zipfile
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import debrand  # noqa: E402  (its KEEP: the messages that mean Mozilla's Firefox on purpose)
+
 package, version, src, obj, report = sys.argv[1:]
 failed = []
 
@@ -108,6 +112,48 @@ OFFLINE = ('user_pref("network.proxy.type",1);user_pref("network.proxy.http","12
            'user_pref("network.proxy.ssl_port",9);\n')
 
 
+def png_is_drawn(path, width, height):
+    """An 8 bit RGB or RGBA picture of that size with more than two colours."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return False
+    w, h, depth, kind, _, _, interlace = struct.unpack(">IIBBBBB", data[16:29])
+    if (w, h) != (width, height) or depth != 8 or kind not in (2, 6) or interlace:
+        return False
+    at, compressed = 8, b""
+    while at < len(data):
+        size, = struct.unpack_from(">I", data, at)
+        if data[at + 4:at + 8] == b"IDAT":
+            compressed += data[at + 8:at + 8 + size]
+        at += 12 + size
+    raw = zlib.decompress(compressed)
+    step = 3 if kind == 2 else 4
+    stride = w * step
+    before, colours = bytearray(stride), set()
+    for y in range(h):
+        way = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - step] if i >= step else 0
+            b = before[i]
+            c = before[i - step] if i >= step else 0
+            if way == 1:
+                row[i] = (row[i] + a) & 255
+            elif way == 2:
+                row[i] = (row[i] + b) & 255
+            elif way == 3:
+                row[i] = (row[i] + (a + b) // 2) & 255
+            elif way == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                row[i] = (row[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        colours.update(bytes(row[i:i + 3]) for i in range(0, stride, step))
+        if len(colours) > 2:
+            return True
+        before = row
+    return False
+
+
 def profile(home):
     """A fresh profile that cannot reach the Internet."""
     path = os.path.join(home, "p")
@@ -131,7 +177,8 @@ for label, url, lang in shots:
                         "--screenshot", png, url], env=environment(home, lang), capture_output=True, timeout=90)
     except subprocess.TimeoutExpired:
         pass
-    say(os.path.isfile(png) and os.path.getsize(png) > 1000, "screenshot, fresh profile: %s" % label)
+    say(os.path.isfile(png) and png_is_drawn(png, 1200, 900),
+        "screenshot, fresh profile, 1200x900 and not blank: %s" % label)
 wire = agents[0] if agents else None
 major = version.split(".")[0]
 standard = "Mozilla/5.0 (X11; Linux x86_64; rv:%s.0) Gecko/20100101 Firefox/%s.0" % (major, major)
@@ -164,31 +211,54 @@ def policy_pref(value):
     return {"Preferences": {"browser.tabs.warnOnClose": {"Value": value, "Status": "locked"}}}
 
 
-policies(os.path.join(probe_app, "distribution", "policies.json"), policy_pref(False))
+shipped_file = os.path.join(app, "distribution", "policies.json")
+shipped = {}
+if os.path.isfile(shipped_file):
+    with open(shipped_file) as f:
+        shipped = json.load(f)["policies"]
+say(shipped.get("DisableDeveloperTools") is True, "the package ships the policy DisableDeveloperTools")
+probe_policies = os.path.join(probe_app, "distribution", "policies.json")
+policies(probe_policies, {**shipped, **policy_pref(False)})
 newtab = os.path.join(report, "new-tab.png")
-first = probe("en_US.UTF-8", OSYR_SHOT=newtab) or {}
+first = probe("en_US.UTF-8", OSYR_SHOT=newtab, OSYR_DEVTOOLS="1") or {}
 with open(os.path.join(report, "probe.json"), "w") as f:
     json.dump(first, f, indent=1)
 say(bool(first) and "error" not in first, "probe ran: %s" % first.get("error", "ok" if first else "no answer"))
 # Only that it loads: headless, its picture (new-tab.png) stays blank, with Mozilla's own build too
 say(bool(first.get("newtab", {}).get("title")), "new-tab page of a fresh profile loads: %s" % first.get("newtab"))
+debugging = first.get("debugging", {})
+say(debugging.get("devtoolsAllowed") is False and str(debugging.get("shown")).startswith("about:neterror?e=blockedByPolicy"),
+    "developer tools off, about:debugging blocked: %s" % debugging)
 say(None, "appinfo: %s" % first.get("appinfo"))
 say(None, "build constants: %s" % first.get("build"))
 say(None, "directories: %s" % first.get("dirs"))
 say(None, "preferences: %s" % first.get("prefs"))
+with open(os.path.join(obj, "config.status.json")) as f:
+    config = json.load(f)
+config = config.get("substs", config)
 b, p = first.get("build", {}), first.get("prefs", {})
-say(not any(b.get(k) for k in ("MOZ_OFFICIAL_BRANDING", "MOZ_TELEMETRY_REPORTING",
-                               "MOZ_DATA_REPORTING", "MOZ_CRASHREPORTER", "MOZ_UPDATER", "MOZ_NORMANDY",
-                               "MOZ_SERVICES_HEALTHREPORT")) and bool(b), "build: no official branding, "
-    "telemetry, data reporting, crash reporter, updater, Normandy, health report")
+# Every constant must be there and be exactly False. Not exported by AppConstants in ESR 153 (its absence is
+# accepted only together with the build configuration not setting it):
+NOT_EXPORTED = {"MOZ_SERVICES_HEALTHREPORT"}
+for name in ("MOZ_OFFICIAL_BRANDING", "MOZ_TELEMETRY_REPORTING", "MOZ_DATA_REPORTING", "MOZ_CRASHREPORTER",
+             "MOZ_UPDATER", "MOZ_NORMANDY", "MOZ_SERVICES_HEALTHREPORT"):
+    value = b.get(name)
+    if value is None and name in NOT_EXPORTED and b:
+        say(not config.get(name), "%s: not in AppConstants; not set in the build configuration either" % name)
+    else:
+        say(value is False, "build constant %s is False: %r" % (name, value))
 say(p.get("browser.preferences.moreFromMozilla") is False and p.get("browser.aboutwelcome.enabled") is False
     and p.get("xpinstall.signatures.required") is True and p.get("browser.startup.page") == 3,
     "our default preferences are the ones in force")
+say(p.get("media.eme.enabled") is False and first.get("emeLocked") is True,
+    "Encrypted Media Extensions off and locked (media.eme.enabled)")
+say(not os.path.exists(os.path.join(app, "gmp-clearkey")), "no ClearKey module in the package")
 say(p.get("browser.tabs.warnOnClose") is False, "distribution/policies.json honoured (locked preference)")
 policies("/etc/osyr-browser/policies/policies.json", policy_pref(True))
 system = probe("en_US.UTF-8") or {}
 say(system.get("prefs", {}).get("browser.tabs.warnOnClose") is True, "/etc/osyr-browser/policies/policies.json honoured")
 shutil.rmtree("/etc/osyr-browser")
+policies(probe_policies, shipped)
 say(None, "available languages: %s" % first.get("locales", {}).get("available"))
 for lang in ("en_US", "es_ES", "fr_FR", "ca_ES", "de_DE", "it_IT", "pt_PT"):
     r = probe(lang + ".UTF-8") or {}
@@ -209,13 +279,18 @@ manifest = {"name": "osyr_build_check", "description": "build check", "path": ho
 say(b.get("MOZ_REQUIRE_SIGNING") is True, "build: extension signatures required")
 
 
-def native(where, home, seconds=40):
-    """One start with the host's manifest in `where`; returns what the host heard (None: nothing)."""
+def native_manifest(where, home):
     folder = os.path.join(home, ".mozilla" if where == "user" else where, "native-messaging-hosts")
     os.makedirs(folder, exist_ok=True)
     entry = os.path.join(folder, "osyr_build_check.json")
     with open(entry, "w") as f:
         json.dump(manifest, f)
+    return entry
+
+
+def native(where, home, seconds=40):
+    """One start with the host's manifest in `where`; returns what the host heard (None: nothing)."""
+    entry = native_manifest(where, home)
     result = os.path.join(home, "native.json")
     path = os.path.join(home, "p") if os.path.isdir(os.path.join(home, "p")) else profile(home)
     heard = run_until([binary, "--headless", "--no-remote", "--profile", path, "about:blank"],
@@ -232,21 +307,50 @@ def addon_state(home):
     return next((a for a in r.get("addons", []) if a["id"] == ID), None)
 
 
+def refused(label, home):
+    """Two starts of the probe copy with the host listening: each must answer (so it did start), with the extension
+    not active, and the host must hear nothing."""
+    native_manifest("user", home)
+    answers, problems = [], []
+    for start in (1, 2):
+        probe_file = os.path.join(home, "probe%d.json" % start)
+        heard_file = os.path.join(home, "native%d.json" % start)
+        heard = run_until([os.path.join(probe_app, "osyr-browser"), "--headless", "--no-remote", "--profile",
+                           os.path.join(home, "p"), "about:blank"],
+                          environment(home, OSYR_PROBE=probe_file, OSYR_CHECK_RESULT=heard_file), heard_file, 30)
+        answer = None
+        if os.path.exists(probe_file):
+            with open(probe_file) as f:
+                answer = json.load(f)
+        if not answer or "error" in answer:
+            problems.append("start %d: no answer from the browser" % start)
+            continue
+        answers.append(answer)
+        state = next((a for a in answer.get("addons", []) if a["id"] == ID), None)
+        if heard or (state or {}).get("active"):
+            problems.append("start %d: LOADS (listed as %s, host heard %s)" % (start, state, heard))
+    say(not problems, "%s is refused%s" % (label, ": " + "; ".join(problems) if problems else ", two starts"))
+    return answers
+
+
 # a) unsigned, in the profile: refused
 home = new_home()
-path = profile(home)
-os.makedirs(os.path.join(path, "extensions"))
-shutil.copy(xpi, os.path.join(path, "extensions"))
-heard = native("user", home, seconds=25)
-state = addon_state(home)
-say(heard is None and not (state or {}).get("active"), "unsigned extension placed in the profile is refused "
-    "(listed as %s, host heard %s)" % (state, heard))
+os.makedirs(os.path.join(profile(home), "extensions"))
+shutil.copy(xpi, os.path.join(home, "p", "extensions"))
+refused("unsigned extension placed in <profile>/extensions", home)
+# ... and in the other folder of the profile, which has the scope of the browser's own folder
+home = new_home()
+os.makedirs(os.path.join(profile(home), "system-extensions"))
+shutil.copy(xpi, os.path.join(home, "p", "system-extensions"))
+refused("unsigned extension placed in <profile>/system-extensions", home)
 # b) unsigned, force-installed by policy (it goes into the profile): refused too
-policies(os.path.join(app, "distribution", "policies.json"), {"ExtensionSettings": {
+policies(probe_policies, {**shipped, "ExtensionSettings": {
     ID: {"installation_mode": "force_installed", "install_url": "file://" + xpi}}})
-heard = native("user", new_home(), seconds=25)
-say(None, "unsigned extension force-installed by policy from a file: %s" % ("LOADS" if heard else "refused"))
-os.remove(os.path.join(app, "distribution", "policies.json"))
+home = new_home()
+profile(home)
+answers = refused("unsigned extension force-installed by policy from a file", home)
+say([a.get("policiesStatus") for a in answers] == [1, 1], "that policy was in force in both starts")
+policies(probe_policies, shipped)
 # c) unsigned, inside the application folder: loads, enabled, and the native message goes and comes back
 for copy in (app, probe_app):
     os.makedirs(os.path.join(copy, "browser", "extensions"), exist_ok=True)
@@ -346,30 +450,75 @@ logos = [(os.path.relpath(p, work), official[digest(p)]) for p in everything if 
 say(not logos and len(official) > 20, "Mozilla branding artwork (%d files of official/aurora/nightly/unofficial) found "
     "in the package: %d %s" % (len(official), len(logos), logos[:10]))
 
-brand_bad, counts, lines = [], collections.Counter(), []
+class Visible(html.parser.HTMLParser):
+    """The text a person can read in a page: its text and the attributes that are shown or read aloud."""
+
+    def __init__(self):
+        super().__init__()
+        self.texts, self.hidden = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.hidden += 1
+        self.texts += [v for k, v in attrs if v and k in ("title", "alt", "label", "placeholder", "aria-label",
+                                                          "value", "content")]
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.texts.append(data)
+
+
+brand_bad, outside, counts, lines, pages = [], [], collections.Counter(), [], 0
 for path in files_under(tree):
     rel = os.path.relpath(path, tree)
+    if rel.endswith((".html", ".xhtml")):
+        pages += 1
+        with open(path, encoding="utf-8", errors="replace") as f:
+            page = Visible()
+            page.feed(f.read())
+        for text in page.texts:
+            text = " ".join(text.split())
+            for word in ("Firefox", "Mozilla"):
+                if re.search(r"\b%s\b" % word, text):
+                    counts[word, os.path.basename(rel)] += 1
+                    lines.append("%s\t%s" % (rel, text))
+                    # about:license holds the licences as they are written
+                    if word == "Firefox" and os.path.basename(rel) != "license.html":
+                        outside.append((rel, text[:80]))
     if not rel.endswith((".ftl", ".properties")):
         continue
+    key = ""
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
+            line = line.rstrip("\n")
             if line.startswith("#"):
                 continue
-            value = re.sub(r"^-?[\w.-]+\s*=", "", line)
+            entry = debrand.ENTRY.match(line)
+            value = line
+            if entry and not line[0].isspace():
+                key, value = entry[1], entry[3]
+            brand_file = "/branding/" in rel and os.path.basename(rel).startswith("brand.")
             for word in ("Firefox", "Mozilla"):
                 if re.search(r"\b%s\b" % word, value):
-                    brand_file = "/branding/" in rel and os.path.basename(rel).startswith("brand.")
-                    if brand_file and not line.startswith("trademarkInfo"):
+                    if brand_file and key != "trademarkInfo":
                         brand_bad.append((rel, line.strip()))
+                    if word == "Firefox" and not debrand.KEEP.match(key) and not (brand_file and key == "trademarkInfo"):
+                        outside.append((rel, line.strip()[:80]))
                     counts[word, os.path.basename(rel)] += 1
                     lines.append("%s\t%s" % (rel, line.strip()))
 with open(os.path.join(report, "marks.txt"), "w", encoding="utf-8") as f:
     f.write("\n".join(sorted(lines)) + "\n")
 say(not brand_bad, "Firefox/Mozilla in our branding locale files (besides the disclaimer): %d %s" % (len(brand_bad), brand_bad[:5]))
+say(not outside and pages > 20, "'Firefox' in texts and pages (%d .html/.xhtml read) outside the allowed messages, "
+    "disclaimer and licences: %d %s" % (pages, len(outside), outside[:8]))
 for word in ("Firefox", "Mozilla"):
     per = {n: c for (w, n), c in counts.items() if w == word}
-    say(None, "lines of translated text with %r: %d, in %s" % (word, sum(per.values()),
-                                                               dict(collections.Counter(per).most_common(14))))
+    say(None, "lines of translated text and pages with %r: %d, in %s" % (word, sum(per.values()),
+                                                                        dict(collections.Counter(per).most_common(14))))
 for name in ("libxul.so", "osyr-browser", "application.ini", "platform.ini"):
     with open(os.path.join(app, name), "rb") as f:
         data = f.read()
@@ -377,13 +526,10 @@ for name in ("libxul.so", "osyr-browser", "application.ini", "platform.ini"):
 with open(os.path.join(app, "application.ini")) as f:
     say(None, "application.ini: " + " | ".join(l.strip() for l in f if l.strip() and not l.startswith(";")))
 
-# 7. what the build configured
-with open(os.path.join(obj, "config.status.json")) as f:
-    config = json.load(f)
-config = config.get("substs", config)
+# 7. what the build configured (the configuration only: that the sandboxes run is not tested here)
 wasm = sorted(k for k in config if k.startswith("MOZ_WASM_SANDBOXING_"))
-say(bool(config.get("MOZ_USING_WASM_SANDBOXING")), "WASM sandbox on: %s" % wasm)
-say(bool(config.get("MOZ_SANDBOX")), "process sandbox on")
+say(bool(config.get("MOZ_USING_WASM_SANDBOXING")), "build configuration: WASM sandboxing compiled in: %s" % wasm)
+say(bool(config.get("MOZ_SANDBOX")), "build configuration: process sandbox compiled in (MOZ_SANDBOX)")
 
 shutil.rmtree(work, ignore_errors=True)
 print("\n%d failed check(s)" % len(failed))

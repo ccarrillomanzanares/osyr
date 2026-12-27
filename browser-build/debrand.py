@@ -39,11 +39,20 @@ TERMS = {
 # Messages where "Firefox" means the real Firefox: importing from it, getting it on a phone, debugging it remotely
 KEEP = re.compile(r"^(migration-wizard-migrator-display-name-firefox|sync-mobile-promo|sync-connect-another-device|"
                   r"about-debugging-setup)")
+# Files that name the brand in every language of ESR 153: none of them may come out with nothing replaced
+# (paths as below the locale's folder; en-US without its locales/en-US part)
+EXPECTED = (
+    "browser/browser/appExtensionFields.ftl", "browser/browser/policies/policies-descriptions.ftl",
+    "browser/browser/preferences/preferences.ftl", "browser/browser/profile/default-bookmarks.ftl",
+    "browser/chrome/overrides/appstrings.properties", "devtools/client/memory.properties",
+    "devtools/client/responsive.properties", "dom/chrome/appstrings.properties",
+    "toolkit/toolkit/about/aboutAddons.ftl", "toolkit/toolkit/branding/brandings.ftl",
+)
 ENTRY = re.compile(r"^(-?[A-Za-z][\w.-]*)([ \t]*[=:][ \t]*)(.*)$", re.S)
 BRAND = re.compile(r"(?<![\w/.@-])(?:Mozilla[ \u00a0])?Firefox(?![\w@]|\.\w|-\w*\.\w)")
 
 
-def debrand_text(text):
+def debrand_text(text, used=None):
     out, key, count = [], "", 0
     for line in text.split("\n"):
         if line.startswith("#"):
@@ -56,6 +65,8 @@ def debrand_text(text):
             head, value = "", line
         if key in TERMS and head:
             value, count = TERMS[key], count + 1
+            if used is not None:
+                used.add(key)
         elif not KEEP.match(key):
             value, n = BRAND.subn(NAME, value)
             count += n
@@ -63,19 +74,39 @@ def debrand_text(text):
     return "\n".join(out), count
 
 
+def left_over(text):
+    """The messages of a debranded file that still say Firefox and are not in KEEP."""
+    key, found = "", []
+    for line in text.split("\n"):
+        if line.startswith("#"):
+            continue
+        m = ENTRY.match(line)
+        value = line
+        if m and not line[0].isspace():
+            key, value = m[1], m[3]
+        if re.search(r"\bFirefox\b", value) and not KEEP.match(key):
+            found.append(key)
+    return found
+
+
 def locale_dirs(src, l10n, locales):
+    """(language, folder, prefix of its files' names in EXPECTED)"""
     for top in ("browser", "toolkit", "devtools", "dom", "netwerk", "security"):
         for folder, _, _ in os.walk(os.path.join(src, top)):
             if folder.endswith(os.path.join("locales", "en-US")) and os.sep + "test" not in folder \
                     and os.sep + "branding" + os.sep not in folder:
-                yield folder
+                yield "en-US", folder, os.path.relpath(folder, src)[:-len(os.path.join("locales", "en-US"))]
     for locale in locales:
-        yield os.path.join(l10n, locale)
+        yield locale, os.path.join(l10n, locale), ""
 
 
 def debrand_strings(src, l10n, locales):
+    """Replaces the brand in every language. Stops on anything unexpected: a new release must be looked at."""
     files = changed = 0
-    for top in locale_dirs(src, l10n, locales):
+    used = {lang: set() for lang in ["en-US", *locales]}
+    replaced = {lang: set() for lang in used}
+    problems = []
+    for lang, top, prefix in locale_dirs(src, l10n, locales):
         if not os.path.isdir(top):
             raise SystemExit("debrand: missing translations folder " + top)
         for folder, _, names in os.walk(top):
@@ -85,12 +116,24 @@ def debrand_strings(src, l10n, locales):
                 path = os.path.join(folder, name)
                 with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
                     old = f.read()
-                new, n = debrand_text(old)
+                new, n = debrand_text(old, used[lang])
+                if n:
+                    replaced[lang].add(os.path.normpath(os.path.join(prefix, os.path.relpath(path, top))))
+                left = left_over(new)
+                if left:
+                    problems.append("%s still says Firefox in %s" % (path, left))
                 if new != old:
                     with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
                         f.write(new)
                     files += 1
                     changed += n
+    for lang in used:
+        if set(TERMS) - used[lang]:
+            problems.append("%s: feature names of TERMS not found: %s" % (lang, sorted(set(TERMS) - used[lang])))
+        if set(EXPECTED) - replaced[lang]:
+            problems.append("%s: nothing replaced in %s" % (lang, sorted(set(EXPECTED) - replaced[lang])))
+    if problems:
+        raise SystemExit("debrand: this source is not the one the rules were written for:\n  " + "\n  ".join(problems))
     print("debrand: %d strings changed in %d files" % (changed, files))
 
 

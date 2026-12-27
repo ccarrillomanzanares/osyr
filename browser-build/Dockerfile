@@ -1,6 +1,8 @@
 # Base packages only. The compilers (clang, Rust, Node, sysroot...) are fetched by `mach bootstrap` into the cache
 # directory of the work folder, as the source of each release asks for them.
-FROM docker.io/library/ubuntu:24.04
+# Pinned by digest (ubuntu:24.04 of December 2026): to update, put the digest of the new image here.
+# The apt packages below are NOT pinned: they are what Ubuntu serves on the day the image is built.
+FROM docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential bzip2 ca-certificates curl file fonts-dejavu-core git gnupg locales m4 make procps \

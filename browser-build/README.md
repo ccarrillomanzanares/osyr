@@ -12,31 +12,49 @@ Mozilla name or logo as its own (what is left of them is listed below).
 
 Needs: Docker, about 25 GB free, 40 GB of memory and 14 processors (`JOBS`, `MEMORY` change that), and the Internet.
 Nothing is installed on the host and nothing is published. `PGO=1` builds with profile-guided and link-time
-optimisation (see "Times"). `KEEP_OBJ=1` reuses the previous object folder and source tree: only for working on the
-recipe.
+optimisation (see "Times").
+
+A run without `KEEP_OBJ` is **clean**: it unpacks the source again, empties the object folder and downloads the
+compilers again. `KEEP_OBJ=1` reuses all three, only for working on the recipe; the source is reused only if its
+`.prepared` mark (recipe commit, a hash of the recipe's source files, Mozilla's SHA-512) matches, otherwise it is
+prepared again and the objects are thrown away.
 
 In the work folder: `out/osyr-browser-<version>-<n>.tar.xz`, its `.sha512`, a `.json` manifest (version, SHA-512 of
-Mozilla's source, date of Mozilla's signature, recipe commit, build date, build id) and `.checks/` (the report,
-screenshots and the list of texts that name Firefox or Mozilla). If a required check fails, nothing is released: the
-package stays in `.checks/` with `.failed` added. `dl/` keeps the downloads, `cache/` the compilers and translations
-(delete it any time), `src/` and `obj/` the last build (about 8 GB).
+Mozilla's source, date of Mozilla's signature, recipe commit, build date, build id, `incremental`, Rust and clang
+versions) and `.checks/` (the report, screenshots and the list of texts that name Firefox or Mozilla). `KEEP_OBJ` and
+`UPDATE_LOCK` results go to `out-dev/` instead: **only `out/` holds releases**. If a required check fails, nothing is
+released: the package stays in `.checks/` with `.failed` added. `dl/` keeps the downloads, `cache/` the compilers and
+translations, `src/` and `obj/` the last build (about 8 GB).
 
-**Docker and sudo.** On this server Docker needs sudo, and the weekly build never uses sudo. The script only uses
-`build` and `run` with ordinary options (`--init --name --cpus --memory -v -e`), no privileges, so rootless Podman
-(`DOCKER=podman`) is expected to run it unchanged: the base image has its full name and the results are handed to the
-work folder's owner as seen from inside. **Not tested** (Podman is not installed here). It would need `uidmap`
-(subordinate ids), `catatonit` for `--init`, and the `cpu` cgroup controller delegated to the user for `--cpus`.
+**Docker and sudo.** On this server Docker needs sudo, and the weekly build never uses sudo. The container runs with
+`no-new-privileges` and without capabilities except CHOWN, DAC_OVERRIDE, FOWNER, SETUID and SETGID (writing into the
+caller's folders, apt), and sees only `cache/`, `dl/`, `src/`, `obj/`, `logs/`, an empty result folder and the recipe
+(read only), not the earlier releases. Rootless Podman (`DOCKER=podman`) is expected to run it unchanged: **not
+tested** (Podman is not installed here). It would need `uidmap` (subordinate ids), `catatonit` for `--init`, and the
+`cpu` cgroup controller delegated to the user for `--cpus`.
 
 ## What it downloads
 
 | From | What | How it is checked |
 |---|---|---|
-| product-details.mozilla.org | the current ESR version (`latest`) | HTTPS |
+| product-details.mozilla.org | the current ESR version (`latest`) | HTTPS only |
 | ftp.mozilla.org/pub/firefox/releases | source tarball, `SHA512SUMS`, `.asc`, `KEY` | OpenPGP signature by the pinned key, then SHA-512 |
 | github.com/mozilla-l10n/firefox-l10n | translations | the commit id written in the signed source |
-| Mozilla's build servers (`mach bootstrap`) | clang, Node, sysroot... | `mach` checks them against the source's own list |
-| static.rust-lang.org (`rustup`) | the Rust version the source's own build tasks name (1.94.1 for ESR 153) | rustup's checksums |
-| Ubuntu 24.04 | the container's base packages | apt |
+| Mozilla's Taskcluster (`mach bootstrap`) | clang, Node, sysroot... | **`toolchains.lock`** (SHA-256 of each archive) |
+| static.rust-lang.org (`rustup`) | the Rust version the source's own build tasks name (1.94.1 for ESR 153) | rustup's checksums, then **`toolchains.lock`** (SHA-256 of each file) |
+| Docker Hub | the Ubuntu 24.04 base image | pinned by digest in the `Dockerfile` |
+| Ubuntu | the container's apt packages | apt's signatures; versions are not pinned |
+
+**What the signed source does not cover: the compilers.** The source says which toolchain tasks it wants, but the
+SHA-256 `mach` compares each download with comes from Taskcluster's "chain of trust" record of that task, fetched
+over HTTPS from Mozilla's servers, not from the signed source. So the recipe keeps its own record,
+`toolchains.lock`, per ESR version, and stops when a download differs, or has no entry. It was first written from
+what was downloaded on 27 December 2026: it protects against a later change, not against a bad first download.
+
+**A new ESR** (also a point release) needs an entry: `UPDATE_LOCK=1 browser-build/build.sh <version> <workdir>`
+writes it into `toolchains.lock` after a build that passes (that package goes to `out-dev/`). Look at the difference,
+commit it, and build again. The same if Mozilla rebuilds a toolchain or removes an old one (Taskcluster keeps them for
+about a year).
 
 ### The key
 
@@ -68,10 +86,14 @@ should need nothing. A new major ESR (about once a year) can need work, and the 
   the computer's language, previous tabs reopened, no first-run pages, no promotion of Mozilla's services, help links
   to OSYR's help, no data reporting or studies, no over-the-air updates of the new-tab page. Policies and the person
   can change them.
-- `patches/` (each says why at its top): vendor, profile folder, User-Agent token, no health report and no Normandy;
-  the About dialog; no Mozilla bookmarks; the `--version` line.
+- `patches/` (each says why at its top): 0001 vendor, profile folder, User-Agent token, no health report and no
+  Normandy; 0002 the About dialog; 0003 no Mozilla bookmarks; 0004 the `--version` line; 0005 about:license and
+  about:rights; 0006 the two offline help pages of the certificate error pages, which named Firefox.
 - `debrand.py`, on the source and translations before the build: the images of `artwork.txt` become OSYR's mark;
-  "Firefox" in translated texts becomes "OSYR Browser"; "Firefox View", "Firefox Suggest"... lose the brand.
+  "Firefox" in translated texts becomes "OSYR Browser"; "Firefox View", "Firefox Suggest"... lose the brand. It stops if a feature name or one of the files it expects is
+  not found in any of the seven languages, or if "Firefox" is left in a message it should have changed.
+- The packaging step: removes `gmp-clearkey/`, the updater's and telemetry sender's files, and adds
+  `distribution/policies.json` with `DisableDeveloperTools`; `media.eme.enabled` is locked off.
 - `mozconfig`: no updater, no crash reporter, no telemetry reporting, no DRM (`--disable-eme`), extension signatures
   required except inside the browser's own folder, WASM and process sandboxes on (defaults), no API keys.
 
@@ -83,7 +105,8 @@ unless the system gives one). Mozilla's tracking protection lists still update.
 
 - Unpack as `/usr/lib/osyr-browser/`; the program is `osyr-browser`. Window class / Wayland app id: `osyr-browser`.
 - System policies: `/etc/osyr-browser/policies/policies.json` (from `Name=OSYR-Browser` in application.ini, in lower
-  case; it replaces `distribution/policies.json`). `/etc/firefox` is **not** read. System preferences:
+  case). It **replaces** the package's `distribution/policies.json`, so the image's file must itself say
+  `"DisableDeveloperTools": true`. `/etc/firefox` is **not** read. System preferences:
   `/etc/osyr-browser/defaults/pref/`.
 - Profile: `~/.osyr-browser/`. A profile of Mozilla's build does not move by itself: pass `--profile <folder>` or move
   it.
@@ -92,21 +115,26 @@ unless the system gives one). Mozilla's tracking protection lists still update.
 - Our own extension: `/usr/lib/osyr-browser/browser/extensions/<id>.xpi` (unsigned is fine there, and only there).
   An unsigned extension installed by a policy goes into the profile and is **refused**, so the current
   `force_installed` entry for it in the image's policies must go.
+- By Mozilla's code (not tested), extensions in `/usr/lib/mozilla/extensions/` and `/usr/share/mozilla/extensions/`
+  need no signature on Linux either: only root can write there.
 - Updates come with the OSYR image (built by the weekly build, signed with the release): the browser's updater is off.
 
 ## Checks
 
 `check/check.py` runs on the packaged result inside the container, headless: version line; no file names with
-fox or mozilla; User-Agent received by a local web server; screenshots of fresh profiles; what the browser says about
-itself (preferences, folders, languages); policies from both places; extension signature rules and a native messaging
-round trip; no file of Mozilla's branding folders anywhere in the package; no "Firefox"/"Mozilla" in our brand files.
+fox or mozilla; User-Agent received by a local web server; screenshots of fresh profiles (size, not blank); what the
+browser says about itself (build constants, preferences, folders, languages); developer tools blocked; policies from
+both places; extension signature rules (each refusal over two starts that must answer) and a native messaging round
+trip; no file of Mozilla's branding folders; no "Firefox" in translated texts or in `.html`/`.xhtml` pages outside
+`KEEP` of `debrand.py`, the disclaimer and the licences; no "Firefox"/"Mozilla" in our brand files. The sandbox lines
+say what was compiled in; that the sandboxes run is not tested.
 
 `check/profile_compat.py`, by hand: a profile made with Mozilla's own build (bookmark, history, cookie, password,
 tabs, a signed extension, and an unsigned one installed by policy) is opened with ours. Run it in the build container:
 
-    sudo docker run --rm --init --name osyr-browser-build -v WORKDIR:/work -v $PWD/browser-build:/recipe:ro \
-      osyr-browser-build python3 -I -B /recipe/check/profile_compat.py /work/<Mozilla's firefox folder> \
-      /work/out/<package> /work/compat
+    sudo docker run --rm --init --name osyr-browser-build -v FOLDER:/work/compat -v $PWD/browser-build:/recipe:ro \
+      osyr-browser-build python3 -I -B /recipe/check/profile_compat.py /work/compat/<Mozilla's firefox folder> \
+      /work/compat/<package> /work/compat/report
 
 Result on 153.9.0esr (27 December 2026): everything is kept and it opens with no "older version" refusal (only the
 major version is compared; the other build id just rebuilds the caches). **One thing for the image to do:** the

@@ -21,7 +21,8 @@ export MOZ_APP_REMOTINGNAME=osyr-browser
 # <app>/browser/extensions/ is where OSYR's extension ships
 export MOZ_REQUIRE_SIGNING=1
 ac_add_options --with-unsigned-addon-scopes=app
-# No DRM (no Widevine download, no Encrypted Media Extensions)
+# No Widevine or other DRM download. This switch does not take out ClearKey, the test key system that needs no DRM:
+# the packaging step removes gmp-clearkey/ and media.eme.enabled is locked off (branding preferences)
 ac_add_options --disable-eme
 # Telemetry reporting off (the default without MOZILLA_OFFICIAL: stated so that it stays)
 export MOZ_TELEMETRY_REPORTING=

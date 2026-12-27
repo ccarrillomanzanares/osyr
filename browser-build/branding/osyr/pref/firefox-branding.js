@@ -65,3 +65,6 @@ pref("datareporting.usage.uploadEnabled", false);
 pref("datareporting.policy.dataSubmissionEnabled", false);
 pref("app.shield.optoutstudies.enabled", false);
 pref("app.normandy.enabled", false);
+
+// No Encrypted Media Extensions at all: locked, so that no page or policy default turns them on
+pref("media.eme.enabled", false, locked);

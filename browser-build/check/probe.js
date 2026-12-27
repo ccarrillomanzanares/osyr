@@ -23,11 +23,12 @@ Services.obs.addObserver(async function probe(win) {
     for (const k of ["browser.preferences.moreFromMozilla", "browser.aboutwelcome.enabled", "identity.fxaccounts.enabled",
                      "xpinstall.signatures.required", "app.support.baseURL", "intl.locale.requested",
                      "browser.newtabpage.trainhopAddon.xpiBaseURL", "datareporting.healthreport.uploadEnabled",
-                     "browser.tabs.warnOnClose", "browser.startup.page", "extensions.autoDisableScopes"]) {
+                     "browser.tabs.warnOnClose", "browser.startup.page", "extensions.autoDisableScopes", "media.eme.enabled"]) {
       const t = Services.prefs.getPrefType(k);
       out.prefs[k] = t == 128 ? Services.prefs.getBoolPref(k) : t == 32 ? Services.prefs.getStringPref(k)
         : t == 64 ? Services.prefs.getIntPref(k) : null;
     }
+    out.emeLocked = Services.prefs.prefIsLocked("media.eme.enabled");
     out.locales = { available: Services.locale.availableLocales, app: Services.locale.appLocalesAsBCP47 };
     const l10n = new Localization(["branding/brand.ftl", "browser/preferences/preferences.ftl",
                                    "browser/aboutDialog.ftl"], true);
@@ -41,6 +42,15 @@ Services.obs.addObserver(async function probe(win) {
     out.addons = (await AddonManager.getAddonsByTypes(["extension"])).map(a => ({
       id: a.id, version: a.version, active: a.isActive, userDisabled: a.userDisabled, appDisabled: a.appDisabled,
       signedState: a.signedState, scope: a.scope }));
+    if (Services.env.get("OSYR_DEVTOOLS")) {   // is about:debugging really closed
+      win.gBrowser.selectedTab = win.gBrowser.addTab("about:debugging", {
+        triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+      await new Promise(r => win.setTimeout(r, 4000));
+      out.debugging = {
+        devtoolsAllowed: Services.policies.isAllowed("devtools"),
+        shown: win.gBrowser.selectedBrowser.browsingContext.currentWindowGlobal.documentURI.spec,
+      };
+    }
     const shot = Services.env.get("OSYR_SHOT");   // the new-tab page, which --screenshot does not capture
     if (shot) {
       win.gBrowser.selectedTab = win.gBrowser.addTab("about:newtab", {

@@ -9,9 +9,9 @@ locales="es-ES fr ca de it pt-PT"                 # besides en-US: the languages
 export HOME=/work/cache/home MOZBUILD_STATE_PATH=/work/cache/mozbuild MACH_NO_TERMINAL_FOOTER=1
 export PATH=$HOME/.cargo/bin:$PATH
 export PYTHONDONTWRITEBYTECODE=1
-mkdir -p "$HOME" "$MOZBUILD_STATE_PATH" /work/dl /work/out /work/src /work/cache/l10n /work/logs
+mkdir -p "$HOME" "$MOZBUILD_STATE_PATH" /work/dl /work/result /work/src /work/cache/l10n /work/logs
 # The results belong to whoever owns the work folder (seen from here: that user with docker, root with rootless podman)
-trap 'chown -R "$(stat -c %u:%g /work)" /work/out /work/logs /work/dl 2>/dev/null || true' EXIT
+trap 'chown -R "$(stat -c %u:%g /work/logs)" /work/result /work/logs /work/dl 2>/dev/null || true' EXIT
 started=$(date +%s)
 step() { echo; echo "=== $* (+$(( $(date +%s) - started )) s)"; }
 fetch() { curl --fail --silent --show-error --location --proto '=https' --retry 3 -o "$2" "$1"; }
@@ -23,6 +23,7 @@ if [ "$version" = latest ]; then
 fi
 [[ $version =~ ^[0-9]+(\.[0-9]+){1,2}esr$ ]] || { echo "not an ESR version: $version" >&2; exit 1; }
 echo "Firefox ESR $version"
+[ -n "${UPDATE_LOCK:-}" ] || python3 -I -B "$recipe/lock.py" has "$recipe/toolchains.lock" "$version"
 
 step "source: download and verify"
 dl=/work/dl/$version
@@ -53,7 +54,21 @@ echo "$tarball: SHA-512 matches"
 
 step "source: unpack"
 src=/work/src/$version
-if [ -z "${KEEP_OBJ:-}" ] || [ ! -d "$src" ]; then
+obj=/work/obj
+[ -n "${PGO:-}" ] && obj=/work/obj-pgo
+# What a prepared source depends on: written into it once it is complete, required to reuse it
+prepared="recipe ${RECIPE_COMMIT:-unknown}
+source $want
+files $(cd "$recipe" && find patches branding debrand.py gen_branding.py artwork.txt inside.sh -type f -print0 \
+         | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+incremental=false
+if [ -n "${KEEP_OBJ:-}" ] && [ -f "$src/.prepared" ] && [ "$(cat "$src/.prepared")" = "$prepared" ]; then
+  echo "reusing the prepared source"
+  [ -e "$obj/config.status" ] && incremental=true
+else
+  # (also with KEEP_OBJ: objects built from other sources are not to be trusted; obj is a mount point)
+  mkdir -p "$obj"
+  find "$obj" -mindepth 1 -delete
   rm -rf "$src"
   mkdir -p "$src"
   tar -xJf "$dl/$tarball" -C "$src" --strip-components=1
@@ -83,11 +98,15 @@ for l in sys.argv[2:]: print(l, d[l]["revision"])' "$src/browser/locales/l10n-ch
     patch -d "$src" -p1 --forward --fuzz=0 --no-backup-if-mismatch < "$p"
   done
   python3 -I -B "$recipe/debrand.py" "$src" /work/src/l10n $locales
+  printf '%s' "$prepared" > "$src/.prepared"
 fi
-
-obj=/work/obj
-[ -n "${PGO:-}" ] && obj=/work/obj-pgo
-[ -n "${KEEP_OBJ:-}" ] || rm -rf "$obj"
+if [ -z "${KEEP_OBJ:-}" ]; then
+  # A release compiles with nothing left from before: compilers downloaded again and compared with toolchains.lock
+  mkdir -p "$obj"
+  find "$obj" -mindepth 1 -delete
+  rm -rf "$MOZBUILD_STATE_PATH" "$HOME/.cargo" "$HOME/.rustup"
+  mkdir -p "$MOZBUILD_STATE_PATH"
+fi
 export MOZCONFIG=/work/src/mozconfig
 { cat "$recipe/mozconfig"
   echo "ac_add_options --with-l10n-base=/work/src/l10n"
@@ -114,7 +133,13 @@ found = [re.search(r"\x27--channel\x27,\s*\x27([0-9.]+)\x27", b) for b in blocks
 print(found[0][1])' "$src/taskcluster/kinds/toolchain/rust.yml")
 rustup toolchain install "$rust" --profile minimal --no-self-update > /work/logs/rust.log 2>&1 || { tail /work/logs/rust.log; exit 1; }
 export RUSTUP_TOOLCHAIN=$rust
-echo "Rust $(rustc --version)"
+rust_version=$(rustc --version)
+clang_version=$("$MOZBUILD_STATE_PATH/clang/bin/clang" --version | head -n1)
+echo "$rust_version"
+echo "$clang_version"
+lock_args=("$recipe/toolchains.lock" "$version" "$MOZBUILD_STATE_PATH/toolchains"
+           "${RUSTUP_HOME:-$HOME/.rustup}/toolchains/$rust-x86_64-unknown-linux-gnu" "$rust")
+[ -n "${UPDATE_LOCK:-}" ] || python3 -I -B "$recipe/lock.py" check "${lock_args[@]}"
 
 step "build"
 export MOZ_BUILD_DATE=$(date -u +%Y%m%d%H%M%S)   # one build id in the program and in application.ini
@@ -135,19 +160,30 @@ rm -f "$obj"/dist/osyr-browser-*.tar.*
 t_package=$(( $(date +%s) - t ))
 echo "TIME package $t_package"
 built=$(ls "$obj"/dist/osyr-browser-*linux-x86_64.tar.xz)
+# again: the build can fetch more
+if [ -n "${UPDATE_LOCK:-}" ]; then
+  python3 -I -B "$recipe/lock.py" write "${lock_args[@]}" /work/result/toolchains.lock
+else
+  python3 -I -B "$recipe/lock.py" check "${lock_args[@]}"
+fi
 
 step "OSYR package"
-n=1
+n=${RELEASE_N:?}
 suffix=""
 [ -n "${PGO:-}" ] && suffix=-pgo
-while [ -e "/work/out/osyr-browser-$version-$n$suffix.tar.xz" ]; do n=$(( n + 1 )); done
 name=osyr-browser-$version-$n$suffix
 stage=$(mktemp -d /work/src/stage.XXXXXX)
 tar -xJf "$built" -C "$stage"
 app=$stage/osyr-browser
 # what only the updater and the telemetry sender use
 rm -f "$app/pingsender" "$app/precomplete" "$app/removed-files"
+# ClearKey: the one decryption module that --disable-eme leaves in
+rm -rf "$app/gmp-clearkey"
 mkdir -p "$app/distribution"
+# Developer tools are off in OSYR. A system policies.json replaces this file: it has to say the same.
+cat > "$app/distribution/policies.json" <<JSON
+{"policies": {"DisableDeveloperTools": true}}
+JSON
 cat > "$app/distribution/distribution.ini" <<INI
 [Global]
 id=osyr
@@ -157,7 +193,7 @@ INI
 tar --sort=name --owner=0 --group=0 --numeric-owner -C "$stage" -cf - osyr-browser | xz -T0 -6 > "$stage/$name.tar.xz"
 
 step "checks"
-checks=/work/out/$name.checks
+checks=/work/result/$name.checks
 rm -rf "$checks"
 mkdir -p "$checks"
 if ! python3 -I -B "$recipe/check/check.py" "$stage/$name.tar.xz" "$version" "$src" "$obj" "$checks" 2>&1 | tee "$checks/checks.txt"; then
@@ -166,20 +202,22 @@ if ! python3 -I -B "$recipe/check/check.py" "$stage/$name.tar.xz" "$version" "$s
   echo "CHECKS FAILED: nothing released (see $checks)" >&2
   exit 1
 fi
-mv "$stage/$name.tar.xz" "/work/out/$name.tar.xz"
-( cd /work/out && sha512sum "$name.tar.xz" > "$name.tar.xz.sha512" )
+mv "$stage/$name.tar.xz" "/work/result/$name.tar.xz"
+( cd /work/result && sha512sum "$name.tar.xz" > "$name.tar.xz.sha512" )
 python3 -I - "$app/application.ini" "$version" "$have" "${RECIPE_COMMIT:-unknown}" "$name" "${PGO:-}" "$t_build" "$t_package" "$signed" \
-  > "/work/out/$name.json" <<'PY'
+  "$incremental" "$rust_version" "$clang_version" \
+  > "/work/result/$name.json" <<'PY'
 import configparser, datetime, json, sys
-ini, version, source, commit, name, pgo, build, package, signed = sys.argv[1:]
+ini, version, source, commit, name, pgo, build, package, signed, incremental, rust, clang = sys.argv[1:]
 c = configparser.ConfigParser(interpolation=None)
 c.read(ini)
 print(json.dumps({"name": "OSYR Browser", "file": name + ".tar.xz", "version": version, "mozilla_source_sha512": source, "mozilla_signature_date": signed,
                   "recipe_commit": commit, "build_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "build_id": c["App"]["BuildID"], "pgo_lto": bool(pgo), "build_seconds": int(build),
-                  "package_seconds": int(package)}, indent=1))
+                  "package_seconds": int(package),
+                  "incremental": incremental == "true", "rust": rust, "clang": clang}, indent=1))
 PY
 rm -rf "$stage"
 step "done"
-ls -l "/work/out/$name".*
-cat "/work/out/$name.json"
+ls -l "/work/result/$name".*
+cat "/work/result/$name.json"
