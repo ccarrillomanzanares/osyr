@@ -166,7 +166,7 @@ Plan, decisions and interface: [MULTIUSER-PLAN.md](MULTIUSER-PLAN.md); what it p
   services' private temporary folders), the journal and the model's saved prompts arrive as empty folders. The state
   that services rewrite while they run (iwd, Bluetooth, crontabs, the model's cache, `/var/lib/osyr`) is copied
   folder by folder after the rest (to the encrypted part those that belong there), and a folder in which a file
-  vanished is copied again, three times at most. Meanwhile an empty tmpfs hides all these from the big copy, on a
+  vanished is copied again, three tries in all. Meanwhile an empty tmpfs hides all these from the big copy, on a
   private bind of `/`. Any other copy error stops the installation. With encryption, a folder that belongs to the
   encrypted part and does not exist yet on the USB system is made (empty, there too) before it is hidden, so that
   what a service writes there during the copy never reaches the clear root. Still in the big copy: CUPS's state, the
