@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: f51e0b54
+commit: c5710585
 ---
 
 ## Why this piece exists {#why}
@@ -199,6 +199,8 @@ A ring that proves the caller's card key gives the call an **identity check**: e
 and then a MAC that only the holder of the key can compute (`_on_identity`); media starts only when it is right, and the call ends with
 `IDENTITY_FAILED` if the proof does not come within `ID_S` (15 s). Once the person has compared the four pictures with that contact, `osyr call verify` makes the
 contact **verified** ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/trust.py}}): the next call with the same key needs no comparing; if the key changes, a warning stays until they compare again.
+
+A call can also end before that proof is read, for instance because the other side hangs up first. Nothing wrong has arrived, so there is no accusation, but the notice is not a plain end: "The call with {who} ended before it was verified." (`close_out` in `private.py`). After your own hang-up on a card ring the notice is the plain one; a ring by mail says it was not verified however it ended.
 
 A person can also have a **personal link** (`osyr call mylink`, `r2.` links): a stable address anyone can open in a browser to ring them.
 The page makes a fresh room and rings the owner's mailbox (`link.ring`). The owner can set hours for it, and a ring that arrives out of hours is declined.

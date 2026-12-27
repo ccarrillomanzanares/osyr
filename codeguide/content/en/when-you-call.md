@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py
   - scripts/call-server.py
 pieces: [calls, assistant, everyday-tools]
-commit: 14ceb0eb
+commit: c5710585
 ---
 
 This journey is a **private 1:1 call** started with `osyr call private`, the way the assistant does it when you say "call Ana". A phone ([[glossary#sip|SIP]]) call is a different path ([[calls]]). The numbers below are in
@@ -39,7 +39,7 @@ the order things happen; the names in bold are the programs at work. The assista
 7. **Your side (a)**, in `Peer` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/rtc.py#Peer}}), is long-polling `room.recv`. It answers **hello** with a fresh [[glossary#x-wing|X-Wing]] public key. Ana encapsulates and sends **reveal** and **confirm**; you check the commit, decapsulate and send your **confirm**
    (`Caller` and `Guest` in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/call/callcrypto.py}}).
 8. Both sides derive the same keys. The first event is `code`: **four pictures** are chosen from a hash of the room, your public key and her nonce. `Session.tell_code()` shows them in a notice and says them aloud on your
-   computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. You and Ana say the pictures to each other. With a card, both sides also compute a **pair ring key** from the same exchange; it is kept only for a verified contact, and is what lets Ana's computer trust a later invitation by mail ([[calls#ring-mode]]).
+   computer (unless you turned that off with `osyr call say-code off`). If you called a card with a proven key, the pictures wait for the **identity proof** (`id` and `idok`, 15 s at most); a contact you verified before gets "verified contact" instead. If the call ends before the other side's proof is read, the notice says it ended before it was verified ([[calls#rings]]). You and Ana say the pictures to each other. With a card, both sides also compute a **pair ring key** from the same exchange; it is kept only for a verified contact, and is what lets Ana's computer trust a later invitation by mail ([[calls#ring-mode]]).
 
 ## Making the sound {#sound}
 
