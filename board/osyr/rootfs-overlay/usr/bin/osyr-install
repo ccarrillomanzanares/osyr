@@ -93,6 +93,11 @@ from osyr import multiuser as mu  # noqa: E402
 from osyr.term import read_password  # noqa: E402
 from osyr.slots import grub_cfg, grubenv  # noqa: E402  (shared with update image)
 
+# State the running system's services rewrite (a temporary file renamed over the real one) or delete: iwd, bluetoothd,
+# crontab, the model's cache, OSYR's own services. Each is hidden from the system copy too and copied afterwards by
+# copy_live, which starts again when a file vanishes. (The journal is volatile: above.)
+LIVE_STATE = tuple(p for p, _ in privstate.PLACES if p != "var/log/journal") + ("var/lib/osyr",)
+
 
 class InstallError(Exception):
     pass
@@ -470,6 +475,56 @@ def volatile_places(root):
             if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
 
 
+def live_places(root):
+    """LIVE_STATE that exists under root as folders, as full paths."""
+    return [os.path.join(root, place) for place in LIVE_STATE
+            if os.path.isdir(os.path.join(root, place)) and not os.path.islink(os.path.join(root, place))]
+
+
+def folder_like(src, dst):
+    """dst gets src's owner, mode, times and extended attributes."""
+    st = os.lstat(src)
+    os.chown(dst, st.st_uid, st.st_gid)
+    shutil.copystat(src, dst)   # (after chown: chown clears the setgid bit)
+
+
+def only_vanished(err):
+    """True when all that cp (in the C locale) complains of is a file that went or was replaced while it copied."""
+    lines = [line for line in err.splitlines() if line.strip()]
+    return bool(lines) and all(line.endswith((": No such file or directory",
+                                              ", as it was replaced while being copied")) for line in lines)
+
+
+def copy_live(src, dst, skip=()):
+    """The folder src into dst as cp -a copies it, while the services that write in it go on: when a file listed a
+    moment ago has vanished, the whole folder is copied again (privstate.VANISH_TRIES times at most). Any other error,
+    or a file that keeps vanishing, stops the installation. skip: folders of src made in dst without their contents."""
+    for left in reversed(range(privstate.VANISH_TRIES)):
+        try:
+            privstate.empty(dst)   # (nothing of an earlier try stays)
+            names = sorted(n for n in os.listdir(src) if n not in skip)
+            if names:
+                p = subprocess.run(["cp", "-a", *[os.path.join(src, n) for n in names], dst + "/"],
+                                   capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
+                if p.returncode != 0:
+                    if not (left and only_vanished(p.stderr)):
+                        raise InstallError(f"copy failed: {p.stderr.strip()[-400:]}")
+                    time.sleep(privstate.VANISH_PAUSE)
+                    continue
+            for name in skip:
+                if os.path.isdir(os.path.join(src, name)) and not os.path.islink(os.path.join(src, name)):
+                    os.mkdir(os.path.join(dst, name), 0o700)
+                    folder_like(os.path.join(src, name), os.path.join(dst, name))
+            folder_like(src, dst)
+            return
+        except FileNotFoundError as e:
+            if not left:
+                raise InstallError(f"copy failed: {e}")
+            time.sleep(privstate.VANISH_PAUSE)
+        except OSError as e:
+            raise InstallError(f"copy failed: {e}")
+
+
 def temp_dirs(root):
     """/tmp and /var/tmp of the new system: root's, 1777, whatever the USB had or the umask is."""
     for place, mode in VOLATILE_PLACES:
@@ -767,6 +822,12 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
             if where not in masks:
                 run(["mount", "-t", "tmpfs", "-o", f"size=1m,mode={mode:o}", "osyr-install-mask", where])
                 mounted.append(("mount", where))
+        # And what services rewrite while they run, copied on its own after the rest (encrypted: the places among
+        # the masks above go to the encrypted part instead)
+        live = [where for where in live_places(src) if where not in masks]
+        for where in live:
+            run(["mount", "-t", "tmpfs", "-o", "size=1m,mode=0700", "osyr-install-mask", where])
+            mounted.append(("mount", where))
 
         step("Copying the system (several minutes)")
         entries = sorted(e for e in os.listdir(src) if e not in ("home", "lost+found"))
@@ -774,10 +835,14 @@ def install(disk, passphrase, source="/", recovery=None, person=None, agreed=Non
         os.makedirs(f"{mnt}/home", exist_ok=True)
         os.chmod(f"{mnt}/home", 0o755)
         temp_dirs(mnt)
+        for where in masks + live:
+            run(["umount", where])
+            mounted.remove(("mount", where))
+        for where in live:
+            rel = os.path.relpath(where, src)
+            copy_live(where, os.path.join(mnt, rel),
+                      skip=privstate.DROP_AT_FIRST_MOVE.get(dict(privstate.PLACES).get(rel), ()))
         if passphrase:
-            for where in masks:
-                run(["umount", where])
-                mounted.remove(("mount", where))
             step("Moving wifi and Bluetooth keys, the journal and the model's cache to the encrypted part")
             # (the USB's journal is not this computer's: its folder comes, not what is in it)
             try:
