@@ -170,8 +170,8 @@ first = probe("en_US.UTF-8", OSYR_SHOT=newtab) or {}
 with open(os.path.join(report, "probe.json"), "w") as f:
     json.dump(first, f, indent=1)
 say(bool(first) and "error" not in first, "probe ran: %s" % first.get("error", "ok" if first else "no answer"))
-say(bool(first.get("newtab")) and os.path.isfile(newtab) and os.path.getsize(newtab) > 3000,
-    "new-tab page of a fresh profile draws: %s" % first.get("newtab"))
+# Only that it loads: headless, its picture (new-tab.png) stays blank, with Mozilla's own build too
+say(bool(first.get("newtab", {}).get("title")), "new-tab page of a fresh profile loads: %s" % first.get("newtab"))
 say(None, "appinfo: %s" % first.get("appinfo"))
 say(None, "build constants: %s" % first.get("build"))
 say(None, "directories: %s" % first.get("dirs"))
