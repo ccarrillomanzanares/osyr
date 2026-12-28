@@ -191,28 +191,42 @@ The image carries OSYR Browser from a tarball built apart (`browser-build/`, `pa
 
 **When it is due.** The review's kind `browser` is safe when Mozilla's current ESR is newer and of the same series
 (the same major number), or when it is the same version but `browser-build/` differs from the recipe commit that the
-pinned `.json` names (`.md` files do not count). Mozilla's signature is checked later, by `build.sh`. A new ESR series
+pinned `.json` names (`.md` files and `build.sh`, which only starts the container, do not count; a release built
+from uncommitted changes, "+changes", is never the same recipe). Mozilla's signature is checked later, by `build.sh`. A new ESR series
 "needs a person". The day a new ESR was first seen is kept in `browser-seen.json` in the state folder, and the daily
 review's mail names it once.
 
-**On Sunday.** `browser-build/build.sh <version> <work folder>` runs before the image, against
-`browser-build/toolchains.lock`; its output is in `browser.log`. The work folder is `browser/` in the state folder
-(`OSYR_BROWSER_WORK`). The number after the version is one more than the packaged one at least. When it succeeds,
-the tarball and `.json` go to Buildroot's download folder (`dl/osyr-browser/`; the earlier files stay), and the new
-version, number and both sha256 are committed to `package/osyr-browser/` on the week's branch. The files are then
-checked as before any build. The image build stays incremental: `osyr-browser` is dircleaned like any changed package.
-Building back never builds a browser: the good commit pins the earlier files.
+**On Sunday.** The job writes a request (the version and the packaged number) to the state folder and runs
+`systemctl --user start --wait osyr-weekly-browser.service` ("The browser's own unit" below). That unit runs
+`browser-build/build.sh <version> <work folder>` against `browser-build/toolchains.lock`; its output ends up in the
+run's `browser.log`. The work folder is `browser/` in the state folder (`OSYR_BROWSER_WORK`). After the build the job
+looks at the tree again: if the branch or `main` moved, or anything is uncommitted (a person worked there meanwhile),
+it stops, touches nothing and says where the built browser is kept (`<work folder>/out`).
+
+Only a clean release is pinned: its `.json` must name `main`'s commit as the recipe (no "+changes"), with
+`incremental` and `pgo_lto` false, and the expected version and file. Then the tarball and `.json` go to Buildroot's
+download folder (`dl/osyr-browser/`; the earlier files stay), and the new version, number and both sha256 are
+committed (that folder only) to `package/osyr-browser/` on the week's branch. The files are then checked as before
+any build. The image build stays incremental: `osyr-browser` is dircleaned like any changed package. Building back
+never builds a browser: the good commit pins the earlier files. After a successful build the work folder keeps the
+two newest releases, with their downloads and sources.
+
+Changes a person makes to tracked files while the image builds are no longer lost when the job goes back to `main`:
+they are put in the stash list first, and the report names the entry.
+
+**Not available.** While `podman` is not installed, the unit is not installed, or Podman cannot run without root, the
+report has one line, `Browser step not available: no rootless container tool`, with the reason, and the image has the
+previous browser.
 
 **It is skipped**, with the reason in the report, when:
 
-- the container tool is missing or cannot run without root (below), or is called through `sudo`;
 - `toolchains.lock` has no entry for the new version. **Every new ESR, point releases too, needs a person first**:
   `UPDATE_LOCK=1 browser-build/build.sh <version> <folder>`, review the difference, commit it
   (`browser-build/README.md`). The Sunday build never writes the lock;
 - there is not time to build it and then the image before the cut ("Time" below), or less than 55 GB are free
   (25 for the browser's work folder and 30 for the image).
 
-When it is skipped or fails, the image is built with the previous browser and the report's **first line** says
+When it is skipped or fails (not merely "not available"), the image is built with the previous browser and the report's **first line** says
 `THE BROWSER WAS NOT BUILT`. The report also says which browser is in the candidate, which one is published, and for
 how many days Mozilla's newer release has been waiting (from the day first seen, or Mozilla's signature date if that
 is earlier).
@@ -221,25 +235,39 @@ is earlier).
 server (`ccmai.org/osyr/releases/browser/`), and the recipe commit the `.json` names must be on GitHub
 (`SOURCE.txt` points there). `scripts/publish.sh` does neither today.
 
-### The container, without root
+### The browser's own unit
 
-The weekly build never uses sudo. `OSYR_BROWSER_CONTAINER` (default `podman`) names the tool; `build.sh` reads the
-same variable, and `DOCKER` still comes first (`DOCKER="sudo docker"` by hand works as before). The recipe itself
-needs no other change for rootless Podman: root in the container is the build account, and the capability list and
-`no-new-privileges` are options Podman takes. **None of this has run: Podman is not installed.** A person has to:
+`osyr-weekly-build.service` keeps `NoNewPrivileges=yes`: the build account has sudo without a password, and that line
+is what keeps the job from ever using it. It also stops `newuidmap`, which rootless Podman needs. So the browser is
+built by `scripts/weekly/osyr-weekly-browser.service`, a unit without that line, with a fixed command: the job can
+only ask for an ESR version and a number (both checked), and the container tool comes from the unit's own
+environment. `Nice=10`, idle I/O; `PartOf` the build service; a `podman rm -f osyr-browser-build` when it ends
+(`ExecStopPost`). No other restriction is relaxed, but be clear about what this means: **inside this unit sudo is not
+blocked**. It runs `scripts/weekly-build.py` and `browser-build/` from the live tree, as the build job does, and
+nothing but those scripts stops them from calling sudo. They never do.
 
-1. Install the packages: `sudo apt install podman uidmap catatonit passt` (`catatonit` is for `--init`, `passt` for
-   the container's network).
+### Installing it (a person; nothing of this has run)
+
+1. Packages: `sudo apt install podman uidmap catatonit passt` (`catatonit` is for `--init`, `passt` for the
+   container's network).
 2. Subordinate ids: already there (`ccmai:165536:65536` in `/etc/subuid` and `/etc/subgid`, seen 28 Dec 2026).
 3. Cgroups and lingering: already there (`user@.service` delegates `pids memory cpu`, which `--cpus` and `--memory`
    need; the account lingers).
 4. Storage: Podman's default, `~/.local/share/containers` (the build image, a few GB); nothing to configure.
-5. **The unit.** `osyr-weekly-build.service` has `NoNewPrivileges=yes`, which stops `newuidmap`: from the timer,
-   rootless Podman is expected to fail, and the browser is skipped. Taking that line out of the build service (and
-   installing the unit again) is a person's decision; `tests/weekly_cases.py` (`units-give-way`) asks for it today.
+5. The unit (it is not enabled and has no timer):
+
+   ```sh
+   cp ~/osyr/scripts/weekly/osyr-weekly-browser.service ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   ```
+
 6. Check: `podman info --format '{{.Host.Security.Rootless}}'` says `true`, `podman unshare cat /proc/self/uid_map`
-   shows two lines, then one build by hand with `OSYR_BROWSER_CONTAINER=podman`. Ubuntu restricts unprivileged user
-   namespaces with AppArmor; whether its Podman package's profile is enough here is not tried.
+   shows two lines, then one build by hand with `OSYR_BROWSER_CONTAINER=podman`, then one through the unit. Ubuntu
+   restricts unprivileged user namespaces with AppArmor; whether its Podman package's profile is enough here is not
+   tried.
+
+`build.sh` reads `OSYR_BROWSER_CONTAINER`, and `DOCKER` still comes first (`DOCKER="sudo docker"` by hand works as
+before). The recipe needs no other change for rootless Podman: root in the container is the build account.
 
 ### Time (open point)
 
@@ -338,7 +366,7 @@ Environment variables, for a run by hand or with `Environment=` in a unit:
 | `OSYR_WEEKLY_BOOT_HOURS` | 0.5 | the time kept for each boot check |
 | `OSYR_WEEKLY_BOOT_TIMEOUT` | 5400 | the longest a boot check may run, in seconds |
 | `OSYR_WEEKLY_MIN_FREE_GB` | 30 | the free disk the build needs to start |
-| `OSYR_BROWSER_CONTAINER` | `podman` | the container tool for the browser's build (never through sudo) |
+| `OSYR_BROWSER_CONTAINER` | `podman` | the container tool for the browser's build (never through sudo; set it in both units) |
 | `OSYR_BROWSER_WORK` | `browser/` in the state folder | the browser build's work folder |
 | `OSYR_WEEKLY_BROWSER_HOURS` | 0.77 | the browser build's time, until one has been measured |
 | `OSYR_WEEKLY_BROWSER_MIN_FREE_GB` | 25 | free disk for the browser, on top of the image's |
@@ -351,8 +379,8 @@ And `--deadline ISO-TIME` moves the deadline for one run.
 The decision logic has fake-data tests (`tests/weekly_cases.py`). The review and the dry run were run on this
 server on 22 Dec 2026. The real build path has not run yet: branching, building in the folder, booting, and
 building back. The first real Sunday is its first test, so read its report and `job.log`. Nothing of the browser's
-step has run for real either: no container, no browser build, and the boot check's browser section has not been run by
-this job.
+step has run for real either: no container, no browser build, not the browser's unit (nor `start --wait` from a job
+with `NoNewPrivileges`, nor stopping it), and the boot check's browser section has not been run by this job.
 
 Exit codes: 0 built and booted, 1 failed and built back, 2 failed and the folder is not working, 3 refused, 4 built
 but the boot not checked.

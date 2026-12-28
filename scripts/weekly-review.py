@@ -667,7 +667,7 @@ def wheel_pins(tree):
 # --- OSYR Browser -----------------------------------------------------------------------------------------------------
 
 SEEN = "browser-seen.json"     # (in the state folder: {Mozilla's version: {first_seen, named}})
-RE_ESR = re.compile(r"^(\d{1,4})(\.\d{1,4}){1,2}esr$")
+RE_ESR = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){1,2}esr")   # (always fullmatch)
 RE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 
 
@@ -706,16 +706,18 @@ def browser_manifest(tree, dl_dir, net):
 
 
 def recipe_changes(tree, commit):
-    """(files of browser-build/ that differ between `commit` and HEAD, None) or (None, why). Its .md files do not count:
-    they change nothing of what is built."""
-    commit = (commit or "").removesuffix("+changes")
+    """(files of browser-build/ that differ between `commit` and HEAD, None) or (None, why). Its .md files and build.sh
+    do not count: build.sh only starts the container, what is built is in the rest. A release built from uncommitted
+    changes ("+changes") is never the same recipe."""
+    commit, dirty = (commit or "").removesuffix("+changes"), (commit or "").endswith("+changes")
     if not RE_COMMIT.match(commit):
         return None, "the pinned .json names no recipe commit"
     r = subprocess.run(["git", "-C", tree, "diff", "--name-only", commit, "HEAD", "--", "browser-build",
-                        ":(exclude)browser-build/*.md"], capture_output=True, text=True)
+                        ":(exclude)browser-build/*.md",
+                        ":(exclude)browser-build/build.sh"], capture_output=True, text=True)
     if r.returncode != 0:
         return None, f"the recipe commit {commit[:8]} of the pinned .json is not in this repository"
-    return r.stdout.split(), None
+    return r.stdout.split() + (["(the pinned release was built from uncommitted changes)"] if dirty else []), None
 
 
 def seen_load(state):
@@ -743,7 +745,7 @@ def browser_state(tree, state, dl_dir, esr, net, not_checked, today=None):
         return None
     if not version or not number:
         return None
-    b = {"current": f"{version}-{number}", "version": version, "esr": esr if esr and RE_ESR.match(esr) else None}
+    b = {"current": f"{version}-{number}", "version": version, "esr": esr if esr and RE_ESR.fullmatch(esr) else None}
     if b["esr"] and version_key(b["esr"]) > version_key(version):
         seen = seen_load(state)
         entry = seen.get(b["esr"])
