@@ -551,8 +551,19 @@ def browser_desktop(app):
     return BROWSER_DESKTOP
 
 
+def kept_name(name):
+    """A variable clean_env keeps."""
+    return name in KEEP_ENV or (name.startswith("LC_") and name[3:].isalpha())
+
+
+def launched_name(name):
+    """A variable the browser can have been started with by this launcher: one clean_env produces. (The browser link
+    and the vault ask it of a running browser: browser_link.browser_process.)"""
+    return kept_name(name) or name in SET_ENV
+
+
 def clean_env(environ):
-    env = {k: v for k, v in environ.items() if k in KEEP_ENV or (k.startswith("LC_") and k[3:].isalpha())}
+    env = {k: v for k, v in environ.items() if kept_name(k)}
     env.update(SET_ENV)
     # Its cache in the hidden place, beside the profile: Firefox keeps a folder of it in $XDG_CACHE_HOME/mozilla
     # (~/.cache/mozilla, seen in the VM on 21 Dec 2026 right after the launcher's start), where the assistant's file
