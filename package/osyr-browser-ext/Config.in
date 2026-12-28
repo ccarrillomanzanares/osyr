@@ -1,0 +1,9 @@
+config BR2_PACKAGE_OSYR_BROWSER_EXT
+	bool "osyr-browser-ext"
+	depends on BR2_PACKAGE_OSYR_BROWSER
+	help
+	  Falken's extension of OSYR Browser (falken-browser@osyr.org):
+	  an unsigned XPI in the browser's own read-only folder, the one
+	  place where the browser takes it. Needs neither WPE WebKit nor
+	  cog. Its sources are in package/falken-browser-ext (firefox/
+	  and src/reader.js). See docs/FIREFOX-MAIN-PLAN.md.

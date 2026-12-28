@@ -646,10 +646,12 @@ def xpi_cases(tmp):
                 check(f"xpi: {name} is the tree's file", z.read(name) == fh.read())
         check("xpi: one fixed date, mode 0644", all(i.date_time == (1980, 1, 1, 0, 0, 0)
                                                     and (i.external_attr >> 16) & 0o777 == 0o644 for i in z.infolist()))
-    with open(os.path.join(pkg, "falken-browser-ext.mk")) as fh:
+    with open(os.path.join(ROOT, "package", "osyr-browser-ext", "osyr-browser-ext.mk")) as fh:
         mk = fh.read()
-    check("xpi: the package packs it and installs it in /usr/share/osyr/firefox",
-          "firefox/pack.py" in mk and "$(TARGET_DIR)/usr/share/osyr/firefox/falken-browser.xpi" in mk)
+    check("xpi: its own package packs it and installs it in the browser's folder and in /usr/share/osyr/firefox",
+          "firefox/pack.py" in mk and "$(TARGET_DIR)/usr/share/osyr/firefox/falken-browser.xpi" in mk
+          and f"$(TARGET_DIR)/usr/lib/osyr-browser/browser/extensions/{EXT_ID}.xpi" in mk
+          and not any("DEPENDENCIES" in line for line in mk.splitlines() if not line.startswith("#")))
     # Installed by the image's policy (B5): force-installed from this file, signatures not required (ESR only); the
     # link takes its host open-only while the person's setting is off (setting_off_cases)
     with open(os.path.join(OVERLAY, "etc", "firefox", "policies", "policies.json")) as fh:

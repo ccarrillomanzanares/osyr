@@ -122,6 +122,14 @@ if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR/per-package" ]; then
     fi
 fi
 
+# --- OSYR Browser: its libraries, and browser, extension and release.json agree (docs/FIREFOX-MAIN-PLAN.md) ----
+if grep -q '^BR2_PACKAGE_OSYR_BROWSER=y' "$BR2_CONFIG"; then
+    BR_READELF=$(ls "$HOST_DIR"/bin/*-linux-readelf 2>/dev/null | head -1)
+    if ! python3 -I -B "$ROOT_DIR/scripts/check-osyr-browser.py" "$TARGET_DIR" "${BR_READELF:-readelf}"; then
+        echo "post-build: ERROR: OSYR Browser is not complete (above)" >&2; exit 1
+    fi
+fi
+
 # --- /home holds only osyr -----------------------------------------------------------------------------------
 # On 19 Dec 2026 a test harness wrote a stray folder (the build user's name) under the target's /home and it went into
 # an image. The only account home the image ships is /home/osyr; anything else there is a leftover: stop the build.

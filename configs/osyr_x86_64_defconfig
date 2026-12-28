@@ -416,6 +416,12 @@ BR2_PACKAGE_XLIB_LIBXCOMPOSITE=y
 BR2_PACKAGE_XLIB_LIBXCURSOR=y
 BR2_PACKAGE_XLIB_LIBXI=y
 BR2_PACKAGE_ADWAITA_ICON_THEME=y
+# OSYR Browser (docs/FIREFOX-MAIN-PLAN.md): our own build of the same source, installed from the recipe's tarball
+# (package/osyr-browser) with Falken's extension. It needs the GTK 3 and X11 libraries above. Buildroot's strip leaves
+# its folder alone: what is in the image is what was pinned. cog stays beside it until it is removed.
+BR2_PACKAGE_OSYR_BROWSER=y
+BR2_PACKAGE_OSYR_BROWSER_EXT=y
+BR2_STRIP_EXCLUDE_DIRS="/usr/lib/osyr-browser"
 # Its updater checks Mozilla's OpenPGP signature with gpg: today libgpgme already brings GnuPG 2, named here so that
 # it stays (no size added today)
 BR2_PACKAGE_GNUPG2=y

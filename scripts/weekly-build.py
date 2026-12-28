@@ -62,7 +62,8 @@ HALFWAY_DAYS = 7                    # a publish waiting for its signature longer
 BOOT_ONLY = "firstboot,system,falken"
 DEFCONFIG = "osyr_x86_64_defconfig"
 MARKER = "WEEKLY-BUILD-RUNNING"
-XPI = "usr/share/osyr/firefox/falken-browser.xpi"
+XPIS = ("usr/share/osyr/firefox/falken-browser.xpi",
+        "usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi")
 HASH_DIR = "board/osyr/hashes"
 GLOBAL_PATCH_DIR = 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/hashes"'
 
@@ -279,6 +280,9 @@ def dirclean_plan(changed, targets):
             pk.update(targets.get(parts[1]) or [parts[1]])
             if parts[1] == "falken-browser-ext" and parts[2] == "cog":
                 pk.add("cog")
+            # osyr-browser-ext packs its XPI from this folder's firefox/ and src/reader.js
+            if parts[1] == "falken-browser-ext" and (parts[2] == "firefox" or parts[2:] == ["src", "reader.js"]):
+                pk.add("osyr-browser-ext")
             if parts[2] == parts[1] + ".mk":
                 notes.append(f"{path} changed: the packages built against {parts[1]} are not rebuilt (a new version "
                              f"may need their dirclean too)")
@@ -915,11 +919,11 @@ class Job:
         rc, stopped = 0, False
         self.touch()
         for cmd in steps:
-            if cmd[0] == sys.executable and "falken-browser-ext" in res.get("dirclean", []):
-                x = os.path.join(self.out, "target", XPI)
-                if os.path.lexists(x):
-                    self.log(f"removing the old {x}")
-                    os.unlink(x)
+            if cmd[0] == sys.executable and "osyr-browser-ext" in res.get("dirclean", []):
+                for x in (os.path.join(self.out, "target", p) for p in XPIS):
+                    if os.path.lexists(x):
+                        self.log(f"removing the old {x}")
+                        os.unlink(x)
             if cmd[0] == sys.executable and mode == "full":
                 continue   # (nothing old in a folder built from scratch)
             rc, stopped = self.run_logged(cmd, logname, cut=cut)
