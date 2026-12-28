@@ -403,16 +403,63 @@ the previous OSYR version.
   purpose: it can only refuse more. cog stays as the fallback until it is removed. The
   change is to be made in the Falken repository too, or `scripts/falken-sync.sh` overwrites it.
 
-**4b. Personal certificates: the vault serves the browser. Design pending (security owner).**
+**4b. Personal certificates: the vault serves the browser. Design of 28 December 2026 (security owner).**
 
-- The import stays as it is (`osyr passwords certificate import`, into the person's vault). What is new is the way
-  from the vault to the browser and to any other application that needs a certificate.
-- The starting point is the feasibility note in OTHER-BROWSER-PHASE-B.md section 5 (a PKCS#11 module loaded by
-  policy, the private key never leaving the vault; 6 to 10 agent-days with tests against a local TLS server). It is
-  not a design: nothing there is decided. It notes that PKCS#11 does not say which site asks, so the vault's window
-  could not name it.
-- **Files:** to be set by the design; at least a new package, the browser's `policies.json` and
-  `lib/passwords/daemon.py`.
+The import stays as it is (`osyr passwords certificate import`, into the person's vault). What is new is the way from
+the vault to the browser. Compared with cog this is a gain: there the vault handed the private key to the browser,
+where it stayed in memory until the tab closed (SECURITY.md 13b); here **the key never leaves the vault's process**.
+
+*The pieces.*
+
+1. **A PKCS#11 module**, `/usr/lib/osyr/libosyr-vault-pkcs11.so` (new package `osyr-vault-pkcs11`, C, root's, built
+   against p11-kit's `pkcs11.h`). The browser loads it by policy: `SecurityDevices: {"Add": {"OSYR vault": path}}`
+   (the schema of 153.9.0esr has it). It holds no key and no secret: every call is a line to the vault's socket.
+   Read-only token, no PIN (the vault's own window is the person's yes). It shows the person's certificates and their
+   chains (public parts) and offers three ways to sign: RSA PKCS#1 v1.5, RSA-PSS (TLS 1.3 needs it) and ECDSA.
+   Small and bounded on purpose, since it runs inside the browser's main process: fixed buffers, every length
+   checked, the vault's answers parsed as if they were hostile, and a fuzz test of that parser.
+2. **Which process loads it.** In 153.9.0esr third-party modules load in the main process
+   (`security.utility_pkcs11_module_process.enabled` is false). The policy locks it false; a later ESR that moves
+   them to a sandboxed helper needs this design looked at again (the release check fails if the default changes).
+3. **Two new requests in the vault** (`daemon.py`), both only from the browser:
+   - `certificate-tokens`: the certificates and chains, public parts only. Vault locked: an empty list.
+   - `certificate-sign {id, how, digest}`: the signature, made inside the vault with OpenSSL (`ossl.py`). The key is
+     never in an answer. The old `certificate` request (the one answer that carries the key) goes with cog in stage 5.
+4. **Who the vault takes for the browser**: the kernel's word for the peer (SO_PEERCRED), same person, and the same
+   rules the link already uses for the browser's main process (`browser_link.py` `firefox_program_ok`,
+   `firefox_launched_as`): the root-owned program in `/usr/lib/osyr-browser`, started on the person's profile. One
+   shared function, not a copy. Anything else: `NOT_BROWSER`, logged.
+5. **Who names the site.** PKCS#11 does not say which site asks, so the vault's window cannot name it as it did with
+   cog. The browser's own dialog does, for every new site (`security.default_personal_cert` stays "Ask Every Time",
+   locked; its "remember" box off by default if the source has a preference for it). Then the vault's window asks,
+   with a random letter as today: which certificate, "the browser asks to sign in with it", and as a hint the site of
+   the tab in front (the link's `tabinfo`, said to be a hint).
+6. **How long a yes lasts.** One yes per certificate, kept in the vault's memory only, until the vault locks, the
+   browser's process ends or 8 hours pass; a no holds for 60 seconds. Each new site is still asked by the browser's
+   dialog. Every signature is logged in fixed words (certificate id, way, count; never the site or the data) and
+   more than 30 a minute are refused.
+7. **Vault locked.** The token shows no certificate and the site gets none. The vault says once in its notice that a
+   site may be waiting for a certificate; it does not open by itself.
+8. **Other applications.** The module is ordinary PKCS#11, so another program could load it later; each one needs
+   its own rule in point 4 and its own decision. None in v0.77.0.
+
+*What stays open (known limits, for SECURITY.md).*
+
+- The vault signs a digest it cannot read: a browser main process taken over could have a document signed, not only
+  a log-in. With cog the same process held the key itself.
+- A program of the same person outside the assistant's guard can drive the browser (the accepted same-user limit).
+- The assistant cannot say yes: both questions are the browser's and the vault's own windows, not page content.
+
+*Order of work.* First a one-day trial with a throw-away module and a local TLS server, to confirm on the real build:
+the policy loads the module, the server's certificate is checked before the token is asked (so an untrusted server
+gets no question, as today), and what the browser does when the token empties. Then the module, the vault's two
+requests, and the tests: native cases for the signatures (RSA and EC person keys; EC is untested today), the peer
+rule and the yes memory; a VM section `[browser-clientcert]` rewritten for the new browser (yes sends the certificate,
+Esc sends none, lock forgets the yes, the key is never written or answered, another program gets `NOT_BROWSER`).
+
+- **Files:** `package/osyr-vault-pkcs11/`, `etc/osyr-browser/policies/policies.json`, `lib/passwords/daemon.py`,
+  `vault.py`, `ossl.py`, `prompt.py` (a new question: a model never reads it, the person does), the checks in
+  `scripts/check-osyr-browser.py`, tests, SECURITY.md 13b.
 - **Gate:** stage 5 does not start until this works.
 - **Real machine:** the person's own certificate on a public administration site that asks for it; vault locked;
   Esc at the vault's window.
@@ -593,7 +640,7 @@ The questions as they were put (where the planning pass had a proposal it is wri
 
 ## 9. Open points
 
-- **The certificate bridge:** design pending (security owner), stage 4b.
+- **The certificate bridge:** designed 28 December 2026 (stage 4b); not built.
 - **For the owner:** start the Sunday build at 22:00 (stage 1.3); a Google key for Safe Browsing (1.5); 35 days for the
   "old browser" notice (1.4).
 - **The container on the build server** without root (1.3).
