@@ -136,7 +136,7 @@ tabs, a signed extension, and an unsigned one installed by policy) is opened wit
       osyr-browser-build python3 -I -B /recipe/check/profile_compat.py /work/compat/<Mozilla's firefox folder> \
       /work/compat/<package> /work/compat/report
 
-Result on 153.9.0esr (27 December 2026): everything is kept and it opens with no "older version" refusal (only the
+Result on 153.9.0esr (28 December 2026): everything is kept and it opens with no "older version" refusal (only the
 major version is compared; the other build id just rebuilds the caches). **One thing for the image to do:** the
 unsigned extension that the old policy installed **inside the profile** keeps working at first, hides the copy in
 `browser/extensions/`, and is disabled at the browser's daily signature check, leaving no extension at all. Delete
@@ -184,16 +184,17 @@ tarball is that source. It must be published with the first image that carries t
 
 ## Times
 
-On this server (`--cpus 14 --memory 40g`), clean, 27 December 2026:
+On this server (`--cpus 14 --memory 40g`), a clean run of commit `0a9c7a10` on 28 December 2026:
 
 | Step | Time |
 |---|---|
-| download, verify, unpack, translations, patches | 1.5 min |
-| `mach bootstrap` with the cache filled | 0.5 min (3.5 min the first time) |
-| build | 27 min |
-| package with the seven languages | 4.5 min |
-| checks | about 13 min |
-| **whole run** | **about 47 min** |
+| verify (source already downloaded), unpack, translations, patches | 1 min 45 s |
+| `mach bootstrap`, compilers downloaded again, Rust, lock check | 3 min 18 s |
+| build | 30 min |
+| package with the seven languages | 4 min 36 s |
+| OSYR package | 30 s |
+| checks | 5 min 20 s |
+| **whole run** | **45 min 40 s** |
 
 **PGO+LTO (`PGO=1`), as Mozilla ships: not finished, so not the default.** It runs headless in the container (with
 `xvfb`): instrumented build 35 min, profile run about 4 min, optimised build up to the last link 25 min (65 min of
