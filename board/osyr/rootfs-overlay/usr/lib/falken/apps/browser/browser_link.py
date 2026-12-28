@@ -592,6 +592,30 @@ def firefox_launched_as(args, program):
     return argv0
 
 
+def browser_process(pid):
+    """The one rule for "this process is this person's OSYR Browser, its main process" (docs/SECURITY.md 13b), used
+    for the host's parent (host_peer) and by the password vault for a certificate (osyr/passwords/daemon.py): the
+    person's own, its program the root's one in FIREFOX_BASE, started as the launcher starts it on the person's
+    profile. (None, proc_stat(pid)) when it is; (why, None) otherwise ("gone", "program_replaced", "program" or
+    "arguments")."""
+    fps = proc_stat(pid) if isinstance(pid, int) and pid > 1 else None
+    if fps is None or proc_uid(pid) != os.getuid():
+        return "gone", None
+    program = exe(pid)
+    if program and program.endswith(" (deleted)"):
+        # (Firefox updated while it runs: its program file was replaced; refused until it is started again)
+        return "program_replaced", None
+    if not firefox_program_ok(program, firefox_uid()):
+        return "program", None
+    args = cmdline(pid)
+    launched = firefox_launched_as(args, program)
+    if launched is False:
+        return "program", None
+    if not launched or not firefox_args_ok(args, launched):
+        return "arguments", None
+    return None, fps
+
+
 def host_peer(pid, uid):
     """(None, (host start, Firefox pid, Firefox start)) when the process at the other end of engine.sock is our
     native host started by this person's Firefox; (why, None) otherwise (why: fixed words, for the log)."""
@@ -606,21 +630,9 @@ def host_peer(pid, uid):
     if cmdline(pid) != want:
         return "arguments", None
     ff = ps[0]
-    fps = proc_stat(ff)
-    if ff <= 1 or fps is None or proc_uid(ff) != os.getuid():
-        return "parent", None
-    program = exe(ff)
-    if program and program.endswith(" (deleted)"):
-        # (Firefox updated while it runs: its program file was replaced; refused until it is started again)
-        return "parent_program_replaced", None
-    if not firefox_program_ok(program, firefox_uid()):
-        return "parent_program", None
-    args = cmdline(ff)
-    launched = firefox_launched_as(args, program)
-    if launched is False:
-        return "parent_program", None
-    if not launched or not firefox_args_ok(args, launched):
-        return "parent_arguments", None
+    why, fps = browser_process(ff)
+    if why:
+        return ("parent" if why == "gone" else "parent_" + why), None
     # (read again: the parent is still the same process, and so is the host)
     ps2, fps2 = proc_stat(pid), proc_stat(ff)
     if ps2 != ps or fps2 != fps:

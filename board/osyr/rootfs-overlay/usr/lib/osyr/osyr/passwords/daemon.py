@@ -25,6 +25,8 @@ out of $XDG_RUNTIME_DIR/osyr) and answers only this user's programs (SO_PEERCRED
     {"op": "certificates"}                                [{id, name, serial_number, issuer, dates, state}]: no key
     {"op": "certificate-remove", "id"}
     {"op": "certificate", "host", "port", "page"}         only from the browser's certificate helper (below)
+    {"op": "certificate-tokens"}                          only from OSYR Browser: the certificates, public parts
+    {"op": "certificate-sign", "id", "how", "digest"}     only from OSYR Browser: a signature made here (below)
 
 No answer ever carries a password, a one-time code, a note or a card number. Only `fill` sends a password
 anywhere: to the page's own web extension, through the browser's link, after the person pressed the key shown in
@@ -36,7 +38,17 @@ the certificate helper (osyr-vault-cert), and the helper asks here. It is answer
 the system's Python whose parent is the engine of one of the browser's tabs (its pid and start time in tabs.json,
 its program cog), and only after the person pressed the key shown in the vault's window, which names the site that
 asks; it answers the certificate and its key as PEM, which the helper hands to that engine, and nothing else.
+
+OSYR Browser never gets the key (docs/FIREFOX-MAIN-PLAN.md, stage 4b): its PKCS#11 module
+(package/osyr-vault-pkcs11) asks for the public parts and for signatures, which are made here. Both are answered only
+when the process asking (SO_PEERCRED) is the person's OSYR Browser, its main process, by the browser link's own rule
+(browser_link.browser_process). Before the first signature with a certificate the person presses a letter in the
+vault's window; that yes is kept in this process's memory until the vault locks, that browser process ends or 8 hours
+pass, and a no holds for 60 seconds. At most 30 signatures a minute. Neither request keeps the vault unlocked: only
+the person's own key in the window counts as use.
 """
+import base64
+import collections
 import json
 import os
 import re
@@ -60,8 +72,22 @@ PROMPT_WAIT = 60          # seconds the person has to press the key
 PAGE_WAIT = 5             # seconds for the page's answer
 DEPTH = 8                 # parents walked up from the prompt's process to the window it was started in
 KEYS = "ACDEFGHJKLMPRTUVWXZ"   # the letters a prompt asks for (not Y, N, Q, S, O, I, B: easy to press by habit)
-EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed", "certificate", "certificate_refused"}
+EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed", "certificate", "certificate_refused",
+          "certificate_allowed", "certificate_signed"}
 LOG_MAX = 64 * 1024
+
+# The browser's certificate (certificate-tokens, certificate-sign)
+TOKENS_MAX = 16           # certificates the module shows (its CERTS_MAX)
+YES_LIFE = 8 * 3600       # seconds a yes for a certificate lasts at most
+NO_LIFE = 60              # seconds a no holds
+SIGN_RATE, SIGN_WINDOW = 30, 60.0   # signatures taken in any SIGN_WINDOW seconds
+SIGN_HOWS = {"rsa-pkcs1": "rsa", "rsa-pss": "rsa", "ecdsa": "ec"}
+TAB_WAIT = 2              # seconds the link is given to name the tab in front (only a hint in the window)
+
+
+def lasting():
+    """Seconds since boot, the time asleep counted too."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 def runtime():
@@ -159,7 +185,7 @@ def log_path():
     return os.path.join(base, "osyr", "passwords.log")
 
 
-def note(event, why=None, at=None):
+def note(event, why=None, at=None, facts=None):
     """One line in passwords.log: fixed words only (an event, a reason code and, for a refusal, which check refused:
     at, a short word of ours), never a site, a user or a password. A problem report never sends this file (osyr-diag
     NEVER_SENT_LOGS); only its counts. Never fails."""
@@ -178,6 +204,9 @@ def note(event, why=None, at=None):
             entry["why"] = why[:40]
         if at and at.replace("_", "").isalnum():
             entry["at"] = at[:40]
+        for name, value in (facts or {}).items():   # (a certificate's id, the way it signed, a count)
+            if isinstance(value, int) or isinstance(value, str) and value.replace("_", "").isalnum():
+                entry[name] = value if isinstance(value, int) else value[:40]
         fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         with os.fdopen(fd, "a") as fh:
             fh.write(json.dumps(entry) + "\n")
@@ -851,6 +880,59 @@ def cert_label(c):
     return f"{who}  (issued by {c.get('issuer') or '?'}, valid until {until})"
 
 
+# --- Personal certificates for OSYR Browser (its PKCS#11 module) ------------------------------------------------
+
+# The rules' code: the link of this vault's own tree (in the image, LINK_PROGRAM). This file is run inside the vault's
+# process, so no setting and no environment variable chooses it.
+LINK_RULES = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "falken",
+                                           "apps", "browser", "browser_link.py"))
+_link_rules = [None]
+
+
+def link_rules():
+    """The browser link's module: its rule for who the browser is (browser_process) is this vault's too."""
+    if _link_rules[0] is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("osyr_vault_browser_link", LINK_RULES)
+        module = importlib.util.module_from_spec(spec)
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = keep
+        _link_rules[0] = module
+    return _link_rules[0]
+
+
+def browser_peer(pid):
+    """(pid, start) when the process at the other end of the socket (SO_PEERCRED, already this user's) is OSYR
+    Browser's main process; None otherwise."""
+    try:
+        rules = link_rules()
+        why, st = rules.browser_process(pid)
+        if why or rules.proc_stat(pid) != st:   # (read again: still the same process)
+            return None
+    except Exception:   # noqa: BLE001 (a link that cannot be read: nobody is the browser)
+        return None
+    return pid, st[1]
+
+
+def front_site():
+    """The host of the tab in front, as the browser's link says it, or "": only a hint in the window."""
+    try:
+        out = Browser().request({"op": "tabinfo"}, timeout=TAB_WAIT)
+    except Refused:
+        return ""
+    site = page_site(out.get("origin")) if out.get("ok") else ""
+    return "" if site == "-" else site
+
+
+def token_entry(c, parts):
+    """One certificate of certificate-tokens: DER pieces in base64, never anything of the key."""
+    b64 = {k: base64.b64encode(v).decode("ascii") for k, v in parts.items() if isinstance(v, bytes)}
+    return dict(b64, id=c["id"], label=c.get("name", "")[:60], kind=parts["kind"], size=parts["size"])
+
+
 # --- The person's key: a window of the vault's own ------------------------------------------------------------
 
 PROMPT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "osyr-vault-prompt")
@@ -878,7 +960,8 @@ def prompt_command(sock, size="72x14"):
 
 def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
-    question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate", "site",
+    question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate-sign", "site" (a
+    hint or ""), "choices": [label]}, or {"action": "certificate", "site",
     "page", "choices": [label, ...], "expired": [label, ...]}, or {"action": "send", "site", "provider", "via",
     "choices": ["yes"] or ["yes", "site"]} (the chat's question after a fill: sendask.py). Returns the index chosen, or None: also when
     cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
@@ -903,7 +986,8 @@ def ask_person(question, cancelled=lambda: False, said=None):
     proc = None
     try:
         try:
-            size = {"certificate": "104x22", "send": "84x18"}.get(question["action"], "72x14")
+            size = {"certificate": "104x22", "certificate-sign": "104x22",
+                    "send": "84x18"}.get(question["action"], "72x14")
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
@@ -986,6 +1070,11 @@ class Vault:
         self.lock = threading.Lock()       # one request at a time touches the file key
         self.filling = threading.Lock()    # one autofill at a time
         self.closed = False
+        # OSYR Browser's certificate: {id: (browser pid, start, until)}, {id: until}, when the last signatures were
+        # made and how many each certificate has made. In memory only: gone when the vault locks.
+        self.cert_yes, self.cert_no, self.cert_parts, self.cert_count = {}, {}, {}, {}
+        self.cert_times = collections.deque()
+        self.signing = threading.Lock()
 
     def seconds_left(self):
         return max(0, int(self.minutes * 60 - (time.monotonic() - self.used)))
@@ -1004,7 +1093,8 @@ class Vault:
         op = req.get("op") if isinstance(req, dict) else None
         if self.closed:
             return {"ok": False, "code": "LOCKED"}
-        if op != "status":
+        if op not in ("status", "certificate-tokens", "certificate-sign"):
+            # (the browser asks by itself: it does not keep the vault unlocked; the person's key does, below)
             self.used = time.monotonic()
         try:
             if op == "status":
@@ -1083,6 +1173,12 @@ class Vault:
                 return {"ok": True, "certificate": vault.public_certificate(gone)}
             if op == "certificate":
                 return self.certificate(req, peer, early)
+            if op in ("certificate-tokens", "certificate-sign"):
+                who = browser_peer(peer)
+                if who is None:
+                    note("certificate_refused", "NOT_BROWSER")
+                    return {"ok": False, "code": "NOT_BROWSER"}
+                return self.certificate_tokens() if op == "certificate-tokens" else self.certificate_sign(req, who)
             if op == "lock":
                 return {"ok": True, "lock": True}
             return {"ok": False, "code": "BAD_REQUEST"}
@@ -1146,6 +1242,138 @@ class Vault:
             return {"ok": True, "pem": pem.decode("ascii"), "tab": tab}
         finally:
             ossl.zero(pem)
+
+    def usable_certificates(self):
+        """[(certificate, public parts)] the browser is shown: valid now, of a kind of key it can sign with."""
+        with self.lock:
+            content = self.session.load()
+        out = []
+        for c in vault.certificates(content):
+            if vault.public_certificate(c)["state"] != "valid":
+                continue
+            parts = self.cert_parts.get(c.get("sha256"))
+            if parts is None:
+                try:
+                    parts = ossl.public_parts(c.get("certificate") or "")
+                except (ossl.BadData, ossl.Unavailable, UnicodeError, ValueError):
+                    parts = {"kind": None}
+                self.cert_parts[c.get("sha256")] = parts
+            if parts["kind"]:
+                out.append((c, parts))
+        return out[:TOKENS_MAX]
+
+    def certificate_tokens(self):
+        out = []
+        for c, parts in self.usable_certificates():
+            chain = []
+            for pem in (c.get("chain") or [])[:10]:
+                try:
+                    up = ossl.public_parts(pem)
+                except (ossl.BadData, ossl.Unavailable, UnicodeError, ValueError):
+                    continue
+                chain.append({k: base64.b64encode(up[k]).decode("ascii")
+                              for k in ("certificate", "subject", "issuer", "serial")})
+            out.append(dict(token_entry(c, parts), chain=chain))
+        return {"ok": True, "certificates": out}
+
+    def certificate_sign(self, req, who):
+        try:
+            out = self._certificate_sign(req, who)
+        except Refused as e:
+            note("certificate_refused", e.code)
+            raise
+        if not out.get("ok"):
+            note("certificate_refused", out.get("code"))
+        return out
+
+    def yes_held(self, cid, who):
+        held = self.cert_yes.get(cid)
+        if held is not None and held[:2] == who and lasting() < held[2]:
+            return True
+        self.cert_yes.pop(cid, None)
+        return False
+
+    def too_many(self):
+        now = lasting()
+        while self.cert_times and now - self.cert_times[0] >= SIGN_WINDOW:
+            self.cert_times.popleft()
+        return len(self.cert_times) >= SIGN_RATE
+
+    def _certificate_sign(self, req, who):
+        cid, how, digest = req.get("id"), req.get("how"), req.get("digest")
+        bad = {"ok": False, "code": "BAD_REQUEST"}
+        if not isinstance(cid, str) or not isinstance(how, str) or how not in SIGN_HOWS \
+                or not isinstance(digest, str) or len(digest) > 128:
+            return bad
+        try:
+            data = base64.b64decode(digest.encode("ascii"), validate=True)
+        except (ValueError, UnicodeError):
+            return bad
+        if not ossl.signable(how, data):
+            return bad
+        found = next(((c, p) for c, p in self.usable_certificates() if c["id"] == cid), None)
+        if found is None:
+            return {"ok": False, "code": "NO_CERTIFICATE"}
+        cert, parts = found
+        if parts["kind"] != SIGN_HOWS[how]:
+            return bad
+        if self.too_many():
+            return {"ok": False, "code": "TOO_MANY"}
+        if not self.yes_held(cid, who):
+            refused = self.ask_certificate(cert, who)
+            if refused:
+                return {"ok": False, "code": refused}
+        with self.signing:
+            if self.too_many():
+                return {"ok": False, "code": "TOO_MANY"}
+            # (read again: locked or removed while the person was asked)
+            if self.closed:
+                return {"ok": False, "code": "CANCELLED"}
+            key = next((c["key"] for c, _ in self.usable_certificates() if c["id"] == cid), None)
+            if key is None:
+                return {"ok": False, "code": "NO_CERTIFICATE"}
+            try:
+                made = ossl.sign(key, how, data)
+            except (ossl.BadData, ossl.Unavailable, UnicodeError, ValueError):
+                return {"ok": False, "code": "SIGN_FAILED"}
+            key = None
+            self.cert_times.append(lasting())
+            self.cert_count[cid] = self.cert_count.get(cid, 0) + 1
+            note("certificate_signed", facts={"certificate": cid, "how": how.replace("-", "_"),
+                                              "count": self.cert_count[cid]})
+        return {"ok": True, "signature": base64.b64encode(made).decode("ascii")}
+
+    def ask_certificate(self, cert, who):
+        """The person's key for this certificate and this browser process: None when it may sign, else the code."""
+        cid = cert["id"]
+        if not self.filling.acquire(timeout=PROMPT_WAIT + 10):
+            return "BUSY"
+        try:
+            # (another request may have been answered while this one waited)
+            if self.closed:
+                return "CANCELLED"
+            if self.yes_held(cid, who):
+                return None
+            if lasting() < self.cert_no.get(cid, 0):
+                return "DECLINED"
+            said = []
+            choice = ask_person({"action": "certificate-sign", "site": front_site(), "choices": [cert_label(cert)]},
+                                cancelled=lambda: self.closed, said=said)
+        finally:
+            self.filling.release()
+        if self.closed:
+            return "CANCELLED"
+        if said:
+            self.used = time.monotonic()
+        if choice is None:   # (Esc: the person's no; the window closed or left unanswered: not a no)
+            if said:
+                self.cert_no[cid] = lasting() + NO_LIFE
+                return "DECLINED"
+            return "UNANSWERED"
+        self.cert_no.pop(cid, None)
+        self.cert_yes[cid] = who + (lasting() + YES_LIFE,)
+        note("certificate_allowed", facts={"certificate": cid})
+        return None
 
     def fill(self, req):
         if not self.filling.acquire(blocking=False):

@@ -76,6 +76,26 @@ def show_certificate(question):
     sys.stdout.flush()
 
 
+def show_certificate_sign(question):
+    """OSYR Browser asks to sign in with the person's certificate (its PKCS#11 module; the key never leaves the
+    vault). The browser's own window names the site; here the tab in front is only a hint. Default: no (Esc, any other
+    key, the window closed, 60 seconds)."""
+    site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
+    lines = ["", "  OSYR — your digital certificate", "", "  The browser asks to sign in with your certificate:", ""]
+    for c in question.get("choices") or []:
+        lines.append("      " + plain(c['user'], 96))
+    lines += ["", "  The browser's own window asked you about the site. Allow it only if you expected this."]
+    if site:
+        lines += ["", "  A hint, not checked: the tab in front is a page of"] + whole(site, "      ")
+    lines += ["", "  Signing in with it tells the site who you are (the name and ID number in the certificate).", ""]
+    for c in question.get("choices") or []:
+        lines.append(f"    press  {c['key']}   to allow it until the vault locks, the browser closes or 8 hours pass")
+    lines += ["    Esc    to refuse", "",
+              "  The assistant cannot press these keys for you, and never sees the certificate's key.", ""]
+    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines))
+    sys.stdout.flush()
+
+
 def show_send(question):
     """The chat's question after a fill of the vault (sendask.py): whether what the browser answered goes to the remote
     model. Default: no (Esc, the window closed, 60 seconds). Keys count only pressed alone (wait_alone)."""
@@ -102,6 +122,8 @@ def show_send(question):
 def show(question):
     if question.get("action") == "certificate":
         return show_certificate(question)
+    if question.get("action") == "certificate-sign":
+        return show_certificate_sign(question)
     if question.get("action") == "send":
         return show_send(question)
     site = plain(question.get("site"))

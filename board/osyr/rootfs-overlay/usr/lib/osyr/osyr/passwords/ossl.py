@@ -9,6 +9,10 @@ The laptop's image has libcrypto (OpenSSL 3.6), as the sync does (osyr/sync/cryp
   aes256_ecb_rounds(key32, block32, rounds)                   -> bytearray  (KeePass's AES-KDF)
   argon2(kind, password, salt, iterations, memory_kib, lanes, length=32, version=0x13) -> bytearray
   zero(buffer)                                                 writes zeros over a bytearray or a ctypes buffer
+  sign(key_pem, how, data)                    -> bytes      a personal certificate's signature (certificate-sign):
+                                                               "rsa-pkcs1" (data: a DigestInfo), "rsa-pss" (data: a
+                                                               digest), "ecdsa" (a digest; answered as r || s)
+  public_parts(cert_pem)                      -> dict          the DER pieces a PKCS#11 token shows of a certificate
 
 Everything that can be secret comes back as a bytearray, copied there from OpenSSL's buffer (which is zeroed),
 so that the caller can zero it when done (`zero`). Python's own str and bytes
@@ -301,3 +305,233 @@ def argon2(kind, password, salt, iterations, memory_kib, lanes, length=32, versi
         for b in copies:
             ctypes.memset(b, 0, ctypes.sizeof(b))
         lib.EVP_KDF_CTX_free(ctx)
+
+
+# --- A personal certificate's signature and public parts (docs/FIREFOX-MAIN-PLAN.md, stage 4b) -------------------
+
+SHA_DIGEST_INFO = {   # RFC 8017, 9.2, note 1: the DER head of a DigestInfo, per digest length
+    32: bytes.fromhex("3031300d060960864801650304020105000420"),
+    48: bytes.fromhex("3041300d060960864801650304020205000430"),
+    64: bytes.fromhex("3051300d060960864801650304020305000440"),
+}
+_SHA_NAMES = {32: "EVP_sha256", 48: "EVP_sha384", 64: "EVP_sha512"}
+_EC_CURVES = {   # OpenSSL's group name: (the curve's OID as DER, bytes of its order)
+    "prime256v1": (bytes.fromhex("06082a8648ce3d030107"), 32),
+    "secp384r1": (bytes.fromhex("06052b81040022"), 48),
+    "secp521r1": (bytes.fromhex("06052b81040023"), 66),
+}
+_RSA_PKCS1, _RSA_PSS = 1, 6
+_EVP_PKEY_RSA, _EVP_PKEY_EC = 6, 408
+RSA_BITS_MAX = 8192
+
+_SIGN_SIGNATURES = {
+    "ERR_clear_error": (None, []),
+    "BIO_new_mem_buf": (_vp, [_vp, _int]),
+    "BIO_free": (_int, [_vp]),
+    "PEM_read_bio_PrivateKey": (_vp, [_vp, _vp, _vp, _vp]),
+    "PEM_read_bio_X509": (_vp, [_vp, _vp, _vp, _vp]),
+    "X509_free": (None, [_vp]),
+    "X509_get0_pubkey": (_vp, [_vp]),
+    "X509_get_subject_name": (_vp, [_vp]),
+    "X509_get_issuer_name": (_vp, [_vp]),
+    "X509_get_serialNumber": (_vp, [_vp]),
+    "i2d_X509": (_int, [_vp, ctypes.POINTER(_vp)]),
+    "i2d_X509_NAME": (_int, [_vp, ctypes.POINTER(_vp)]),
+    "i2d_ASN1_INTEGER": (_int, [_vp, ctypes.POINTER(_vp)]),
+    "EVP_PKEY_free": (None, [_vp]),
+    "EVP_PKEY_get_base_id": (_int, [_vp]),
+    "EVP_PKEY_get_bits": (_int, [_vp]),
+    "EVP_PKEY_get_bn_param": (_int, [_vp, ctypes.c_char_p, ctypes.POINTER(_vp)]),
+    "EVP_PKEY_get_utf8_string_param": (_int, [_vp, ctypes.c_char_p, ctypes.c_char_p, _sz, ctypes.POINTER(_sz)]),
+    "EVP_PKEY_get_octet_string_param": (_int, [_vp, ctypes.c_char_p, ctypes.c_char_p, _sz, ctypes.POINTER(_sz)]),
+    "BN_num_bits": (_int, [_vp]),
+    "BN_bn2bin": (_int, [_vp, ctypes.c_char_p]),
+    "BN_free": (None, [_vp]),
+    "EVP_PKEY_CTX_new": (_vp, [_vp, _vp]),
+    "EVP_PKEY_CTX_free": (None, [_vp]),
+    "EVP_PKEY_sign_init": (_int, [_vp]),
+    "EVP_PKEY_sign": (_int, [_vp, ctypes.c_char_p, ctypes.POINTER(_sz), ctypes.c_char_p, _sz]),
+    "EVP_PKEY_CTX_set_rsa_padding": (_int, [_vp, _int]),
+    "EVP_PKEY_CTX_set_rsa_pss_saltlen": (_int, [_vp, _int]),
+    "EVP_PKEY_CTX_set_rsa_mgf1_md": (_int, [_vp, _vp]),
+    "EVP_PKEY_CTX_set_signature_md": (_int, [_vp, _vp]),
+    "EVP_sha256": (_vp, []),
+    "EVP_sha384": (_vp, []),
+    "EVP_sha512": (_vp, []),
+}
+_sign_lib = None
+
+
+def _load_sign():
+    global _sign_lib
+    if _sign_lib is None:
+        lib = _load()
+        for fn, (restype, argtypes) in _SIGN_SIGNATURES.items():
+            f = getattr(lib, fn)
+            f.restype, f.argtypes = restype, argtypes
+        _sign_lib = lib
+    return _sign_lib
+
+
+def _private_key(lib, key_pem):
+    """The EVP_PKEY of a PEM key (str or bytearray); every copy this makes is zeroed."""
+    raw = bytearray(key_pem.encode("ascii")) if isinstance(key_pem, str) else bytearray(key_pem)
+    buf = ctypes.create_string_buffer(len(raw) + 1)
+    try:
+        if raw:
+            ctypes.memmove(buf, (ctypes.c_char * len(raw)).from_buffer(raw), len(raw))
+        bio = lib.BIO_new_mem_buf(buf, len(raw))
+        try:
+            k = lib.PEM_read_bio_PrivateKey(bio, None, None, None)
+        finally:
+            lib.BIO_free(bio)
+    finally:
+        zero(raw)
+        ctypes.memset(buf, 0, ctypes.sizeof(buf))
+    if not k:
+        lib.ERR_clear_error()
+        raise BadData("the key cannot be read")
+    return k
+
+
+def _ecdsa_raw(der, size):
+    """An ECDSA signature's DER (SEQUENCE of r and s) as the r || s of PKCS#11, each `size` bytes."""
+    def item(data, tag):
+        if len(data) < 2 or data[0] != tag:
+            raise BadData("not an ECDSA signature")
+        n, at = data[1], 2
+        if n & 0x80:
+            k = n & 0x7F
+            if not 1 <= k <= 2 or len(data) < 2 + k:
+                raise BadData("not an ECDSA signature")
+            n, at = int.from_bytes(data[2:2 + k], "big"), 2 + k
+        if len(data) < at + n:
+            raise BadData("not an ECDSA signature")
+        return data[at:at + n], data[at + n:]
+    body, rest = item(bytes(der), 0x30)
+    r, body = item(body, 0x02)
+    s, body = item(body, 0x02)
+    if rest or body:
+        raise BadData("not an ECDSA signature")
+    r, s = int.from_bytes(r, "big"), int.from_bytes(s, "big")
+    return r.to_bytes(size, "big") + s.to_bytes(size, "big")
+
+
+def signable(how, data):
+    """Whether `data` is something sign() signs this way (checked before the person is asked)."""
+    if how == "rsa-pkcs1":
+        return any(len(data) == len(head) + n and data.startswith(head) for n, head in SHA_DIGEST_INFO.items())
+    return how in ("rsa-pss", "ecdsa") and len(data) in _SHA_NAMES
+
+
+def sign(key_pem, how, data):
+    """The signature of `data` with a person's key. how: "rsa-pkcs1" (data is a whole DigestInfo of SHA-256, -384 or
+    -512, nothing else is signed), "rsa-pss" (data is such a digest; MGF1 with the same hash, salt as long as the
+    digest: what TLS 1.3 asks) or "ecdsa" (data is such a digest; answered as r || s). BadData for anything else,
+    a key of another kind included."""
+    lib = _load_sign()
+    data = bytes(data)
+    if not signable(how, data):
+        raise BadData("not something this signs")
+    pkey = _private_key(lib, key_pem)
+    ctx = None
+    try:
+        kind = lib.EVP_PKEY_get_base_id(pkey)
+        if kind != (_EVP_PKEY_EC if how == "ecdsa" else _EVP_PKEY_RSA):
+            raise BadData("the key is of another kind")
+        ctx = lib.EVP_PKEY_CTX_new(pkey, None)
+        if not ctx or lib.EVP_PKEY_sign_init(ctx) != 1:
+            raise BadData("signing could not be set up")
+        ok = True
+        if how == "rsa-pkcs1":
+            ok = lib.EVP_PKEY_CTX_set_rsa_padding(ctx, _RSA_PKCS1) == 1
+        elif how == "rsa-pss":
+            md = getattr(lib, _SHA_NAMES[len(data)])()
+            ok = (lib.EVP_PKEY_CTX_set_rsa_padding(ctx, _RSA_PSS) == 1
+                  and lib.EVP_PKEY_CTX_set_signature_md(ctx, md) == 1
+                  and lib.EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1
+                  and lib.EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, len(data)) == 1)
+        if not ok:
+            raise BadData("signing could not be set up")
+        n = _sz(0)
+        if lib.EVP_PKEY_sign(ctx, None, ctypes.byref(n), data, len(data)) != 1 or not 0 < n.value <= 2048:
+            raise BadData("signing failed")
+        out = ctypes.create_string_buffer(n.value)
+        if lib.EVP_PKEY_sign(ctx, out, ctypes.byref(n), data, len(data)) != 1:
+            raise BadData("signing failed")
+        made = out.raw[:n.value]
+        if how == "ecdsa":
+            made = _ecdsa_raw(made, (lib.EVP_PKEY_get_bits(pkey) + 7) // 8)
+        return made
+    finally:
+        if ctx:
+            lib.EVP_PKEY_CTX_free(ctx)
+        lib.EVP_PKEY_free(pkey)
+        lib.ERR_clear_error()
+
+
+def _der(lib, encode, obj):
+    n = encode(obj, None)
+    if n <= 0:
+        raise BadData("a part of the certificate cannot be read")
+    out = ctypes.create_string_buffer(n)
+    p = _vp(ctypes.addressof(out))
+    if encode(obj, ctypes.byref(p)) != n:
+        raise BadData("a part of the certificate cannot be read")
+    return out.raw[:n]
+
+
+def _number(lib, pkey, name):
+    bn = _vp()
+    if lib.EVP_PKEY_get_bn_param(pkey, name, ctypes.byref(bn)) != 1:
+        raise BadData("the public key cannot be read")
+    try:
+        out = ctypes.create_string_buffer((lib.BN_num_bits(bn) + 7) // 8 or 1)
+        n = lib.BN_bn2bin(bn, out)
+        return out.raw[:n]
+    finally:
+        lib.BN_free(bn)
+
+
+def public_parts(cert_pem):
+    """What a PKCS#11 token shows of the first certificate in cert_pem: {"certificate", "subject", "issuer", "serial"}
+    (DER), and of its public key {"kind": "rsa", "modulus", "exponent", "size"} or {"kind": "ec", "ec_params",
+    "ec_point", "size"} (size: bytes of a signature), or {"kind": None} for a key the token cannot use."""
+    lib = _load_sign()
+    raw = cert_pem.encode("ascii")
+    buf = ctypes.create_string_buffer(raw, len(raw))
+    bio = lib.BIO_new_mem_buf(buf, len(raw))
+    try:
+        x = lib.PEM_read_bio_X509(bio, None, None, None)
+    finally:
+        lib.BIO_free(bio)
+    if not x:
+        lib.ERR_clear_error()
+        raise BadData("the certificate cannot be read")
+    try:
+        out = {"certificate": _der(lib, lib.i2d_X509, x),
+               "subject": _der(lib, lib.i2d_X509_NAME, lib.X509_get_subject_name(x)),
+               "issuer": _der(lib, lib.i2d_X509_NAME, lib.X509_get_issuer_name(x)),
+               "serial": _der(lib, lib.i2d_ASN1_INTEGER, lib.X509_get_serialNumber(x)), "kind": None}
+        pkey = lib.X509_get0_pubkey(x)
+        if not pkey:
+            return out
+        kind = lib.EVP_PKEY_get_base_id(pkey)
+        if kind == _EVP_PKEY_RSA and 1024 <= lib.EVP_PKEY_get_bits(pkey) <= RSA_BITS_MAX:
+            n = _number(lib, pkey, b"n")
+            out.update(kind="rsa", modulus=n, exponent=_number(lib, pkey, b"e"), size=len(n))
+        elif kind == _EVP_PKEY_EC:
+            group = ctypes.create_string_buffer(64)
+            used = _sz(0)
+            point = ctypes.create_string_buffer(256)
+            plen = _sz(0)
+            if lib.EVP_PKEY_get_utf8_string_param(pkey, b"group", group, 64, ctypes.byref(used)) == 1:
+                curve = _EC_CURVES.get(group.value.decode("ascii", "replace"))
+                if curve and lib.EVP_PKEY_get_octet_string_param(pkey, b"pub", point, 256, ctypes.byref(plen)) == 1:
+                    p = point.raw[:plen.value]
+                    head = bytes([4, len(p)]) if len(p) < 128 else bytes([4, 0x81, len(p)])
+                    out.update(kind="ec", ec_params=curve[0], ec_point=head + p, size=2 * curve[1])
+        return out
+    finally:
+        lib.X509_free(x)
+        lib.ERR_clear_error()
