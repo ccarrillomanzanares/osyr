@@ -1,0 +1,4 @@
+// OSYR Browser's defaults that the policy file cannot set (docs/FIREFOX-MAIN-PLAN.md, stage 4b).
+// The certificate dialog's "remember this decision": never, unless the person changes it in the dialog (0 never,
+// 1 always, 2 for the session, which is Mozilla's default). The Preferences policy refuses this name.
+pref("security.client_auth_certificate_default_remember_setting", 0);
