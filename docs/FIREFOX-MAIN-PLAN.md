@@ -137,8 +137,8 @@ cannot be used, it is changed; keeping up with Mozilla's updates is the importan
 7. **Personal certificates are imported once, into OSYR** (the person's own encrypted vault on their device, as today:
    nothing personal ever ships in the image), and **OSYR serves them** to the browser and to any other application that
    needs them. They are not imported into the browser. The bridge from the vault (PKCS#11 or equivalent) is therefore
-   part of this work and must be ready before cog's code is removed. Its design is a security task: **design pending
-   (security owner)**.
+   part of this work and must be ready before cog's code is removed. Its design is a security task: **done 28 December
+   2026 (stage 4b); not built**.
 8. **cog's open and pinned tabs become bookmarks.** cog's sign-ins are made again. The old data is removed one version
    later.
 9. **The four fixes prepared as "v0.76.1"** (cancelled, never published) ship in v0.77.0.
