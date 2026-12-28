@@ -918,6 +918,14 @@ def link_cases(world):
     c.kill_host()
 
 
+def editor_args(world):
+    """The arguments the Diagrams editor gives its copy of the browser (diagrams_editor.engine_command)."""
+    ed = load("diagrams_editor_b", os.path.join(os.path.dirname(APP), "diagrams", "diagrams_editor.py"))
+    profile = os.path.join(world.run, "falken", "diagrams-editor", "profile-0")
+    return [*ed.engine_command("browser", world.firefox, "falken-diagrams-editor.e1234abcd", "http://127.0.0.1:40000",
+                               profile)[1:], "http://127.0.0.1:40000/open/t"]
+
+
 def impostor_cases(world, real):
     link = world.link
     n = world.refusals()
@@ -965,6 +973,8 @@ def impostor_cases(world, real):
             ("a content process", {"args": G + ["-contentproc", "-isForBrowser"]}, "parent_arguments"),
             ("a Firefox without the person's profile", {"args": ["--no-remote", "--name", APP_ID, "--class", APP_ID]},
              "parent_arguments"),
+            # (the Diagrams editor's copy: the same program, its own throw-away profile and window name)
+            ("the Diagrams editor's copy", {"args": editor_args(world)}, "parent_arguments"),
             ("a Firefox with another profile", {"args": ["--no-remote", "--profile", os.path.join(world.tmp, "other"),
                                                          "--name", APP_ID, "--class", APP_ID]}, "parent_arguments"),
             ("--marionette", {"args": G + ["--marionette"]}, "parent_arguments"),
@@ -1139,6 +1149,15 @@ def setting_off_cases(world, real):
         switched_cases(world, real)
         hev = world.host_events()[hk:]
         check("setting off: the host's log says no refusal", not [e for e in hev if e.get("event") == "refused"], hev)
+        k = world.refusals()
+        x = Ext(world, args=editor_args(world))
+        check("setting off: the Diagrams editor's copy is refused too, never taken open-only",
+              wait_for(lambda: [e for e in world.events("engine_refused")[k:]
+                                if e.get("why") == "parent_arguments"], 5)
+              and link.opener is not None and link.opener.pid == real.host_pid, world.events("engine_refused")[k:])
+        x.close()
+        x.kill_fox()
+        x.kill_host()
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.connect(world.engine_path)
         s.settimeout(3)

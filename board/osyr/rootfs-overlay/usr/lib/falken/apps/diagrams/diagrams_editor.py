@@ -18,14 +18,22 @@ the editor shows the diagram. What protects what:
   plugins, no service worker and no storage services (embed=1&proto=json, and package/drawio's PreConfig.js); this
   helper serves its own js/PostConfig.js, which opens no link (window.open, a link's click, draw.io's openLink: the
   person is told the address instead), so a link in a diagram cannot replace the editor's page.
-- The engine (FALKEN_DIAGRAMS_ENGINE, default cog: OSYR's WPE WebKit). Its main barrier is WebKit's own sandbox:
-  its web processes run in bubblewrap. Around it: this helper as its proxy for every address but this one
-  (--ignore-host=127.0.0.1:<port>; a request for another local port goes to the proxy and gets a 403); only the
-  environment it needs (its display, its runtime folder, the language, a profile of its own in the runtime folder,
-  removed at the end or by the next launch) and no session bus (an address that does not exist); and, with Landlock
-  ABI 4, a domain of its own that is TCP only: it may connect by TCP to this helper's port alone and bind none.
-  Nothing else of it is confined: Landlock's file rules stop bubblewrap (it may not write its user namespace's maps),
-  and unix sockets (its display) are not limited.
+- The engine: OSYR Browser (BROWSER_DIR), the browser in the image; cog (OSYR's WPE WebKit) only on a system
+  without it (FALKEN_DIAGRAMS_ENGINE names another cog-like program). A browser that is there but that someone else
+  could change is not started, and cog is not used instead.
+  Common to both: this helper is its proxy; only the environment it needs (its display, the language, folders of
+  its own in the runtime folder, removed at the end or by the next launch) and no session bus (the runtime folder it
+  is given is an empty one of its own); and, with Landlock ABI 4, a domain of its own that is TCP only: it may
+  connect by TCP to this helper's port alone and bind none. Unix sockets (its display) are not limited, nor is UDP,
+  and no file rules (they stop WebKit's bubblewrap; the browser's sandbox needs user namespaces too).
+  OSYR Browser: a second copy of the person's program with a throw-away profile and HOME for this run (nothing of
+  their profile, ~/.mozilla or settings is read or written), its own window name, never their running copy
+  (--no-remote --new-instance). The profile's user.js (PREFS) sends everything through the proxy with no bypass,
+  turns name lookups, UDP protocols (WebRTC, HTTP/3, WebTransport) and its background requests off, and does not
+  enable the add-ons of the browser's folder (our extension); were it to run, its host would find no link (no
+  runtime folder of the person's) and the link would refuse it (its parent's arguments are not the launcher's).
+  Its main barrier is the browser's own sandbox. It is started only inside the Landlock domain: not at all without.
+  cog: its main barrier is WebKit's own sandbox (web processes in bubblewrap); --ignore-host=127.0.0.1:<port>.
 - The helper itself, once the engine has started, confines itself with Landlock (a kernel without it is logged and
   shown in edit's answer as confined: 0): it may read the system's files, draw.io's and its own code, write only in
   Documents and its runtime folder, make no TCP connection and bind no port (ABI 4), and with ABI 6 neither reach an
@@ -96,6 +104,73 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "frame-ancestors 'self'")
 PARAMS = ("embed=1&proto=json&spin=1&saveAndExit=0&lockdown=1&stealth=1&pwa=0&plugins=0&gapi=0&od=0&db=0&gh=0&gl=0"
           "&tr=0&libraries=1")
+# The browser in the image (= osyr/other_browser.py BROWSER_DIR and PROGRAM, apps/browser/browser_link.py FIREFOX_*),
+# whose it must be, and the folder the check starts at (only the tests set others)
+BROWSER_DIR = "/usr/lib/osyr-browser"
+BROWSER_PROGRAMS = ("osyr-browser", "osyr-browser-bin")   # the stub, and what it becomes
+BROWSER_UID = 0
+BROWSER_TOP = "/"
+BROWSER_SET_ENV = {"MOZ_ENABLE_WAYLAND": "1", "GDK_BACKEND": "wayland", "MOZ_CRASHREPORTER_DISABLE": "1"}
+# The throw-away profile's user.js (the system's policies apply too: etc/osyr-browser/policies). The proxy's port is
+# added by write_profile.
+PREFS = {
+    # everything through this helper: no bypass (localhost included), never direct when it fails
+    "network.proxy.type": 1,
+    "network.proxy.http": "127.0.0.1",
+    "network.proxy.ssl": "127.0.0.1",
+    "network.proxy.no_proxies_on": "",
+    "network.proxy.allow_hijacking_localhost": True,
+    "network.proxy.failover_direct": False,
+    "network.proxy.allow_bypass": False,
+    # no name lookups and nothing over UDP, which the Landlock domain does not limit
+    "network.dns.disabled": True,
+    "network.trr.mode": 5,
+    "network.dns.disablePrefetch": True,
+    "network.dns.disablePrefetchFromHTTPS": True,
+    "network.http.http3.enable": False,
+    "network.webtransport.enabled": False,
+    "media.peerconnection.enabled": False,
+    # no requests of its own
+    "network.prefetch-next": False,
+    "network.predictor.enabled": False,
+    "network.http.speculative-parallel-limit": 0,
+    "network.captive-portal-service.enabled": False,
+    "network.connectivity-service.enabled": False,
+    "network.manage-offline-status": False,
+    "services.settings.server": "data:,#remote-settings-dummy/v1",
+    "app.normandy.enabled": False,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "browser.safebrowsing.malware.enabled": False,
+    "browser.safebrowsing.phishing.enabled": False,
+    "browser.safebrowsing.downloads.enabled": False,
+    "browser.safebrowsing.blockedURIs.enabled": False,
+    "browser.safebrowsing.provider.mozilla.updateURL": "",
+    "browser.safebrowsing.provider.google.updateURL": "",
+    "browser.safebrowsing.provider.google4.updateURL": "",
+    "extensions.update.enabled": False,
+    "extensions.systemAddon.update.enabled": False,
+    "extensions.getAddons.cache.enabled": False,
+    "browser.region.network.url": "",
+    "browser.region.update.enabled": False,
+    "browser.search.update": False,
+    "dom.push.connection.enabled": False,
+    "geo.enabled": False,
+    # the add-ons of the browser's folder are not turned on in this new profile (scopes: all)
+    "extensions.autoDisableScopes": 15,
+    # no session restore, no first-run or update pages, nothing asked
+    "browser.startup.page": 0,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "startup.homepage_welcome_url": "",
+    "startup.homepage_welcome_url.additional": "",
+    "browser.aboutwelcome.enabled": False,
+    "termsofuse.bypassNotification": True,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.cache.disk.enable": False,
+    # only the editor on the window: no tabs or address bar (chrome/userChrome.css)
+    "toolkit.legacyUserProfileCustomizations.stylesheets": True,
+}
+USER_CHROME = "#navigator-toolbox { visibility: collapse !important; }\n"
 # What the engine is given of the environment (and its profile's folders). No session bus: the engine gets a runtime
 # folder of its own inside its profile (0700, empty: no bus socket for GLib to find there) and the compositor's socket
 # by its full path, and no DBUS_SESSION_BUS_ADDRESS; cog's GApplication then runs as a non-unique application
@@ -122,8 +197,39 @@ def drawio_dir():
 ENGINE_OOM_ADJ = 800   # the engine's place when memory runs out (OSYR's osyr/memorder.py: web pages go first)
 
 
+def trusted_browser(program):
+    """Whether the browser's two programs and every folder above them (from BROWSER_TOP) are real ones of
+    BROWSER_UID's that nobody else can write (the launcher's own rule, osyr/other_browser.py installed())."""
+    folder = os.path.dirname(program)
+    paths = [(BROWSER_TOP, stat.S_ISDIR)]
+    if os.path.commonpath([BROWSER_TOP, folder]) != BROWSER_TOP:
+        return False
+    here = BROWSER_TOP
+    for part in os.path.relpath(folder, BROWSER_TOP).split(os.sep):
+        if part != ".":
+            here = os.path.join(here, part)
+            paths.append((here, stat.S_ISDIR))
+    paths += [(os.path.join(folder, n), stat.S_ISREG) for n in BROWSER_PROGRAMS]
+    for path, kind in paths:
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return False
+        if not kind(st.st_mode) or st.st_uid != BROWSER_UID or st.st_mode & 0o7022:
+            return False
+    return os.access(program, os.X_OK)
+
+
 def engine():
-    return os.environ.get("FALKEN_DIAGRAMS_ENGINE") or "cog"
+    """(kind, program): what shows the editor. kind "browser" (the browser in the image) or "cog"; program None when
+    that one cannot be used (a browser that is there but not to be trusted never gives way to cog)."""
+    other = os.environ.get("FALKEN_DIAGRAMS_ENGINE")
+    if other:
+        return "cog", shutil.which(other)
+    program = os.path.join(BROWSER_DIR, BROWSER_PROGRAMS[0])
+    if os.path.lexists(program):
+        return "browser", program if trusted_browser(program) else None
+    return "cog", shutil.which("cog")
 
 
 def has_screen():
@@ -144,7 +250,7 @@ def installed():
     root = drawio_dir()
     if not (os.path.isfile(os.path.join(root, "index.html")) and os.path.isfile(os.path.join(root, "js", "app.min.js"))):
         return "the draw.io editor is not installed on this system"
-    if not shutil.which(engine()):
+    if not engine()[1]:
         return "this system has no browser engine to show the editor in"
     return None
 
@@ -945,7 +1051,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 # --- The helper ------------------------------------------------------------------------------------
 
-def engine_env(profile):
+def engine_command(kind, program, app_id, origin, profile):
+    """The engine's command line, without the address to show (the caller adds it last): a window named app_id, with
+    origin (the helper) as its proxy."""
+    if kind == "browser":   # (its proxy is in the profile: write_profile)
+        return [program, "--profile", os.path.join(profile, "browser"), "--no-remote", "--new-instance",
+                "--name", app_id, "--class", app_id]
+    return [program, f"--gapplication-app-id={app_id}", f"--proxy={origin}/",
+            f"--ignore-host={origin.split('//', 1)[1]}"]
+
+
+def write_profile(profile, port):
+    """The browser's throw-away profile and HOME inside profile (all 0700, new)."""
+    browser = os.path.join(profile, "browser")
+    for d in (browser, os.path.join(browser, "chrome"), os.path.join(profile, "home")):
+        os.mkdir(d, 0o700)
+    prefs = dict(PREFS, **{"network.proxy.http_port": port, "network.proxy.ssl_port": port})
+    for path, text in ((os.path.join(browser, "user.js"),
+                        "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items())),
+                       (os.path.join(browser, "chrome", "userChrome.css"), USER_CHROME)):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+
+
+def engine_env(profile, kind="cog", app_id=""):
     env = {k: v for k, v in os.environ.items() if k in ENGINE_ENV or k.startswith("LC_")}
     if os.environ.get("FALKEN_DIAGRAMS_TEST") == "1":
         for k in TEST_ONLY_ENV + tuple((os.environ.get("FALKEN_DIAGRAMS_ENGINE_ENV") or "").split()):
@@ -962,6 +1092,10 @@ def engine_env(profile):
     env["XDG_RUNTIME_DIR"] = run
     env.update(XDG_DATA_HOME=os.path.join(profile, "data"), XDG_CACHE_HOME=os.path.join(profile, "cache"),
                XDG_CONFIG_HOME=os.path.join(profile, "config"))
+    if kind == "browser":
+        # HOME: nothing of the person's ~/.mozilla is read, nothing is written there. The remoting name is the
+        # window's app id on Wayland, never the person's browser's.
+        env.update(BROWSER_SET_ENV, HOME=os.path.join(profile, "home"), MOZ_APP_REMOTINGNAME=app_id)
     return env
 
 
@@ -1110,6 +1244,18 @@ def run(pid, lib):
     for sub in ("data", "cache", "config"):
         os.mkdir(os.path.join(profile, sub), 0o700)
     app_id = f"{APP_ID}.e{secrets.token_hex(4)}"
+    kind, program = engine()
+
+    def not_started(why):
+        shutil.rmtree(profile, ignore_errors=True)
+        return fail(f"the browser engine did not start ({why})")
+    if program is None:   # (changed since installed() looked)
+        return not_started("it is not there, or not to be trusted")
+    if kind == "browser":
+        try:
+            write_profile(profile, srv.port)
+        except OSError as e:
+            return not_started(e)
     sway = Sway()
     before, ws = sway.to_free_workspace()
     err = host.error_pipe("diagrams-engine")
@@ -1125,16 +1271,17 @@ def run(pid, lib):
         except OSError:
             pass
         if not confine_engine(port):
+            if kind == "browser":   # (never outside the domain: its proxy setting alone would not hold it)
+                raise OSError("no Landlock domain")
             os.write(2, b"diagrams-editor: the engine is not confined to the helper's port (no Landlock ABI 4)\n")
 
     try:
-        proc = subprocess.Popen([shutil.which(engine()), f"--gapplication-app-id={app_id}",
-                                 f"--proxy={srv.origin}/", f"--ignore-host=127.0.0.1:{port}", srv.url()],
+        proc = subprocess.Popen([*engine_command(kind, program, app_id, srv.origin, profile), srv.url()],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL if err is None else err, env=engine_env(profile),
-                                preexec_fn=child, cwd=profile)
-    except OSError as e:
-        return fail(f"the browser engine did not start ({e})")
+                                stderr=subprocess.DEVNULL if err is None else err,
+                                env=engine_env(profile, kind, app_id), preexec_fn=child, cwd=profile)
+    except (OSError, subprocess.SubprocessError) as e:
+        return not_started(e)
     finally:
         if err is not None:
             os.close(err)
