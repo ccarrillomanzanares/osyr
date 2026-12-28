@@ -1,9 +1,10 @@
 #!/bin/bash
 # OSYR Browser from Mozilla's Firefox ESR source. See README.md.
 #   browser-build/build.sh <version|latest> <workdir>
-# Environment: DOCKER ("docker"; e.g. "sudo docker"), JOBS (14), MEMORY (40g), PGO=1 (PGO+LTO, much slower),
+# Environment: DOCKER ("docker"; e.g. "sudo docker"; without it OSYR_BROWSER_CONTAINER, e.g. "podman"), JOBS (14), MEMORY (40g), PGO=1 (PGO+LTO, much slower),
 # KEEP_OBJ=1 (reuse source, objects and compilers of the previous run: for working on the recipe, not for releases),
 # UPDATE_LOCK=1 (a new ESR: write its entry of toolchains.lock instead of comparing).
+# RELEASE_AFTER=N: the number after the version is at least N+1 (the weekly build passes the packaged one).
 # Releases land in <workdir>/out; KEEP_OBJ and UPDATE_LOCK results in <workdir>/out-dev.
 set -euo pipefail
 [ $# = 2 ] || { echo "usage: $0 <version|latest> <workdir>" >&2; exit 2; }
@@ -11,7 +12,7 @@ version=$1
 mkdir -p "$2"
 work=$(cd "$2" && pwd)
 recipe=$(cd "$(dirname "$0")" && pwd)
-read -ra docker <<< "${DOCKER:-docker}"
+read -ra docker <<< "${DOCKER:-${OSYR_BROWSER_CONTAINER:-docker}}"
 jobs=${JOBS:-14}
 commit=$(git -C "$recipe" rev-parse HEAD 2>/dev/null || echo unknown)
 [ -z "$(git -C "$recipe" status --porcelain -- . 2>/dev/null)" ] || commit="$commit+changes"
@@ -24,7 +25,7 @@ mkdir -p "$work/out" "$work/out-dev" "$work/cache" "$work/dl" "$work/src" "$work
 # The number after the version: one more than any package ever made in this work folder
 n=$(find "$work/out" "$work/out-dev" -maxdepth 1 -name 'osyr-browser-*.tar.xz' \
       | sed -n 's/.*esr-\([0-9]*\)\(-pgo\)\?\.tar\.xz$/\1/p' | sort -n | tail -n1)
-n=$(( ${n:-0} + 1 ))
+n=$(( 10#${n:-0} > ${RELEASE_AFTER:-0} ? 10#${n:-0} + 1 : ${RELEASE_AFTER:-0} + 1 ))
 result=$(mktemp -d "$work/result.XXXXXX")
 
 "${docker[@]}" build -t osyr-browser-build "$recipe"

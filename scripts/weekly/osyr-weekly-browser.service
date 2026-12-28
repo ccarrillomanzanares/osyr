@@ -1,0 +1,22 @@
+# OSYR — the browser's build of the Sunday night, in a unit of its own (docs/WEEKLY-BUILD.md, "The browser"). A systemd
+# USER unit of the build account; not installed by anything. scripts/weekly-build.py starts it and waits
+# (systemctl --user start --wait) and reads its result; never enabled, no timer.
+[Unit]
+Description=OSYR weekly build: OSYR Browser in rootless Podman
+Documentation=file://%h/osyr/docs/WEEKLY-BUILD.md
+# Stopping the weekly build stops this too
+PartOf=osyr-weekly-build.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/osyr
+# A fixed command: what to build comes from the state folder (a version and a number, both checked), never a command
+ExecStart=/usr/bin/python3 -I %h/osyr/scripts/weekly-build.py --browser-step
+# Podman's containers run in scopes of their own and outlive the unit's processes: removed by name
+ExecStopPost=/usr/bin/python3 -I %h/osyr/scripts/weekly-build.py --browser-cleanup
+TimeoutStartSec=4h
+TimeoutStopSec=5min
+Nice=10
+IOSchedulingClass=idle
+# NoNewPrivileges is NOT set here, only here: rootless Podman maps its user ids with newuidmap, a setuid program.
+# osyr-weekly-build.service keeps it.
