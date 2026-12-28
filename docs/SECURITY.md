@@ -2386,6 +2386,49 @@ yes, learns nothing: the handshake goes on without a certificate.
 - Any program of the person's can read the certificates' public facts (name, ID number) from an unlocked vault
   (`certificates`), as it can its site names (`list`).
 
+#### OSYR Browser (v0.77.0): the key stays in the vault
+
+What the paragraphs above say is about cog. OSYR Browser gets certificates another way
+([`FIREFOX-MAIN-PLAN.md`](FIREFOX-MAIN-PLAN.md), stage 4b), and there **the key never leaves the vault's process**.
+
+- **The module.** The browser loads `/usr/lib/osyr/libosyr-vault-pkcs11.so` (package `osyr-vault-pkcs11`, root's) by
+  its policy (`SecurityDevices`): a read-only token with no PIN that shows the valid RSA and EC (P-256, P-384, P-521)
+  certificates and their chains, public parts only, and offers RSA PKCS#1 v1.5, RSA-PSS and ECDSA. It holds no key
+  and no secret; each call is a line to the vault's socket. It runs inside the browser's main process, so it uses
+  fixed buffers, checks every length and reads the vault's answers as hostile input (fuzzed, with sanitizers).
+  Third-party modules load in the main process in this series (`security.utility_pkcs11_module_process.enabled` is
+  false and only a Nightly build has the other path; the policy engine refuses that name, so it is not locked). The
+  build check stops at a new browser series until this is looked at again.
+- **Who is served.** `certificate-tokens` and `certificate-sign` are answered only when the process at the other end
+  of the socket (`SO_PEERCRED`) is the person's OSYR Browser, its main process, by the browser link's own rule
+  (`browser_link.browser_process`: the root's program in `/usr/lib/osyr-browser`, started as the launcher starts it on
+  the person's profile). Anything else: `NOT_BROWSER`, logged.
+- **The questions.** The browser's own dialog names the site, for every new site (`security.default_personal_cert`
+  locked to "Ask Every Time"; its "remember" choice is "never" by default). Then, before the first signature with a
+  certificate, the vault's window asks with a random letter: which certificate, "the browser asks to sign in with
+  it", and as a hint, said to be one, the site of the tab in front. Both come before anything is signed, and after
+  the browser has verified the server's certificate: an untrusted server gets no question.
+- **How long.** A yes lasts for that certificate and that browser process, in the vault's memory only, until the
+  vault locks, the browser ends or 8 hours pass. A no (Esc) holds 60 seconds. At most 30 signatures a minute; only a
+  SHA-256, -384 or -512 digest (PKCS#1: its DigestInfo) is signed. Neither request keeps the vault unlocked: only the
+  person's key in the window counts as use.
+- **A locked vault** shows no token: the site gets no certificate, and nothing opens by itself. After `osyr passwords
+  unlock` the certificate appears with no restart.
+- **Logged** (`passwords.log`, fixed words): `certificate_allowed` (the certificate's short id), `certificate_signed`
+  (id, way, count), `certificate_refused` and a code. Never the site, the name or what was signed.
+
+**Known limits.**
+- The vault signs a digest it cannot read: a browser main process taken over could have a document signed, not only a
+  log-in, while a yes holds. With cog the same process held the key itself.
+- A program of the same person outside the assistant's guard can drive the browser (the accepted same-user limit).
+- The assistant cannot say yes: both questions are the browser's and the vault's own windows, not page content.
+- A site that is open keeps its own connections and session after the vault locks, as after any sign-in; only a new
+  TLS handshake needs a new signature.
+- While the vault's window is open the browser's network stands still (it signs on its network thread): at most 60
+  seconds, the time the window waits.
+- Esc at the vault's window fails that connection (the browser shows an error page) instead of going on without a
+  certificate.
+
 ### 14. The running system's settings (13 Dec 2026, released in v0.59.0)
 
 Written from [SECURITY-PLAN.md](SECURITY-PLAN.md) 4.2 to 4.8. These are the cheap settings: no new program, no new
