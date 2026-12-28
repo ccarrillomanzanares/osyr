@@ -5658,6 +5658,18 @@ fi
 # --- M7-mu end ---
 fi
 
+# --- [browser-grants] Permission each time (FIREFOX-MAIN-PLAN.md stage 3; UNVERIFIED: needs a real browser) -----------
+# By hand or to be automated, on an image with OSYR Browser:
+#  1. ask the chat to read a page: one question naming the site; Esc/no -> nothing read; yes -> read
+#  2. same request after a redirect, back/forward or a script navigation to another site: asked again
+#  3. PDF viewer, about:neterror, about:config: PAGE_NOT_READABLE, no question for the last two
+#  4. no content script in a tab never granted (the extension's inspector); injected after the yes
+#  5. Super+P fills a tab with no grant, and the assistant still cannot read it afterwards
+#  6. `osyr browser read` in the person's own terminal: no question; the same line run by the assistant: refused
+#  7. News open, Maps open, `osyr translate page`: each asks before reading
+#  8. the host survives the chat ending: no grant left; log out: none
+#  9. the vault and the chat are recognised while not dumpable (items 1 and 5 show it)
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

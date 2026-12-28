@@ -2997,6 +2997,20 @@ one above with no link followed and root's and writable by nobody else, the fold
 `osyr-firefox`'s, nothing mounted on or under it; links inside are removed, never followed. It says in the update log
 what it freed, or why it did not. The account `osyr-firefox` stays.
 
+**Stage 3: permission each time (FIREFOX-MAIN-PLAN.md, rulings of 28 December 2026; not released).** The setting
+`browser.engine.firefox` is gone. Where this section and section 1 below still speak of it, this paragraph wins.
+- **A grant** is tab + origin + request + kind (read or act; the tab list has its own). It is made only by the person's
+  keyboard yes to OSYR's own question in the chat (never voice, no "always", refused when unattended), lives only in the
+  link's memory, and ends with the request, on any change of origin in that tab, at log-out and after 10 minutes.
+- **The link refuses** every read, action and tab operation without one (`pages`, `ask`, `firefox`), whatever program
+  asks; opening an address needs none. It tells the chat, the person's own `osyr` command in a terminal and the vault
+  apart by the kernel and `/proc`; anything else is the assistant.
+- **The extension** declares no content script: it injects one into a tab only after a grant, or for the vault's fill.
+- **Known loss (ruling 8 and 5):** a program running as the same person, outside the assistant's shell guard, is not
+  stopped by this (it can pass for the person's own command). The vault's and the chat's processes are recognised by
+  name when the kernel hides their program.
+- Not verified on a real browser yet (`tests/vm-checks.sh`, section `[browser-grants]`).
+
 **Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
 Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser
 tools answer as they did before and nothing connects. What protects what when it is on:
