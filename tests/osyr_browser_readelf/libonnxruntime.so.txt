@@ -1,0 +1,177 @@
+
+Dynamic section at offset 0xa0e1b0 contains 34 entries:
+  Tag        Type                         Name/Value
+ 0x0000000000000001 (NEEDED)             Shared library: [libstdc++.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]
+ 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]
+ 0x0000000000000001 (NEEDED)             Shared library: [ld-linux-x86-64.so.2]
+ 0x000000000000000e (SONAME)             Library soname: [libonnxruntime.so.1]
+ 0x000000000000001d (RUNPATH)            Library runpath: [$]
+ 0x000000000000000c (INIT)               0x5e000
+ 0x000000000000000d (FINI)               0x8014cc
+ 0x0000000000000019 (INIT_ARRAY)         0x9eb380
+ 0x000000000000001b (INIT_ARRAYSZ)       4072 (bytes)
+ 0x000000000000001a (FINI_ARRAY)         0x9ec368
+ 0x000000000000001c (FINI_ARRAYSZ)       8 (bytes)
+ 0x000000006ffffef5 (GNU_HASH)           0x238
+ 0x0000000000000005 (STRTAB)             0x2350
+ 0x0000000000000006 (SYMTAB)             0x268
+ 0x000000000000000a (STRSZ)              10945 (bytes)
+ 0x000000000000000b (SYMENT)             24 (bytes)
+ 0x0000000000000003 (PLTGOT)             0xa0f410
+ 0x0000000000000002 (PLTRELSZ)           7248 (bytes)
+ 0x0000000000000014 (PLTREL)             RELA
+ 0x0000000000000017 (JMPREL)             0x5b510
+ 0x0000000000000007 (RELA)               0x5398
+ 0x0000000000000008 (RELASZ)             352632 (bytes)
+ 0x0000000000000009 (RELAENT)            24 (bytes)
+ 0x000000006ffffffc (VERDEF)             0x50d0
+ 0x000000006ffffffd (VERDEFNUM)          2
+ 0x000000000000001e (FLAGS)              BIND_NOW
+ 0x000000006ffffffb (FLAGS_1)            Flags: NOW
+ 0x000000006ffffffe (VERNEED)            0x5108
+ 0x000000006fffffff (VERNEEDNUM)         5
+ 0x000000006ffffff0 (VERSYM)             0x4e12
+ 0x000000006ffffff9 (RELACOUNT)          14578
+ 0x0000000000000000 (NULL)               0x0
+
+Version symbols section '.gnu.version' contains 351 entries:
+ Addr: 0x0000000000004e12  Offset: 0x00004e12  Link: 2 (.dynsym)
+  000:   0 (*local*)       3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)
+  004:   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   5 (GLIBCXX_3.4.20) 
+  008:   4 (GLIBCXX_3.4)   6 (GLIBCXX_3.4.26)    4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)
+  00c:   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   8 (GLIBC_2.14)    9 (GLIBCXX_3.4.11) 
+  010:   a (GLIBC_2.3.3)   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   c (GLIBC_2.33) 
+  014:   6 (GLIBCXX_3.4.26)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  018:   6 (GLIBCXX_3.4.26)    d (CXXABI_1.3.9)   1 (*global*)      6 (GLIBCXX_3.4.26) 
+  01c:   4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)
+  020:   3 (GLIBCXX_3.4.21)    e (GLIBC_2.29)    b (GLIBC_2.2.5)   b (GLIBC_2.2.5)
+  024:   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  028:   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   e (GLIBC_2.29)    f (GLIBC_2.32) 
+  02c:   6 (GLIBCXX_3.4.26)    3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  030:   b (GLIBC_2.2.5)  10 (GLIBC_2.34)    b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  034:   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)
+  038:   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)  11 (GLIBCXX_3.4.15) 
+  03c:   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)   1 (*global*)   
+  040:   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    7 (GLIBC_2.2.5)
+  044:   3 (GLIBCXX_3.4.21)    6 (GLIBCXX_3.4.26)    4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  048:   b (GLIBC_2.2.5)  10 (GLIBC_2.34)   12 (CXXABI_1.3)   13 (GLIBC_2.6)  
+  04c:   b (GLIBC_2.2.5)  14 (GLIBC_2.4)     3 (GLIBCXX_3.4.21)    6 (GLIBCXX_3.4.26) 
+  050:  10 (GLIBC_2.34)   10 (GLIBC_2.34)    6 (GLIBCXX_3.4.26)    b (GLIBC_2.2.5)
+  054:   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)
+  058:  10 (GLIBC_2.34)    3 (GLIBCXX_3.4.21)   15 (CXXABI_1.3.7)  16 (GLIBC_2.17) 
+  05c:   4 (GLIBCXX_3.4)  12 (CXXABI_1.3)    e (GLIBC_2.29)    3 (GLIBCXX_3.4.21) 
+  060:   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)  10 (GLIBC_2.34)    4 (GLIBCXX_3.4)
+  064:   4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)  17 (GLIBCXX_3.4.9)   7 (GLIBC_2.2.5)
+  068:   4 (GLIBCXX_3.4)   9 (GLIBCXX_3.4.11)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  06c:   1 (*global*)      b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)   17 (GLIBCXX_3.4.9)
+  070:   9 (GLIBCXX_3.4.11)    4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)  18 (GLIBC_2.27) 
+  074:   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)
+  078:   b (GLIBC_2.2.5)  19 (GLIBCXX_3.4.29)    4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21) 
+  07c:  17 (GLIBCXX_3.4.9)  1a (CXXABI_1.3.5)   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)
+  080:  1b (GLIBC_2.3)     4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  084:   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  088:  17 (GLIBCXX_3.4.9)   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)  1c (GCC_4.0.0)  
+  08c:   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)  1c (GCC_4.0.0)  
+  090:   4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)
+  094:   3 (GLIBCXX_3.4.21)    7 (GLIBC_2.2.5)   b (GLIBC_2.2.5)  12 (CXXABI_1.3) 
+  098:   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  09c:   3 (GLIBCXX_3.4.21)    9 (GLIBCXX_3.4.11)   1d (GLIBC_2.3)    1e (GCC_3.0)    
+  0a0:   3 (GLIBCXX_3.4.21)   1f (GLIBC_2.16)    4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  0a4:   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  0a8:   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  0ac:  20 (GLIBCXX_3.4.30)    4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  0b0:   3 (GLIBCXX_3.4.21)   10 (GLIBC_2.34)    3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21) 
+  0b4:   3 (GLIBCXX_3.4.21)   21 (CXXABI_1.3.11)   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21) 
+  0b8:   3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  0bc:   9 (GLIBCXX_3.4.11)    b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)
+  0c0:   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21)    7 (GLIBC_2.2.5)
+  0c4:   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)  22 (GLIBCXX_3.4.19) 
+  0c8:   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)
+  0cc:   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   6 (GLIBCXX_3.4.26)   23 (GLIBCXX_3.4.18) 
+  0d0:   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)
+  0d4:   b (GLIBC_2.2.5)  17 (GLIBCXX_3.4.9)   b (GLIBC_2.2.5)   9 (GLIBCXX_3.4.11) 
+  0d8:   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  0dc:   7 (GLIBC_2.2.5)  24 (GLIBCXX_3.4.22)    b (GLIBC_2.2.5)  25 (GLIBCXX_3.4.17) 
+  0e0:   3 (GLIBCXX_3.4.21)    e (GLIBC_2.29)    3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  0e4:   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)
+  0e8:  18 (GLIBC_2.27)    b (GLIBC_2.2.5)  10 (GLIBC_2.34)    4 (GLIBCXX_3.4)
+  0ec:   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  0f0:   9 (GLIBCXX_3.4.11)    7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  0f4:   f (GLIBC_2.32)    4 (GLIBCXX_3.4)   c (GLIBC_2.33)   10 (GLIBC_2.34) 
+  0f8:   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    7 (GLIBC_2.2.5)   b (GLIBC_2.2.5)
+  0fc:   b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)   6 (GLIBCXX_3.4.26) 
+  100:   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  104:   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  108:  12 (CXXABI_1.3)    7 (GLIBC_2.2.5)   7 (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  10c:   7 (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)   18 (GLIBC_2.27)    b (GLIBC_2.2.5)
+  110:  22 (GLIBCXX_3.4.19)    6 (GLIBCXX_3.4.26)   11 (GLIBCXX_3.4.15)    3 (GLIBCXX_3.4.21) 
+  114:   4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)  17 (GLIBCXX_3.4.9)   4 (GLIBCXX_3.4)
+  118:   6 (GLIBCXX_3.4.26)    3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)  23 (GLIBCXX_3.4.18) 
+  11c:   7 (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)
+  120:   4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)   1 (*global*)   
+  124:   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)
+  128:   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)  19 (GLIBCXX_3.4.29)    7 (GLIBC_2.2.5)
+  12c:   4 (GLIBCXX_3.4)   c (GLIBC_2.33)    4 (GLIBCXX_3.4)   b (GLIBC_2.2.5)
+  130:   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)   6 (GLIBCXX_3.4.26)   10 (GLIBC_2.34) 
+  134:   b (GLIBC_2.2.5)   7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)   3 (GLIBCXX_3.4.21) 
+  138:   4 (GLIBCXX_3.4)   4 (GLIBCXX_3.4)  10 (GLIBC_2.34)    7 (GLIBC_2.2.5)
+  13c:   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)  21 (CXXABI_1.3.11)  26 (GLIBCXX_3.4.14) 
+  140:   4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   b (GLIBC_2.2.5)  10 (GLIBC_2.34) 
+  144:   3 (GLIBCXX_3.4.21)    4 (GLIBCXX_3.4)   7 (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  148:   6 (GLIBCXX_3.4.26)    b (GLIBC_2.2.5)   1 (*global*)      b (GLIBC_2.2.5)
+  14c:   7 (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21) 
+  150:   3 (GLIBCXX_3.4.21)    7 (GLIBC_2.2.5)   b (GLIBC_2.2.5)   b (GLIBC_2.2.5)
+  154:   3 (GLIBCXX_3.4.21)    1 (*global*)      7 (GLIBC_2.2.5)   4 (GLIBCXX_3.4)
+  158:   b (GLIBC_2.2.5)   3 (GLIBCXX_3.4.21)    3 (GLIBCXX_3.4.21)   17 (GLIBCXX_3.4.9)
+  15c:   2 (VERS_1.22.0)   2 (VERS_1.22.0)   2 (VERS_1.22.0)
+
+Version definition section '.gnu.version_d' contains 2 entries:
+ Addr: 0x00000000000050d0  Offset: 0x000050d0  Link: 3 (.dynstr)
+  000000: Rev: 1  Flags: BASE  Index: 1  Cnt: 1  Name: libonnxruntime.so.1
+  0x001c: Rev: 1  Flags: none  Index: 2  Cnt: 1  Name: VERS_1.22.0
+
+Version needs section '.gnu.version_r' contains 5 entries:
+ Addr: 0x0000000000005108  Offset: 0x00005108  Link: 3 (.dynstr)
+  000000: Version: 1  File: libgcc_s.so.1  Cnt: 2
+  0x0010:   Name: GCC_3.0  Flags: none  Version: 30
+  0x0020:   Name: GCC_4.0.0  Flags: none  Version: 28
+  0x0030: Version: 1  File: ld-linux-x86-64.so.2  Cnt: 1
+  0x0040:   Name: GLIBC_2.3  Flags: none  Version: 27
+  0x0050: Version: 1  File: libc.so.6  Cnt: 11
+  0x0060:   Name: GLIBC_2.16  Flags: none  Version: 31
+  0x0070:   Name: GLIBC_2.3  Flags: none  Version: 29
+  0x0080:   Name: GLIBC_2.17  Flags: none  Version: 22
+  0x0090:   Name: GLIBC_2.4  Flags: none  Version: 20
+  0x00a0:   Name: GLIBC_2.6  Flags: none  Version: 19
+  0x00b0:   Name: GLIBC_2.34  Flags: none  Version: 16
+  0x00c0:   Name: GLIBC_2.32  Flags: none  Version: 15
+  0x00d0:   Name: GLIBC_2.33  Flags: none  Version: 12
+  0x00e0:   Name: GLIBC_2.2.5  Flags: none  Version: 11
+  0x00f0:   Name: GLIBC_2.3.3  Flags: none  Version: 10
+  0x0100:   Name: GLIBC_2.14  Flags: none  Version: 8
+  0x0110: Version: 1  File: libm.so.6  Cnt: 3
+  0x0120:   Name: GLIBC_2.27  Flags: none  Version: 24
+  0x0130:   Name: GLIBC_2.29  Flags: none  Version: 14
+  0x0140:   Name: GLIBC_2.2.5  Flags: none  Version: 7
+  0x0150: Version: 1  File: libstdc++.so.6  Cnt: 19
+  0x0160:   Name: GLIBCXX_3.4.14  Flags: none  Version: 38
+  0x0170:   Name: GLIBCXX_3.4.17  Flags: none  Version: 37
+  0x0180:   Name: GLIBCXX_3.4.22  Flags: none  Version: 36
+  0x0190:   Name: GLIBCXX_3.4.18  Flags: none  Version: 35
+  0x01a0:   Name: GLIBCXX_3.4.19  Flags: none  Version: 34
+  0x01b0:   Name: CXXABI_1.3.11  Flags: none  Version: 33
+  0x01c0:   Name: GLIBCXX_3.4.30  Flags: none  Version: 32
+  0x01d0:   Name: CXXABI_1.3.5  Flags: none  Version: 26
+  0x01e0:   Name: GLIBCXX_3.4.29  Flags: none  Version: 25
+  0x01f0:   Name: GLIBCXX_3.4.9  Flags: none  Version: 23
+  0x0200:   Name: CXXABI_1.3.7  Flags: none  Version: 21
+  0x0210:   Name: CXXABI_1.3  Flags: none  Version: 18
+  0x0220:   Name: GLIBCXX_3.4.15  Flags: none  Version: 17
+  0x0230:   Name: CXXABI_1.3.9  Flags: none  Version: 13
+  0x0240:   Name: GLIBCXX_3.4.11  Flags: none  Version: 9
+  0x0250:   Name: GLIBCXX_3.4.26  Flags: none  Version: 6
+  0x0260:   Name: GLIBCXX_3.4.20  Flags: none  Version: 5
+  0x0270:   Name: GLIBCXX_3.4  Flags: none  Version: 4
+  0x0280:   Name: GLIBCXX_3.4.21  Flags: none  Version: 3

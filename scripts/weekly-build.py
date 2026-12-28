@@ -36,6 +36,7 @@ Exit: 0 built and booted (also: a dry run with nothing that would refuse), 1 fai
 import argparse
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -46,6 +47,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("OSYR_WEEKLY_STATE", os.path.expanduser("~/.local/state/osyr-weekly"))
@@ -70,6 +72,54 @@ GLOBAL_PATCH_DIR = 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/h
 _spec = importlib.util.spec_from_file_location("weekly_review", os.path.join(ROOT, "scripts", "weekly-review.py"))
 review_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(review_mod)
+
+
+def reachable(url):
+    """Whether the server has the file (a HEAD; our own name, as Cloudflare refuses urllib's)."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "osyr-weekly/1"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def browser_file_problems(tree, dl_dir, offline=False, reach=reachable):
+    """OSYR Browser's two pinned files (package/osyr-browser) are not built by Buildroot: each must be in the download
+    folder with its sha256, or on the server. A line for each that is neither, so that no build starts that would
+    stop for it hours later."""
+    pkg = os.path.join(tree, "package", "osyr-browser")
+    try:
+        with open(os.path.join(tree, "configs", DEFCONFIG)) as fh:
+            if "\nBR2_PACKAGE_OSYR_BROWSER=y\n" not in "\n" + fh.read():
+                return []
+    except OSError:
+        return []
+    try:
+        with open(os.path.join(pkg, "osyr-browser.mk")) as fh:
+            mk = fh.read()
+        with open(os.path.join(pkg, "osyr-browser.hash")) as fh:
+            pins = {f[2]: f[1] for f in (line.split() for line in fh) if len(f) == 3 and f[0] == "sha256"}
+        var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE|SITE) = (\S+)$", mk, re.M))
+        stem = f"osyr-browser-{var['MOZILLA_VERSION']}-{var['RELEASE']}"
+        names = [(n, pins[n]) for n in (stem + ".tar.xz", stem + ".json")]
+    except (OSError, KeyError) as e:
+        return [f"OSYR Browser: package/osyr-browser cannot be read ({type(e).__name__}: {e})"]
+    out = []
+    for name, want in names:
+        path = os.path.join(dl_dir, "osyr-browser", name)
+        try:
+            with open(path, "rb") as fh:
+                if hashlib.file_digest(fh, "sha256").hexdigest() == want:
+                    continue
+            there = "has another sha256"
+        except OSError:
+            there = "is not there"
+        url = f"{var.get('SITE')}/{name}"
+        if offline or not reach(url):
+            out.append(f"OSYR Browser: {path} {there} and {url} {'was not asked (offline)' if offline else 'cannot be reached'}"
+                       f": put the recipe's file in that folder")
+    return out
 
 
 class Stopped(Exception):
@@ -818,6 +868,8 @@ class Job:
         if subprocess.run(["git", "-C", self.br, "status", "--porcelain"], capture_output=True,
                           text=True).stdout.strip():
             why.append("build/buildroot has local changes")
+        why += browser_file_problems(self.tree, os.environ.get("BR2_DL_DIR") or os.path.join(self.br, "dl"),
+                                     self.a.offline)
         free = review_mod.free_gb(self.build)
         if free < MIN_FREE_GB:
             why.append(f"only {free:.0f} GB free (at least {MIN_FREE_GB:.0f})")
