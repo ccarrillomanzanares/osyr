@@ -1705,6 +1705,9 @@ rm -rf $CB $HOME/.local/share/falken/other-browser/profile/user.js
 # under a popup is hidden (the assistant acts on the popup); a tab whose own page closes itself ends.
 # Two sites (127.0.0.1 and localhost) so that the popup is cross-site, as Google's is.
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+# (cog's own checks: with OSYR Browser in the image "the browser" is that one, so these sections say which they
+# mean, as cog's address prompt and its tab bar do; their commands run in the foreground, as the person's own)
+export OSYR_BROWSER_KEEP=cog
 mkdir -p /tmp/fbp
 cat > /tmp/fbp/opener.html <<'HTML'
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Popup test</title></head><body>
@@ -1889,6 +1892,7 @@ sleep 1; osyr browser open http://127.0.0.1:8768/ --json >/dev/null
 fbwait fbptext_has 'jxl=' ; fbwait fbptext_has 'avif='
 for f in avif jxl; do fbptext | grep -q "$f=yes" && pass engine-shows-$f || fail engine-shows-$f "$(fbptext | head -c 200)"; done
 osyr browser tabs --close 1 --json >/dev/null; kill $FBISRV 2>/dev/null
+unset OSYR_BROWSER_KEEP
 
 # --- [browser-title] The window's site is the page's own, across sites (20 Dec 2026) ------------------------------
 # The owner's laptop, v0.67.0: "gmail.com | Log in to Contabo": the site was the address last asked for while the page
@@ -1896,6 +1900,7 @@ osyr browser tabs --close 1 --json >/dev/null; kill $FBISRV 2>/dev/null
 # "[site] title" from the address the view has committed. Two sites (127.0.0.1 and localhost): after every step the
 # title's site, the host the page itself says it was served from (its title), and browser.read's address agree.
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export OSYR_BROWSER_KEEP=cog
 cat > /tmp/fbt-server.py <<'PY'
 import http.server, sys
 port = int(sys.argv[1])
@@ -1925,12 +1930,12 @@ def walk(n):
     if n.get("app_id") == "falken-browser.t%s" % sys.argv[1]: print(n.get("name")); return True
     return any(walk(c) for c in n.get("nodes", []) + n.get("floating_nodes", []))
 walk(json.load(sys.stdin))' "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["current"][1:])' "/run/user/$(id -u)/falken/browser/tabs.json" 2>/dev/null)"; }
-ftread() { timeout 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["url"]' 2>/dev/null; }
+ftread() { timeout --foreground 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["url"]' 2>/dev/null; }
 # (one page and its site agree: "[<host> (not secure)] Page <P> at <host>", and browser.read's address on that host)
 ftagree() { n=$(ftname); u=$(ftread); h=$(echo "$u" | sed -E 's#^https?://([^/:]+).*#\1#')
     [ "$n" = "[$h (not secure)] Page $1 at $h" ] && [ "$h" = "$2" ]; }
 ftstep() {  # name, page, host, the command
-    c=$1 pg=$2 hs=$3; shift 3; timeout 90 "$@" --json >/dev/null 2>&1
+    c=$1 pg=$2 hs=$3; shift 3; timeout --foreground 90 "$@" --json >/dev/null 2>&1
     fbw=0; while [ $fbw -lt 60 ] && ! ftagree "$pg" "$hs"; do sleep 1; fbw=$((fbw+1)); done
     ftagree "$pg" "$hs" && pass "title-$c" || fail "title-$c" "title=[$(ftname)] read=$(ftread) want Page $pg at $hs"; }
 # (a web process cut from the browser's display says so in the engine log: counted before and after the section)
@@ -1945,7 +1950,7 @@ ftstep open-a-again A 127.0.0.1 osyr browser open http://127.0.0.1:8801/
 ftstep back-across-redirect B localhost osyr browser back
 ftstep open-a-before-slow A 127.0.0.1 osyr browser open http://127.0.0.1:8801/
 # While an answer is on its way from another site the window still names the page on show (not the one asked for)
-(timeout 60 osyr browser open http://localhost:8802/slow --json >/dev/null 2>&1 &)
+(timeout --foreground 60 osyr browser open http://localhost:8802/slow --json >/dev/null 2>&1 &)
 sleep 3
 ftagree A 127.0.0.1 && pass title-while-loading-another-site || fail title-while-loading-another-site "title=[$(ftname)] read=$(ftread)"
 fbw=0; while [ $fbw -lt 60 ] && ! ftagree B localhost; do sleep 1; fbw=$((fbw+1)); done
@@ -1957,11 +1962,12 @@ ftagree B localhost && pass title-after-slow-answer || fail title-after-slow-ans
 [ "$(ftcut)" -le "${ftcut0:-0}" ] 2>/dev/null && pass title-engine-display-kept \
     || fail title-engine-display-kept "$(grep -E 'invalid object|Failed to bind wl_compositor' "$HOME/.local/state/falken/browser-engine.err" | tail -1)"
 # A tab closed by number goes
-ftn=$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')
-timeout 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2
-[ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = "$((ftn - 1))" ] && pass title-tab-closes \
-    || fail title-tab-closes "$(timeout 60 osyr browser tabs --json | tail -c 300)"
+ftn=$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')
+timeout --foreground 60 osyr browser tabs --close "$ftn" --json >/dev/null 2>&1; sleep 2
+[ "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = "$((ftn - 1))" ] && pass title-tab-closes \
+    || fail title-tab-closes "$(timeout --foreground 60 osyr browser tabs --json | tail -c 300)"
 kill $FTSA $FTSB 2>/dev/null
+unset OSYR_BROWSER_KEEP
 
 # --- [browser-tabs] Tabs: the one on show, two at once, a busy page, an address on its way (20 Dec 2026) ----------
 # The owner's laptop: the assistant read a tab the person had left (sway focus), two opens with --new-tab at once
@@ -1971,6 +1977,7 @@ kill $FTSA $FTSB 2>/dev/null
 # own tab bar (BROWSER-PLAN section 14) workspace 2 shows one tab and the others wait in sway's scratchpad: the
 # person changes tab with the bar's keys (falken-tabbar --send N, the N-th tab of the bar, in opening order).
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export OSYR_BROWSER_KEEP=cog
 cat > /tmp/fbtabs-server.py <<'PY'
 import http.server, socket, sys, threading
 held = []
@@ -2000,11 +2007,11 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8803), H).serve_forever()
 PY
 python3 /tmp/fbtabs-server.py >/dev/null 2>&1 & FTBS=$!
 sleep 1
-ftbclose() { for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
-    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
+ftbclose() { for k in $(seq 1 "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout --foreground 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
 ftbclose
-timeout 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/tmp/fbtabs.a 2>&1 & FTB1=$!
-timeout 120 osyr browser open http://127.0.0.1:8803/form --new-tab --json >/tmp/fbtabs.b 2>&1 & FTB2=$!
+timeout --foreground 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/tmp/fbtabs.a 2>&1 & FTB1=$!
+timeout --foreground 120 osyr browser open http://127.0.0.1:8803/form --new-tab --json >/tmp/fbtabs.b 2>&1 & FTB2=$!
 wait $FTB1 $FTB2
 ftbwin() { swaymsg -t get_tree | python3 -c 'import json,sys
 out=[]
@@ -2029,7 +2036,7 @@ print(ids.index([int(a.split(".t")[1]) for a, n, l in w if sys.argv[1] in n][0])
     ftbn=0; while [ $ftbn -lt 10 ] && ! ftbws | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["2"] == [sys.argv[1]] else 1)' "$(ftbapp "$1")"; do sleep 0.5; ftbn=$((ftbn+1)); done; sleep 0.5; }
 ftbapp() { ftbwin | python3 -c 'import json,sys; print([a for a, n, l in json.load(sys.stdin) if sys.argv[1] in n][0])' "$1"; }
 ftbname() { ftbwin | python3 -c 'import json,sys; print([n for a, n, l in json.load(sys.stdin) if a == sys.argv[1]][0])' "$1"; }
-ftbt=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
+ftbt=$(timeout --foreground 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
 [ "$(wj 'd.get("ok")' </tmp/fbtabs.a)" = True ] && [ "$(wj 'd.get("ok")' </tmp/fbtabs.b)" = True ] \
     && [ "$(ftbwin | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')" = 2 ] && echo "$ftbt" | grep -q "Tab a" \
     && echo "$ftbt" | grep -q "Tab form" && pass tabs-two-at-once || fail tabs-two-at-once "$ftbt $(ftbwin) $(tail -c 200 /tmp/fbtabs.a /tmp/fbtabs.b)"
@@ -2061,40 +2068,43 @@ ftbp && tail -c +"$((ftbl0 + 1))" "$ftblog" 2>/dev/null | grep -qF "a new tab's 
     || fail tabs-late-window-placed-by-the-watcher "$(ftbws) focused $(ftbfocus) [set up: $(printf '%s' "$ftbset" | tail -c 300)] $(tail -c 300 "$ftblog" 2>&1)"
 swaymsg 'workspace number 2' >/dev/null; sleep 1
 # The person shows the other tab with the bar: the assistant reads that one, and its numbers are not used on another page
-ftbnums=$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
+ftbnums=$(timeout --foreground 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')
 ftbshow 'Tab a'
 # (read once: a second read in the FAIL line would bind the numbers to that page and spoil the next check)
-ftbr=$(timeout 60 osyr browser read --json)
+ftbr=$(timeout --foreground 60 osyr browser read --json)
 [ "$(echo "$ftbr" | wj 'd["data"]["title"]')" = "Tab a" ] && pass tabs-read-the-focused \
     || fail tabs-read-the-focused "$(echo "$ftbr" | tail -c 200) $(ftbws)"
 ftbshow 'Tab form'
-ftbf=$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json)
+ftbf=$(timeout --foreground 60 osyr browser fill 1 shoes --json)
 # (meaningful only when the read before was of the other tab: else that read bound the numbers to this very page)
 # (when the read before was not of 'Tab a', or 'Tab form' is not the one on show now, the scene is wrong, not the rule:
 # the FAIL line says so, with where the windows are)
 ftbfs=$(ftbws)
 [ "$(echo "$ftbf" | jcode)" = NO_SUCH_ITEM ] && pass tabs-number-not-on-an-unread-tab \
     || fail tabs-number-not-on-an-unread-tab "$ftbf (the read before: $(echo "$ftbr" | wj 'd["data"]["title"]' 2>&1); on show: $ftbfs, 'Tab form' is $(ftbapp 'Tab form' 2>&1)$([ "$(echo "$ftbr" | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab a" ] || echo '; SCENE WRONG: the read was not of the other tab, see tabs-read-the-focused'))"
-timeout 60 osyr browser read --json >/dev/null
-[ "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | jcode)" = OK ] && pass tabs-number-after-read \
-    || fail tabs-number-after-read "$(FALKEN_TYPED=shoes timeout 60 osyr browser fill 1 shoes --json | tail -c 200)"
+timeout --foreground 60 osyr browser read --json >/dev/null
+# (words no chat saw the person type are asked first: answered yes with the question's token)
+ftbf=$(timeout --foreground 60 osyr browser fill 1 shoes --json)
+ftbtok=$(echo "$ftbf" | wj 'd.get("confirm") or ""' 2>/dev/null)
+[ -n "$ftbtok" ] && ftbf=$(timeout --foreground 60 osyr browser fill 1 shoes --confirm "$ftbtok" --json)
+[ "$(echo "$ftbf" | jcode)" = OK ] && pass tabs-number-after-read || fail tabs-number-after-read "$(echo "$ftbf" | tail -c 200)"
 # The numbers stay the ones they were when the person changes tab with the bar
 falken-tabbar --send left >/dev/null 2>&1; sleep 1
-[ "$(timeout 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')" = "$ftbnums" ] && pass tabs-numbers-kept \
-    || fail tabs-numbers-kept "$ftbnums / $(timeout 60 osyr browser tabs --json | tail -c 300)"
+[ "$(timeout --foreground 60 osyr browser tabs --json | wj '[t["title"] for t in d["data"]["tabs"]]')" = "$ftbnums" ] && pass tabs-numbers-kept \
+    || fail tabs-numbers-kept "$ftbnums / $(timeout --foreground 60 osyr browser tabs --json | tail -c 300)"
 # Both shown by hand (a window taken out of the scratchpad); the next tab that opens is again the only one on show
 swaymsg "[app_id=\"^$(ftbapp 'Tab a')\$\"]" move container to workspace number 2, floating disable >/dev/null 2>&1
-timeout 120 osyr browser open http://127.0.0.1:8803/busy --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8803/busy --new-tab --json >/dev/null 2>&1
 ftbw=$(ftbws); echo "$ftbw" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if len(d["2"]) == 1 and len(d["__i3_scratch"]) == 2 else 1)' \
     && pass tabs-one-on-show-again || fail tabs-one-on-show-again "$ftbw"
 # A page whose own script keeps it busy 4 s at a time is still read
-ftbok=0; for i in 1 2 3; do [ "$(timeout 120 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab busy" ] && ftbok=$((ftbok+1)); done
-[ "$ftbok" = 3 ] && pass tabs-busy-page-read || fail tabs-busy-page-read "$ftbok/3 $(timeout 120 osyr browser read --json | tail -c 200)"
+ftbok=0; for i in 1 2 3; do [ "$(timeout --foreground 120 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)" = "Tab busy" ] && ftbok=$((ftbok+1)); done
+[ "$ftbok" = 3 ] && pass tabs-busy-page-read || fail tabs-busy-page-read "$ftbok/3 $(timeout --foreground 120 osyr browser read --json | tail -c 200)"
 ftbclose
 # A load to a site that never answers: the window's title and Ctrl+L keep the site of the page on show
-timeout 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8803/a --new-tab --json >/dev/null 2>&1
 ftbt1=$(ftbapp 'Tab a')
-(timeout 60 osyr browser open http://localhost:8804/never --json >/dev/null 2>&1 &)
+(timeout --foreground 60 osyr browser open http://localhost:8804/never --json >/dev/null 2>&1 &)
 sleep 4
 [ "$(ftbname "$ftbt1")" = "[127.0.0.1 (not secure)] Tab a" ] && pass tabs-title-keeps-site-while-loading \
     || fail tabs-title-keeps-site-while-loading "$(ftbname "$ftbt1")"
@@ -2106,14 +2116,15 @@ echo "$ftbmenu" | grep -q '127.0.0.1 (not secure)   Open or search:' && pass tab
 wtype -k Escape; sleep 1
 ftbclose
 # A blank popup a page wrote a form into, then sent to a site that never answers: its address is never that site
-timeout 120 osyr browser open http://127.0.0.1:8803/evil --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8803/evil --new-tab --json >/dev/null 2>&1
 swaymsg "[app_id=\"^$(ftbapp 'Tab evil')\$\"]" focus >/dev/null; sleep 1; wtype -k space; sleep 4
-ftbr=$(timeout 60 osyr browser read --json)
+ftbr=$(timeout --foreground 60 osyr browser read --json)
 ftbu=$(echo "$ftbr" | wj 'd["data"]["url"]' 2>/dev/null)
 echo "$ftbr" | wj 'd["data"]["text"]' 2>/dev/null | grep -q 'Bank sign in' && [ -n "$ftbu" ] && ! echo "$ftbu" | grep -q 8804 \
     && pass tabs-popup-address-not-on-its-way || fail tabs-popup-address-not-on-its-way "$(echo "$ftbr" | tail -c 300)"
 ftbclose
 kill $FTBS 2>/dev/null
+unset OSYR_BROWSER_KEEP
 
 # --- [browser-bar] The browser's own tab bar (falken-tabbar, BROWSER-PLAN section 14, 20 Dec 2026) -----------------
 # A layer-shell bar over workspace 2 when the browser has a tab: one tab on show, the others in the scratchpad. Keys
@@ -2121,6 +2132,7 @@ kill $FTBS 2>/dev/null
 # the assistant on the tab on show, a close, the bar started again; the strip (pin, a tab not loaded, a click that
 # loads it, unpin, a damaged file). Every wait is bounded.
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+export OSYR_BROWSER_KEEP=cog
 cat > /tmp/fbbar-server.py <<'PY'
 import http.server
 class H(http.server.BaseHTTPRequestHandler):
@@ -2149,8 +2161,8 @@ http.server.ThreadingHTTPServer(("127.0.0.1", 8805), H).serve_forever()
 PY
 python3 /tmp/fbbar-server.py >/dev/null 2>&1 & FBBS=$!
 sleep 1
-fbbclose() { for k in $(seq 1 "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
-    timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
+fbbclose() { for k in $(seq 1 "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0)"); do
+    timeout --foreground 60 osyr browser tabs --close 1 --json >/dev/null 2>&1; done; }
 fbbws() { swaymsg -t get_tree | python3 -c 'import json,sys
 out={"2": [], "__i3_scratch": [], "other": []}
 def walk(n, ws):
@@ -2167,7 +2179,7 @@ fbbwait() { n=$1 w=$2; shift 2; i=0; while [ $i -lt $n ]; do "$@" 2>/dev/null | 
 fbbclose
 pgrep -f '^falken-tabbar --bar' >/dev/null && pass bar-running || fail bar-running "$(pgrep -af falken-tabbar)"
 swaymsg 'workspace number 1' >/dev/null; sleep 1; fbby1=$(fbby 1)
-timeout 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
 swaymsg 'workspace number 2' >/dev/null
 fbbwait 20 "Bar one" fbbshown; i=0; while [ $i -lt 20 ] && [ "$(fbby 2)" -le "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
 fbby2=$(fbby 2)
@@ -2175,13 +2187,13 @@ fbby2=$(fbby 2)
 swaymsg 'workspace number 1' >/dev/null; i=0; while [ $i -lt 20 ] && [ "$(fbby 1)" != "$fbby1" ]; do sleep 0.5; i=$((i+1)); done
 [ "$(fbby 1)" = "$fbby1" ] && pass bar-not-on-other-workspaces || fail bar-not-on-other-workspaces "$(fbby 1) / $fbby1"
 swaymsg 'workspace number 2' >/dev/null; sleep 1
-timeout 120 osyr browser open http://127.0.0.1:8805/two --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/two --new-tab --json >/dev/null 2>&1
 fbbwait 20 "Bar two" fbbshown && [ "$(fbbws | wj 'len(d["__i3_scratch"])')" = 1 ] && pass bar-new-tab-hides-before \
     || fail bar-new-tab-hides-before "$(fbbws)"
 # Super+Left: the tab before, and the assistant reads it; Ctrl+Tab in cog (patch 0005): the next
 wtype -M logo -k Left -m logo
-fbbwait 20 "Bar one" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
-    && pass bar-key-switch-and-read || fail bar-key-switch-and-read "$(fbbshown) $(timeout 60 osyr browser read --json | tail -c 200)"
+fbbwait 20 "Bar one" fbbshown && [ "$(timeout --foreground 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
+    && pass bar-key-switch-and-read || fail bar-key-switch-and-read "$(fbbshown) $(timeout --foreground 60 osyr browser read --json | tail -c 200)"
 wtype -M ctrl -k Tab -m ctrl
 fbbwait 20 "Bar two" fbbshown && pass bar-cog-ctrl-tab || fail bar-cog-ctrl-tab "$(fbbshown)"
 # A click on the first tab (the left of the bar, low in row 1 while the address line is off: 10 px above workspace 2,
@@ -2189,7 +2201,7 @@ fbbwait 20 "Bar two" fbbshown && pass bar-cog-ctrl-tab || fail bar-cog-ctrl-tab 
 fbbx=$(swaymsg -t get_workspaces | python3 -c 'import json,sys; print([w["rect"]["x"] for w in json.load(sys.stdin) if w["name"] == "2"][0] + 20)')
 swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
 swaymsg 'seat - cursor release button1' >/dev/null
-fbbwait 20 "Bar one" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
+fbbwait 20 "Bar one" fbbshown && [ "$(timeout --foreground 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar one" ] \
     && pass bar-click-switch-and-read || fail bar-click-switch-and-read "$(fbbshown)"
 # Super+Shift+O: the address line (one row more, remembered); again: gone
 fbba=$(fbby 2); wtype -M logo -M shift -k o -m shift -m logo
@@ -2210,15 +2222,15 @@ fbbt=$(fbbws | wj '[a for a, n in d["2"]][0].split(".")[1]'); fbbd=$XDG_RUNTIME_
 # assistant's tab though it has the focus)
 foot -a "falken-browser.$fbbt" -T '[bank.com] Sign in' sh -c 'sleep 60' >/dev/null 2>&1 & FBBF=$!
 fbbwait 20 "bank.com" fbbws; sleep 2
-fbbr=$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)
+fbbr=$(timeout --foreground 60 osyr browser read --json | wj 'd["data"]["title"]' 2>/dev/null)
 fbbs=$(fbbws)
 echo "$fbbs" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(n == "[bank.com] Sign in" for a, n in d["2"]) else 1)' \
     && [ "$fbbr" = "Bar one" ] && ! fbbshown | grep -qF "Bar one" && pass bar-stranger-window-not-a-tab \
     || fail bar-stranger-window-not-a-tab "$fbbr $fbbs"
 kill $FBBF 2>/dev/null; sleep 1
-timeout 60 osyr browser open http://127.0.0.1:8805/opener --json >/dev/null 2>&1
+timeout --foreground 60 osyr browser open http://127.0.0.1:8805/opener --json >/dev/null 2>&1
 # (the page with its button first: without KVM the open's own wait can end before it is there)
-i=0; while [ $i -lt 60 ] && [ "$(timeout 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["title"]' 2>/dev/null)" != "Bar opener" ]; do sleep 1; i=$((i+1)); done
+i=0; while [ $i -lt 60 ] && [ "$(timeout --foreground 60 osyr browser read --json 2>/dev/null | wj 'd["data"]["title"]' 2>/dev/null)" != "Bar opener" ]; do sleep 1; i=$((i+1)); done
 swaymsg "[app_id=\"^falken-browser\\.$fbbt\$\"] focus" >/dev/null 2>&1; sleep 1; wtype -k space
 # (the popup is named at once, its address once it has committed: without KVM some seconds later)
 i=0; while [ $i -lt 80 ] && ! grep -qxF -- 'address http://127.0.0.1:8805/signin?client=x' "$fbbd/$fbbt" 2>/dev/null; do
@@ -2229,7 +2241,7 @@ wtype -M ctrl -k w -m ctrl
 fbbwait 20 "view page" cat "$fbbd/$fbbt" && pass bar-popup-closed-page-again || fail bar-popup-closed-page-again "$(cat "$fbbd/$fbbt" 2>&1)"
 # Closing the tab on show (Ctrl+W in cog): the next one comes, the assistant reads it, cog's file goes
 wtype -M ctrl -k w -m ctrl
-fbbwait 30 "Bar two" fbbshown && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
+fbbwait 30 "Bar two" fbbshown && [ "$(timeout --foreground 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
     && [ ! -e "$fbbd/$fbbt" ] && pass bar-close-shows-next || fail bar-close-shows-next "$(fbbws) $(ls "$fbbd")"
 # The bar dies: falken-tabbar starts it again, and the tab on show stays
 fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
@@ -2244,23 +2256,23 @@ fbbstrip=${XDG_DATA_HOME:-$HOME/.local/share}/falken/browser/strip.json
 fbbslots() { python3 -c 'import json,sys; print(json.dumps([(s["pin"], s["address"], "tab" in s) for s in json.load(open(sys.argv[1]))["slots"]]))' "$fbbstrip" 2>&1; }
 wtype -M logo -M shift -k p -m shift -m logo
 fbbwait 20 '[[true, "http://127.0.0.1:8805/two", true]' fbbslots && [ "$(stat -c %a "$fbbstrip")" = 600 ] \
-    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && falken-tabs list | grep -q pinned \
+    && [ "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && falken-tabs list | grep -q pinned \
     && pass bar-pin-key || fail bar-pin-key "$(fbbslots) $(ls -la "$fbbstrip" 2>&1)"
 OSYR_CHAT_SESSION=x falken-tabs list >/dev/null 2>&1; fbbrc=$?
 [ "$fbbrc" = 3 ] && ! osyr browser --help 2>&1 | grep -q -e falken-tabs -e strip && pass bar-strip-person-only \
     || fail bar-strip-person-only "exit $fbbrc"
-timeout 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
 fbbwait 20 "Bar three" fbbshown
-timeout 60 osyr browser tabs --close 1 --json >/dev/null 2>&1
+timeout --foreground 60 osyr browser tabs --close 1 --json >/dev/null 2>&1
 fbbwait 20 '[[true, "http://127.0.0.1:8805/two", false], [false, "http://127.0.0.1:8805/three", true]]' fbbslots \
-    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && [ "$(pgrep -cx cog)" = 1 ] \
+    && [ "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 1 ] && [ "$(pgrep -cx cog)" = 1 ] \
     && pass bar-pinned-closed-not-loaded || fail bar-pinned-closed-not-loaded "$(fbbslots) $(pgrep -ax cog | cut -c1-80) $(ls "$fbbd") $(tail -5 "$fbberr" 2>&1)"
 # (the pinned tab not loaded is its tile alone, at the left of the bar)
 swaymsg "seat - cursor set $((fbbx - 6)) $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button1' >/dev/null
 swaymsg 'seat - cursor release button1' >/dev/null
 fbbwait 40 "Bar two" fbbshown && fbbwait 20 '[[true, "http://127.0.0.1:8805/two", true]' fbbslots \
-    && [ "$(timeout 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
-    && [ "$(timeout 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] \
+    && [ "$(timeout --foreground 60 osyr browser read --json | wj 'd["data"]["title"]')" = "Bar two" ] \
+    && [ "$(timeout --foreground 60 osyr browser tabs --json | wj 'len(d["data"]["tabs"])')" = 2 ] \
     && pass bar-click-loads || fail bar-click-loads "$(fbbshown) $(fbbslots) $(tail -3 "$fbberr" 2>&1)"
 swaymsg "seat - cursor set $fbbx $(( $(fbby 2) - 10 ))" >/dev/null; swaymsg 'seat - cursor press button3' >/dev/null
 swaymsg 'seat - cursor release button3' >/dev/null
@@ -2291,7 +2303,7 @@ fbbwait 30 '[false, "http://127.0.0.1:8805/two", false]' fbbslots && sleep 3 && 
     && pass bar-crashed-tab-kept || fail bar-crashed-tab-kept "$(fbbslots) $(pgrep -ax cog)"
 fbbp=$(pgrep -f '^falken-tabbar --bar' | head -1)
 printf '{"strip": 1, "slots": [{"pin": true, "address": "javascript:alert(1)"}' > "$fbbstrip"
-timeout 60 osyr browser open http://127.0.0.1:8805/four --json >/dev/null 2>&1
+timeout --foreground 60 osyr browser open http://127.0.0.1:8805/four --json >/dev/null 2>&1
 fbbwait 20 "Bar four" fbbshown; i=0; while [ $i -lt 20 ] && [ ! -e "$fbbstrip.damaged-1" ]; do sleep 0.5; i=$((i+1)); done
 [ -e "$fbbstrip.damaged-1" ] && ! grep -q javascript "$fbbstrip" && [ "$(pgrep -f '^falken-tabbar --bar' | head -1)" = "$fbbp" ] \
     && ! grep -q -e 8805 -e 'Bar ' "$fbberr" && pass bar-strip-damaged-set-aside \
@@ -2299,11 +2311,11 @@ fbbwait 20 "Bar four" fbbshown; i=0; while [ $i -lt 20 ] && [ ! -e "$fbbstrip.da
 fbbclose
 # A new session (as after a logout or a reboot): the pinned tab and the tab that was open come back not loaded; the
 # bar is on workspace 2 with nothing loaded (its first sync restores them), and a click loads the pinned one
-timeout 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/one --new-tab --json >/dev/null 2>&1
 swaymsg 'workspace number 2' >/dev/null; fbbwait 20 "Bar one" fbbshown
 wtype -M logo -M shift -k p -m shift -m logo
 fbbwait 20 '[[true, "http://127.0.0.1:8805/one", true]' fbbslots
-timeout 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/three --new-tab --json >/dev/null 2>&1
 fbbwait 20 '[false, "http://127.0.0.1:8805/three", true]' fbbslots
 for p in $(pgrep -f '^falken-tabbar'); do kill -9 "$p"; done        # (the session ends: the bar, then the engines)
 for p in $(pgrep -x cog); do kill -9 "$p"; done
@@ -2334,7 +2346,7 @@ fbbshown | grep -qF "Bar one" && fbbwait 20 '[[true, "http://127.0.0.1:8805/one"
 # A new tab by hand: the bar's "+" (after the two tabs drawn, 220 each: the pinned one on show and the one not
 # loaded), cog's Ctrl+T, Super+T. Each opens the address prompt EMPTY ("New tab" in its label, no address on its
 # command line); what is typed opens in a new tab, the tab on show before stays; Esc opens nothing.
-fbbtabs() { timeout 60 osyr browser tabs --json 2>/dev/null | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0; }
+fbbtabs() { timeout --foreground 60 osyr browser tabs --json 2>/dev/null | wj 'len(d["data"]["tabs"])' 2>/dev/null || echo 0; }
 fbbmenu_gone() { ! pgrep -x wmenu >/dev/null; }
 # The new-tab prompt is there: its process, then a few seconds more (without KVM, wmenu loads its font and draws its
 # surface seconds after it starts; a key sent before it has the keyboard goes to the window behind: 21 Dec 2026, an
@@ -2360,7 +2372,7 @@ else
     if fbbprompt; then
         wtype "http://127.0.0.1:8805/four"; wtype -M shift -k Return -m shift
         fbbwait 60 "Bar four" fbbshown && [ "$(fbbtabs)" = $((fbbn + 1)) ] \
-            && timeout 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
+            && timeout --foreground 60 osyr browser tabs --json | grep -q 'Bar one' && pass bar-ctrl-t-new-tab \
             || fail bar-ctrl-t-new-tab "$(fbbtabs)/$fbbn $(fbbshown) $(fbbws)"
     else fail bar-ctrl-t-new-tab "no prompt: $(pgrep -a wmenu) $(tail -3 "$HOME/.local/state/falken/browser-engine.err" 2>/dev/null | cut -c1-200)"; fi
     fbbwait 60 x sh -c '! pgrep -x wmenu >/dev/null && echo x'; fbbmenu_gone || fbbmenu_end
@@ -2386,11 +2398,11 @@ falken-tabs sleep off >/dev/null && grep -qx 'sleep off' ~/.config/falken/browse
 fbbtab() { fbbws | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a.split(".")[1] for w in ("2", "__i3_scratch") for a, n in d[w] if n.endswith(sys.argv[1])), ""))' "$1"; }
 fbbkeep() { sed -n 's/^keep //p' "$XDG_RUNTIME_DIR/falken/browser-bar/$1" 2>/dev/null; }
 # cog's keep line: a key typed into the page on show keeps the tab awake until its next committed load
-timeout 120 osyr browser open http://127.0.0.1:8805/form --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/form --new-tab --json >/dev/null 2>&1
 fbbwait 40 "Bar form" fbbshown; fbbf=$(fbbtab "Bar form"); sleep 2
 fbbk0=$(fbbkeep "$fbbf"); swaymsg "[app_id=\"^falken-browser.$fbbf\$\"] focus" >/dev/null; sleep 1; wtype 'abc'
 fbbwait 20 typed fbbkeep "$fbbf" && [ -z "$fbbk0" ] && pass bar-keep-typed || fail bar-keep-typed "before '$fbbk0' after '$(fbbkeep "$fbbf")' $(cat "$XDG_RUNTIME_DIR/falken/browser-bar/$fbbf" 2>&1 | head -4)"
-timeout 60 osyr browser open http://127.0.0.1:8805/next --json >/dev/null 2>&1
+timeout --foreground 60 osyr browser open http://127.0.0.1:8805/next --json >/dev/null 2>&1
 fbbwait 40 "Bar next" fbbshown; sleep 1
 [ -n "$fbbf" ] && ! fbbkeep "$fbbf" | grep -q typed && pass bar-keep-typed-ends-at-load \
     || fail bar-keep-typed-ends-at-load "'$(fbbkeep "$fbbf")'"
@@ -2403,7 +2415,7 @@ fbbon=$(fbbtab "$(fbbshown)"); fbbn=$(fbbtabs); fbbpid=$(python3 -c 'import json
 fbbsl=/tmp/fbb-sleep.err
 if [ -n "$fbbf" ] && [ "$fbbon" != "$fbbf" ] && falken-tabs sleep --tab "${fbbf#t}" >/dev/null 2>"$fbbsl"; then
     sleep 1
-    [ "$(fbbtabs)" = $((fbbn - 1)) ] && ! timeout 60 osyr browser tabs --json | grep -q 'Bar next' \
+    [ "$(fbbtabs)" = $((fbbn - 1)) ] && ! timeout --foreground 60 osyr browser tabs --json | grep -q 'Bar next' \
         && ! kill -0 "$fbbpid" 2>/dev/null && falken-tabs list | grep -q asleep && [ -z "$(fbbtab "Bar next")" ] \
         && grep 'sleep: slot' "$fbbsl" | tail -1 | grep -q 'by hand' && ! grep -q -e 127.0.0.1 -e 'Bar ' "$fbbsl" \
         && pass bar-sleep-by-hand || fail bar-sleep-by-hand "$(fbbtabs)/$fbbn engine $(kill -0 "$fbbpid" 2>/dev/null && echo alive || echo ended) window '$(fbbtab "Bar next")' $(falken-tabs list 2>&1 | tail -3) [its log: $(tail -2 "$fbbsl")]"
@@ -2430,7 +2442,7 @@ def walk(n):
 r = walk(json.load(sys.stdin)); print(r["x"] + int(sys.argv[1]), r["y"] + int(sys.argv[2]))' "$1" "$2"; }
 fbbclick() { swaymsg "seat - cursor set $(fbbat "$1" "$2")" >/dev/null
     for k in $(seq 1 "${3:-1}"); do swaymsg 'seat - cursor press button1' >/dev/null; swaymsg 'seat - cursor release button1' >/dev/null; done; }
-timeout 120 osyr browser open http://127.0.0.1:8805/basics --new-tab --json >/dev/null 2>&1
+timeout --foreground 120 osyr browser open http://127.0.0.1:8805/basics --new-tab --json >/dev/null 2>&1
 fbbwait 40 "Bar basics" fbbshown; sleep 2
 # (the click is in the field: the page's first line, "Bar basics.", is 16 to 34 px down and a click there took the focus
 # from the field, so the text pasted had nowhere to go, 21 Dec 2026; the field is about 50 to 92 px down)
@@ -2461,6 +2473,7 @@ grep -q 'Files: 1 chosen by the person, given to the page' "$fbbeng" && grep -q 
 rm -f ~/Downloads/vm-upload.txt
 fbbclose
 kill $FBBS 2>/dev/null
+unset OSYR_BROWSER_KEEP
 
 # --- [idle] Idle lock (osyr-idle, osyr ui lock) -------------------------------------------------
 idleargs() { tr '\0' ' ' < "/proc/$(pgrep -xn swayidle)/cmdline" 2>/dev/null; }
@@ -4922,12 +4935,15 @@ fi
 
 # --- [other-browser-b] The other browser, phase B (B1 + B5): the real Firefox, our extension, its host, the link, the tools
 # (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)" and section 10). Only with OTHER_BROWSER_NET=1 (long, and
-# uBlock comes from addons.mozilla.org); the browser and our extension, in its own folder, are the image's. The person's
-# setting browser.engine.firefox (~/.local/share/falken/browser/engine.conf) is off first, then on, then off again. The
-# tools are the real ones (osyr browser ...); which browser they act on follows sway's focus ("looked at last"). Many
-# INFO lines: process tree, arguments, logs.
+# uBlock comes from addons.mozilla.org); the browser and our extension, in its own folder, are the image's. There is no
+# setting any more: with the browser in the image the tools always work on it (docs/FIREFOX-MAIN-PLAN.md, stage 3; the
+# assistant's permission each time is [browser-grants]). The tools here are the real ones (osyr browser ...) run as the
+# person's own command, in the foreground of this terminal, so they need no grant; anything that acts in a page or on a
+# tab is still asked (--confirm). The person's open is the launcher's: always a new tab. cog is still in the image for
+# its own entry points (OSYR_BROWSER_KEEP=cog). Many INFO lines: process tree, arguments, logs.
 if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+unset OSYR_BROWSER_KEEP
 OBB=/tmp/obb; rm -rf $OBB; mkdir -p $OBB/www
 FFB=/usr/lib/osyr-browser
 PROF=$HOME/.local/share/falken/other-browser/profile
@@ -5052,29 +5068,21 @@ def ctl(req, timeout=40):
     return json.loads(buf.decode())
 
 
-def find_pages():
-    found = {}
-    for t in range(0, 80):
-        r = ctl({"op": "pages", "tab": f"f{t}"}, 5)
-        if r.get("pages"):
-            found[t] = r["pages"]
-    return found
-
-
-def cmd_pages(secs):
+def cmd_host(secs):
+    """Waits until the link has Firefox's host (it answers its tab list)."""
     end = time.time() + float(secs)
-    while time.time() < end:
+    while True:
         try:
-            f = find_pages()
-        except OSError as e:
-            f = {}
-            print("INFO obb-pages control: " + str(e))
-        if f:
-            print("INFO obb-pages " + json.dumps(f))
+            r = ctl({"op": "firefox", "tabs": "list", "timeout": 5}, 20)
+        except (OSError, ValueError) as e:
+            r = {"error": str(e)}
+        if r.get("ok"):
+            print("INFO obb-host-linked")
             return 0
+        if time.time() >= end:
+            print("INFO obb-host-none " + json.dumps(r)[:300])
+            return 1
         time.sleep(3)
-    print("INFO obb-pages none")
-    return 1
 
 
 def hello_frame():
@@ -5110,9 +5118,6 @@ def cmd_impostor_sock():
         print("INFO obb-impostor-sock closed by the link" if not got else "INFO obb-impostor-sock got " + repr(got[:100]))
     except OSError as e:
         print("INFO obb-impostor-sock " + str(e))
-    time.sleep(1)
-    r = ctl({"op": "pages", "tab": "f9999"}, 5)
-    res("obb-impostor-sock-no-pages", not r.get("pages"), r)
     return 0
 
 
@@ -5229,7 +5234,7 @@ def cmd_item(path, word):
 
 cmd = sys.argv[1]
 sys.exit({"procs": lambda: cmd_procs(sys.argv[2]), "watchhost": lambda: cmd_watchhost(*sys.argv[2:]),
-          "pages": lambda: cmd_pages(sys.argv[2]), "impostor-host": cmd_impostor_host,
+          "host": lambda: cmd_host(sys.argv[2]), "impostor-host": cmd_impostor_host,
           "impostor-sock": cmd_impostor_sock, "ext": lambda: cmd_ext(*sys.argv[2:]),
           "wait-ext": lambda: cmd_wait_ext(*sys.argv[2:]), "main": lambda: cmd_main(*sys.argv[2:]),
           "judge": lambda: cmd_judge(*sys.argv[2:]), "link": lambda: ensure_link() and 0,
@@ -5240,24 +5245,31 @@ OBBEOF
 obb() { python3 -I $OBB/obb.py "$@"; }
 since() { tail -n +"$(( $2 + 1 ))" "$1" 2>/dev/null; }
 lines() { wc -l < "$1" 2>/dev/null || echo 0; }
-# the tools as the person (or the assistant) runs them; the answer's last line, retried while PAGE_NOT_READY (60 s)
+# the tools as the person runs them; the answer's last line, retried while PAGE_NOT_READY (60 s)
 # (into a file, never a pipe: a program the command started that keeps its output open cannot hold the test; and
-# each call named in the log first, so that a stall shows where)
+# each call named in the log first, so that a stall shows where. --foreground: a command in a process group of its
+# own would not be the person's own, and be refused for lack of the chat's grant, docs/SECURITY.md)
 br() { echo "INFO obb-step browser $* $(date +%T)" >&2; bend=$(( $(date +%s) + 60 )); while :; do
-    timeout -k 5 120 osyr browser "$@" --json > $OBB/br.out 2>&1 < /dev/null; bout=$(tail -n 1 $OBB/br.out)
+    timeout --foreground -k 5 120 osyr browser "$@" --json > $OBB/br.out 2>&1 < /dev/null; bout=$(tail -n 1 $OBB/br.out)
     [ "$(echo "$bout" | jcode 2>/dev/null)" = PAGE_NOT_READY ] && [ "$(date +%s)" -lt $bend ] || break; sleep 2; done
     echo "$bout"; }
-# a read until its text has the words (60 s); the last read in $OBB/read.json
-brwait() { wend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $wend ]; do br read > $OBB/read.json
+# a call that is asked first (acting in a page, a tab switched or closed): answered yes
+bry() { byr=$(br "$@")
+    if [ "$(echo "$byr" | jcode 2>/dev/null)" = CONFIRM_REQUIRED ]; then
+        byr=$(br "$@" --confirm "$(echo "$byr" | wj 'd.get("confirm") or ""' 2>/dev/null)"); fi
+    echo "$byr"; }
+# a read until its text has the words (120 s); the last read in $OBB/read.json
+brwait() { wend=$(( $(date +%s) + 120 )); while [ "$(date +%s)" -lt $wend ]; do br read > $OBB/read.json
     grep -q -- "$1" $OBB/read.json && return 0; sleep 2; done; return 1; }
 brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
+# (the person's open adds a tab each time: the others closed, one tab left)
+bronly() { bn=0; while [ $bn -lt 12 ]; do
+    bt=$(br tabs | wj 'next((t["tab"] for t in d["data"]["tabs"] if not t["current"]), "")' 2>/dev/null)
+    [ -n "$bt" ] || break; bry tabs --close "$bt" >/dev/null; bn=$((bn + 1)); done; }
+bropen() { br open "$1" >/dev/null; sleep 3; bronly; }
 fxfocus() { swaymsg '[app_id="^osyr-browser$"] focus' >/dev/null 2>&1; sleep 2; }
 cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&1; sleep 2; }
-# the person's own command, in a terminal (script gives it one); it refuses with --json or with no terminal
-setting() { if command -v script >/dev/null; then timeout -k 5 60 script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1 < /dev/null
-    else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
-        printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
-engine_show() { timeout -k 5 180 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
+engine_show() { timeout --foreground -k 5 180 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
 ffstop() { osyr app stop "OSYR Browser" --force >/dev/null 2>&1; sleep 3
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
     i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
@@ -5271,10 +5283,13 @@ echo "INFO obb-version $($PROG --version 2>&1 | tail -1)"
 ffstop before
 # diagnostics only (the profile's user.js; nothing about extensions' signatures): the browser's console to its output
 mkdir -p "$PROF"; chmod 700 "$HOME/.local/share/falken" "$HOME/.local/share/falken/other-browser" "$PROF"
+# (the windows [fx-restore] left would come back and be counted as this section's tabs: no restore here)
+rm -rf "$PROF/sessionstore-backups" "$PROF/sessionstore.jsonlz4"
 cat > "$PROF/user.js" <<'OBBEOF'
 user_pref("devtools.console.stdout.chrome", true);
 user_pref("devtools.console.stdout.content", false);
 user_pref("extensions.logging.enabled", true);
+user_pref("browser.startup.page", 0);
 OBBEOF
 # the test pages, served inside the VM
 cat > $OBB/www/form.html <<'OBBEOF'
@@ -5288,8 +5303,8 @@ for n in two three cog; do printf '<!doctype html><html><head><meta charset="utf
 printf '<!doctype html><html><head><meta charset="utf-8"><title>x</title></head><body><p>OBB-SUR-PAGE</p><script>document.title = "A\\uD800B half";</script></body></html>\n' > $OBB/www/sur.html
 python3 -m http.server 8765 --bind 127.0.0.1 --directory $OBB/www >/dev/null 2>&1 &
 WWW=$!
-# --- 1. Setting OFF. The person's way: the launcher, with the page's address. Firefox loads our extension (its own
-# folder) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
+# --- 1. The person's way: the launcher, with the page's address. Firefox loads our extension (its own folder) and
+# starts the host; the link accepts it, with no setting to turn on.
 rm -f "$ECONF"
 # what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
 applist() { t0=$(date +%s); timeout -k 5 180 osyr app list --json > $OBB/apps.out 2> $OBB/apps.err < /dev/null; arc=$?
@@ -5321,48 +5336,38 @@ obb ext "$PROF"
 obb procs launcher
 since $FFLOG $F0 | grep -iE 'falken|xpi|signature|polic|native|install' | head -30 | cut -c1-300 | sed 's/^/INFO obb-ff-log /'
 obb link
-sleep 6
-since $LINKLOG $L0 | sed 's/^/INFO obb-link-log-off /'
-since $HOSTLOG $H0 | sort | uniq -c | sed 's/^/INFO obb-host-log-off /' | head
-since $LINKLOG $L0 | grep -q '"engine_refused", "why": "setting_off"' && ! since $LINKLOG $L0 | grep -q engine_linked \
-    && pass obb-off-host-refused || fail obb-off-host-refused "$(since $LINKLOG $L0 | tr '\n' ' ' | cut -c1-300)"
-[ "$(since $LINKLOG $L0 | grep -c setting_off)" -le 1 ] && pass obb-off-said-once || fail obb-off-said-once "$(since $LINKLOG $L0 | grep -c setting_off) lines"
-obb pages 6 >/dev/null && fail obb-off-no-pages "the link lists Firefox pages" || pass obb-off-no-pages
-r=$(br open http://127.0.0.1:8765/cog.html); echo "INFO obb-off-open $(echo "$r" | tail -c 200)"
-brwait OBB-COG-PAGE && pass obb-off-open-is-cog || fail obb-off-open-is-cog "$(brshort)"
-fxfocus; echo "INFO obb-focused $(obb focused)"
-brwait OBB-COG-PAGE && pass obb-off-firefox-in-front-tools-on-cog || fail obb-off-firefox-in-front-tools-on-cog "$(brshort)"
-[ "$(br tabs | wj 'd["code"]')" = OK ] && ! br tabs | grep -q 'form.html' && pass obb-off-tabs-are-cogs || fail obb-off-tabs-are-cogs "$(br tabs | tail -c 300)"
-# --- 2. Setting ON: the host connects again by itself (every 2 s) and is accepted
-r=$(engine_show); echo "INFO obb-engine-show-off $r"
-echo "$r" | wj '(d["code"], d["data"]["firefox"], d["data"]["other_browser"])' | grep -qx "('OK', False, 'installed and running')" \
-    && pass obb-engine-show-off || fail obb-engine-show-off "$r"
-timeout -k 5 60 osyr browser engine firefox on --json > $OBB/e1.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/e1.out)
-[ "$(echo "$r" | jcode)" = USER_ONLY ] && pass obb-engine-json-refused || fail obb-engine-json-refused "$r"
-timeout -k 5 60 osyr browser engine firefox on > $OBB/e2.out 2>&1 < /dev/null; r=$(cat $OBB/e2.out)
-[ "$(engine_show | wj 'd["data"]["firefox"]')" = False ] && pass obb-engine-no-terminal-refused || fail obb-engine-no-terminal-refused "$r"
-echo "INFO obb-engine-no-terminal $(echo "$r" | tail -c 200)"
-L1=$(lines $LINKLOG); H1=$(lines $HOSTLOG)
-setting on
-echo "INFO obb-engine-on $(tail -c 300 $OBB/engine-on.txt | tr '\n\r' '  ')"
-r=$(engine_show); echo "INFO obb-engine-show-on $r"
-[ "$(echo "$r" | wj 'd["data"]["firefox"]')" = True ] && pass obb-engine-on-by-command || fail obb-engine-on-by-command "$r $(cat $ECONF 2>&1)"
-i=0; while [ $i -lt 30 ] && ! since $LINKLOG $L1 | grep -q 'engine_linked\|engine_refused'; do sleep 1; i=$((i + 1)); done
-since $LINKLOG $L1 | sed 's/^/INFO obb-link-log-on /'
-since $LINKLOG $L1 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
-    || fail obb-link-accepted-launcher-host "$(since $LINKLOG $L1 | grep engine_ | tail -2 | tr '\n' ' ')"
-obb pages 30
+i=0; while [ $i -lt 60 ] && ! since $LINKLOG $L0 | grep -q 'engine_linked\|engine_refused'; do sleep 2; i=$((i + 1)); done
+since $LINKLOG $L0 | sed 's/^/INFO obb-link-log-on /'
+since $HOSTLOG $H0 | sort | uniq -c | sed 's/^/INFO obb-host-log-on-start /' | head
+since $LINKLOG $L0 | grep -q engine_linked && pass obb-link-accepted-launcher-host \
+    || fail obb-link-accepted-launcher-host "$(since $LINKLOG $L0 | grep engine_ | tail -2 | tr '\n' ' ')"
+obb host 60
+# --- 2. No setting: `engine` shows the browser, and the old words change nothing
+r=$(engine_show); echo "INFO obb-engine-show $r"
+echo "$r" | wj '(d["code"], d["data"]["firefox"], d["data"]["other_browser"])' | grep -qx "('OK', True, 'installed and running')" \
+    && pass obb-engine-show || fail obb-engine-show "$r"
+timeout --foreground -k 5 60 osyr browser engine firefox off --json > $OBB/e1.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/e1.out)
+[ "$(echo "$r" | jcode)" = OK ] && echo "$r" | grep -q "no such setting" && [ ! -e "$ECONF" ] \
+    && [ "$(engine_show | wj 'd["data"]["firefox"]')" = True ] && pass obb-engine-setting-gone || fail obb-engine-setting-gone "$r"
+# the assistant, with no grant, reads nothing of it (the rest of the permission: [browser-grants])
+r=$(FALKEN_ASSISTANT=1 timeout --foreground -k 5 120 osyr browser read --json 2>&1 < /dev/null | tail -n 1)
+case $r in *NEEDS_GRANT*) pass obb-assistant-needs-grant ;; *) fail obb-assistant-needs-grant "$(echo "$r" | tail -c 300)" ;; esac
 # (5) sway's pid of the Firefox window is the main process
 obb swaypid "$MAIN"
-obb sway on
-# --- 3. Firefox looked at last: the tools act on Firefox
+obb sway linked
+# --- 3. The tools act on the browser; a cog tab of its own entry points is beside it, never in the tools' way
+OSYR_BROWSER_KEEP=cog br open http://127.0.0.1:8765/cog.html >/dev/null
+OSYR_BROWSER_KEEP=cog brwait OBB-COG-PAGE && pass obb-cog-tab-of-its-own || fail obb-cog-tab-of-its-own "$(brshort)"
 fxfocus; echo "INFO obb-focused $(obb focused)"
 brwait OBB-MARKER-7731 && pass obb-fx-read || fail obb-fx-read "$(brshort)"
 grep -q '127.0.0.1:8765/form.html' $OBB/read.json && pass obb-fx-read-url || fail obb-fx-read-url "$(brshort)"
 cp $OBB/read.json $OBB/fxread.json
 F=$(obb item $OBB/fxread.json "Your word"); B=$(obb item $OBB/fxread.json "Send it")
 echo "INFO obb-fx-items field=$F button=$B $(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])["data"]["items"])' $OBB/fxread.json 2>&1 | cut -c1-300)"
-r=$(FALKEN_TYPED="hello-b1" br fill "${F:-1}" hello-b1); echo "INFO obb-fx-fill $(echo "$r" | tail -c 300)"
+r=$(br fill "${F:-1}" hello-b1); echo "INFO obb-fx-fill-asks $(echo "$r" | tail -c 300)"
+tok=$(echo "$r" | wj 'd.get("confirm") or ""' 2>/dev/null)
+[ "$(echo "$r" | jcode)" = CONFIRM_REQUIRED ] && [ -n "$tok" ] && pass obb-fx-fill-asks-first || fail obb-fx-fill-asks-first "$(echo "$r" | tail -c 200)"
+r=$(br fill "${F:-1}" hello-b1 --confirm "$tok"); echo "INFO obb-fx-fill $(echo "$r" | tail -c 300)"
 [ "$(echo "$r" | jcode)" = OK ] && pass obb-fx-fill || fail obb-fx-fill "$(echo "$r" | tail -c 300)"
 r=$(br press "${B:-2}"); echo "INFO obb-fx-press-asks $(echo "$r" | tail -c 300)"
 tok=$(echo "$r" | wj 'd.get("confirm") or ""' 2>/dev/null)
@@ -5371,74 +5376,63 @@ r=$(br press "${B:-2}" --confirm "$tok"); echo "INFO obb-fx-press $(echo "$r" | 
 [ "$(echo "$r" | jcode)" = OK ] && brwait "SUBMITTED hello-b1" && pass obb-fx-press || fail obb-fx-press "$(echo "$r" | tail -c 200) now: $(brshort)"
 r=$(br tabs); echo "INFO obb-fx-tabs $(echo "$r" | tail -c 400)"
 echo "$r" | grep -q 'form.html' && ! echo "$r" | grep -q 'cog.html' && pass obb-fx-tabs-are-firefoxs || fail obb-fx-tabs-are-firefoxs "$(echo "$r" | tail -c 300)"
-r=$(br open http://127.0.0.1:8765/two.html --new-tab); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
+r=$(br open http://127.0.0.1:8765/two.html); echo "INFO obb-fx-open-new $(echo "$r" | tail -c 200)"
+brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
 echo "INFO obb-fx-tabs-after-new $(br tabs | tail -c 500)"
-obb pages 1
 # (which window each tab is in, which is active, which window Firefox counts as focused; and sway's windows)
 obb fxtabs; obb sway after-new-tab; echo "INFO obb-focused-after-new $(obb focused)"
 L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
-# Firefox may keep the new tab behind the one on show (runs 6-8: it did, whatever the extension asked). Either way
-# the truth is checked: in front, the tools go to it; behind, the open read it by its id and says so, a number right
-# after is refused (numbers belong to the document last read), the next read says it is the tab on show, and a
-# switch to the new tab makes the tools work on it
-if echo "$r" | grep -q "stays behind the tab on show"; then
-    echo "INFO obb-fx-new-tab-case behind"
-    echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(echo "$r" | tail -c 300)"
-    n=$(FALKEN_TYPED=x br fill 1 x); echo "INFO obb-fx-behind-fill $(echo "$n" | tail -c 200)"
-    [ "$(echo "$n" | jcode)" = NO_SUCH_ITEM ] && pass obb-fx-behind-number-refused || fail obb-fx-behind-number-refused "$(echo "$n" | tail -c 300)"
-    n=$(br read); echo "INFO obb-fx-behind-read $(echo "$n" | tail -c 300)"
-    echo "$n" | grep -q "not the new tab the last open made" && pass obb-fx-behind-read-says || fail obb-fx-behind-read-says "$(echo "$n" | tail -c 300)"
-    n=$(br tabs --switch 2); echo "INFO obb-fx-switch-to-new $(echo "$n" | tail -c 200)"
-    brwait OBB-TWO-PAGE && pass obb-fx-switch-to-new || fail obb-fx-switch-to-new "$(brshort)"
-else
-    echo "INFO obb-fx-new-tab-case front"
-    brwait OBB-TWO-PAGE && pass obb-fx-open-new-tab || fail obb-fx-open-new-tab "$(brshort)"
-fi
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
-r=$(br open http://127.0.0.1:8765/three.html); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
-brwait OBB-THREE-PAGE && pass obb-fx-go || fail obb-fx-go "$(brshort)"
+# the same tab goes on: the page's link followed (the browser's own navigation)
+N1=$(obb item $OBB/read.json "to the form")
+r=$(br follow "${N1:-1}"); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
+brwait OBB-MARKER-7731 && [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-go || fail obb-fx-go "$(brshort)"
 r=$(br back); echo "INFO obb-fx-back $(echo "$r" | tail -c 200)"
 brwait OBB-TWO-PAGE && pass obb-fx-back || fail obb-fx-back "$(brshort)"
 echo "INFO obb-fx-nav-link $(since $LINKLOG $L2 | tail -25 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-nav-host $(since $HOSTLOG $H2 | tail -10 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-tabs-after-nav $(br tabs | tail -c 500)"
-obb pages 1
-# (7) back with no history in this tab (it was created with two.html): NO_HISTORY, answered with the page on show
+# (7) back with no history in this tab (it was opened with two.html): NO_HISTORY, answered with the page on show
 t0=$(date +%s); r=$(br back); echo "INFO obb-fx-back-no-history $(( $(date +%s) - t0 ))s $(echo "$r" | tail -c 300)"
 echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx-back-no-history "$(echo "$r" | tail -c 300)"
-since $HOSTLOG $H1 | grep -c '"bad_frame"\|"encoding"' | sed 's/^/INFO obb-host-bad-frames-so-far /'
+since $HOSTLOG $H0 | grep -c '"bad_frame"\|"encoding"' | sed 's/^/INFO obb-host-bad-frames-so-far /'
 # (6) tabs switch: does Firefox raise its own window under sway? The focus is put on a window that is no browser
 # first (the person's terminal or chat; "looked at last" stays Firefox)
 swaymsg '[app_id="^(?!osyr-browser$|falken-browser).*"] focus' >/dev/null 2>&1; sleep 2
 before=$(obb focused)
-r=$(br tabs --switch 1); after=$(obb focused)
+r=$(bry tabs --switch 1); after=$(obb focused)
 echo "INFO obb-fx-switch focus before [$before] after [$after]: $(echo "$r" | tail -c 200)"
 [ "$(echo "$r" | jcode)" = OK ] && [ "$(br tabs | wj '[t["current"] for t in d["data"]["tabs"]]')" = "[True, False]" ] && pass obb-fx-switch || fail obb-fx-switch "$(br tabs | tail -c 300)"
-r=$(br tabs --close 2); echo "INFO obb-fx-close $(echo "$r" | tail -c 200)"
+r=$(bry tabs --close 2); echo "INFO obb-fx-close $(echo "$r" | tail -c 200)"
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 1 ] && pass obb-fx-close || fail obb-fx-close "$(br tabs | tail -c 300)"
-# a numbered item read in Firefox is refused on cog, and the other way round
+# the numbers of a read of one browser's page are refused on the other; and the browser looked at last no longer
+# chooses: with cog's window in front the tools still work on OSYR Browser
 fxfocus; brwait OBB-MARKER-7731 >/dev/null
-cogfocus; echo "INFO obb-focused $(obb focused)"
-r=$(FALKEN_TYPED=x br fill 1 x); echo "INFO obb-cross-fx-to-cog $(echo "$r" | tail -c 300)"
-[ "$(echo "$r" | jcode)" != OK ] && pass obb-cross-fx-read-refused-on-cog || fail obb-cross-fx-read-refused-on-cog "$(echo "$r" | tail -c 300)"
-brwait OBB-COG-PAGE && pass obb-cog-last-tools-on-cog || fail obb-cog-last-tools-on-cog "$(brshort)"
-fxfocus
+r=$(OSYR_BROWSER_KEEP=cog br fill 1 x); echo "INFO obb-cross-fx-to-cog $(echo "$r" | tail -c 300)"
+case $(echo "$r" | jcode) in OK|CONFIRM_REQUIRED) fail obb-cross-fx-read-refused-on-cog "$(echo "$r" | tail -c 300)" ;;
+    *) pass obb-cross-fx-read-refused-on-cog ;; esac
+OSYR_BROWSER_KEEP=cog brwait OBB-COG-PAGE >/dev/null
 r=$(br press 1); echo "INFO obb-cross-cog-to-fx $(echo "$r" | tail -c 300)"
-[ "$(echo "$r" | jcode)" != OK ] && pass obb-cross-cog-read-refused-on-fx || fail obb-cross-cog-read-refused-on-fx "$(echo "$r" | tail -c 300)"
+case $(echo "$r" | jcode) in OK|CONFIRM_REQUIRED) fail obb-cross-cog-read-refused-on-fx "$(echo "$r" | tail -c 300)" ;;
+    *) pass obb-cross-cog-read-refused-on-fx ;; esac
+cogfocus; echo "INFO obb-focused $(obb focused)"
+brwait OBB-MARKER-7731 && pass obb-cog-in-front-tools-on-browser || fail obb-cog-in-front-tools-on-browser "$(brshort)"
+OSYR_BROWSER_KEEP=cog br tabs --close 1 >/dev/null
+fxfocus
 # (8) a lone surrogate in a page's title
-r=$(br open http://127.0.0.1:8765/sur.html --new-tab); brwait OBB-SUR-PAGE >/dev/null
+r=$(br open http://127.0.0.1:8765/sur.html); brwait OBB-SUR-PAGE >/dev/null
 H2=$(lines $HOSTLOG); sleep 2
 r=$(br tabs); echo "INFO obb-sur-tabs $(echo "$r" | tail -c 300)"
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); t=[x for x in d["data"]["tabs"] if "B half" in json.dumps(x, ensure_ascii=False)]; print(t); sys.exit(0 if t and "�" in json.dumps(t, ensure_ascii=False) else 1)' "$r" \
     && pass obb-lone-surrogate-replaced || fail obb-lone-surrogate-replaced "$(echo "$r" | tail -c 300) host: $(since $HOSTLOG $H2 | tr '\n' ' ')"
-br tabs --close 2 >/dev/null
+bry tabs --close 2 >/dev/null
 # the background stays (Manifest V2, persistent) with nothing asked for 100 s
 HP=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1); H3=$(lines $HOSTLOG)
 sleep 100
 HP2=$(pgrep -u "$(id -u)" -f -- '-IB /usr/lib/falken/apps/browser/falken-browser-host' | head -1)
 [ -n "$HP" ] && [ "$HP" = "$HP2" ] && ! since $HOSTLOG $H3 | grep -q '"end"' && pass obb-background-stays-100s \
     || fail obb-background-stays-100s "host $HP then $HP2; $(since $HOSTLOG $H3 | tr '\n' ' ')"
-fxfocus; brwait OBB-MARKER-7731 && pass obb-fx-read-after-idle || { fail obb-fx-read-after-idle "$(brshort)"; obb pages 1
+fxfocus; brwait OBB-MARKER-7731 && pass obb-fx-read-after-idle || { fail obb-fx-read-after-idle "$(brshort)"; obb host 1
     echo "INFO obb-idle-tabs $(br tabs | tail -c 500)"; echo "INFO obb-idle-link $(since $LINKLOG $L2 | tail -15 | cut -c1-200 | tr '\n' ' ')"; }
 # impostors: the real host file with the right arguments started by a program of the person's; a program that
 # connects to engine.sock itself
@@ -5449,18 +5443,10 @@ since $LINKLOG $L2 | grep -q '"engine_refused", "why": "parent' && pass obb-impo
     || fail obb-impostor-host-refused "$(since $LINKLOG $L2 | tr '\n' ' ')"
 L3=$(lines $LINKLOG)
 obb impostor-sock; sleep 1
-since $LINKLOG $L3 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
-obb pages 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host's pages are gone"
-since $HOSTLOG $H1 | sort | uniq -c | sed 's/^/INFO obb-host-log-on /' | head -20
+since $LINKLOG $L3 | grep -q '"engine_refused"' && ! since $LINKLOG $L3 | grep -q engine_linked && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
+obb host 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host is gone"
+since $HOSTLOG $H0 | sort | uniq -c | sed 's/^/INFO obb-host-log-on /' | head -20
 ss -ltnpH 2>/dev/null | grep -q '"osyr-browser' && fail obb-no-listening-port "$(ss -ltnpH | grep osyr-browser)" || pass obb-no-listening-port
-# --- 4. Setting OFF again: the host is let go at once, the tools are cog's again with Firefox in front
-L4=$(lines $LINKLOG)
-setting off; sleep 4
-since $LINKLOG $L4 | sed 's/^/INFO obb-link-log-off-again /'
-obb pages 4 >/dev/null && fail obb-off-again-no-pages "Firefox pages still listed" || pass obb-off-again-no-pages
-fxfocus; brwait OBB-COG-PAGE && pass obb-off-again-tools-on-cog || fail obb-off-again-tools-on-cog "$(brshort)"
-br tabs --close 1 >/dev/null
-setting on
 ffstop after-launcher
 # --- 5. A program of the person's starting the real Firefox (the stub, as the launcher does) on the real profile with
 # --marionette: the link refuses its host for that switch alone
@@ -5576,8 +5562,8 @@ b6pv 30 lock >/dev/null
 r=$(OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"-I\", \"$B6/prompt.py\", \"{sock}\", \"$B6/asked.jsonl\", \"$B6/between\"]" \
     B6PAIRS="[[\"Master password\", \"$B6MASTER\"]]" b6tty env XDG_DATA_HOME=$B6/share osyr passwords unlock)
 [ "$(b6pv 30 list | jcode)" = OK ] && grep -q ana@example.org $B6/pv.out && pass obb-b6-vault-ready || fail obb-b6-vault-ready "$(echo "$r" | tail -c 200) $(tail -c 200 $B6/pv.out)"
-# Firefox again, on the sign-in page, with the setting on
-/usr/lib/osyr/osyr-other-browser $B6L; obb pages 120 >/dev/null
+# Firefox again, on the sign-in page
+/usr/lib/osyr/osyr-other-browser $B6L; obb host 120 >/dev/null
 fxfocus; brwait B6-LOGIN-PAGE >/dev/null || echo "INFO obb-b6-page-not-read $(brshort)"
 # 1. The happy path: filled, both fields hold it, never submitted; the window was asked with the page's origin
 L6=$(lines $LINKLOG)
@@ -5598,18 +5584,18 @@ br open http://127.0.0.1:8768/other.html >/dev/null; brwait B6-OTHER-PAGE >/dev/
 r=$(b6look); echo "INFO obb-b6-look-other $r (the second word: also cog's part, a cog tab may run)"
 [ "${r%% *}" = False ] && pass obb-b6-look-allowed-other-site || fail obb-b6-look-allowed-other-site "$r"
 # 3. Another site (another port: another origin): no entry of exactly it
-br open http://127.0.0.1:8768/login.html >/dev/null; brwait B6-LOGIN-PAGE >/dev/null
+bropen http://127.0.0.1:8768/login.html; brwait B6-LOGIN-PAGE >/dev/null
 r=$(b6fill); echo "INFO obb-b6-other-origin $(echo "$r" | tail -c 200)"
 [ "$(echo "$r" | jcode)" = NO_ENTRY_FOR_SITE ] && fxfocus && brwait 'STATUS EMPTY' >/dev/null && pass obb-b6-other-origin-refused \
     || fail obb-b6-other-origin-refused "$(echo "$r" | tail -c 200) $(brshort)"
 # 4. Another tab put in front between the person's choice and the fill
-br open $B6L >/dev/null; brwait 'STATUS EMPTY' >/dev/null
-echo "timeout 80 osyr browser open http://127.0.0.1:8767/other.html --new-tab --json" > $B6/between
+bropen $B6L; brwait 'STATUS EMPTY' >/dev/null
+echo "timeout 80 osyr browser open http://127.0.0.1:8767/other.html --json" > $B6/between
 r=$(b6fill); echo "INFO obb-b6-tab-changed $(echo "$r" | tail -c 200)"
 c=$(echo "$r" | jcode)
-br tabs --switch 1 >/dev/null; fxfocus; brwait B6-LOGIN-PAGE >/dev/null
+bry tabs --switch 1 >/dev/null; fxfocus; brwait B6-LOGIN-PAGE >/dev/null
 [ "$c" = NOT_FILLED ] && grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-tab-changed-refused || fail obb-b6-tab-changed-refused "$c $(brshort)"
-br tabs --close 2 >/dev/null
+bry tabs --close 2 >/dev/null
 # 5. A private window in front (Ctrl+Shift+P): refused with its notice, nothing in the tab behind, no current tab
 br reload >/dev/null; brwait 'STATUS EMPTY' >/dev/null
 fxfocus; timeout 10 wtype -M ctrl -M shift -k p -m shift -m ctrl; sleep 8
@@ -5624,23 +5610,20 @@ timeout 10 wtype -M ctrl -M shift -k w -m shift -m ctrl; sleep 5
 fxfocus; brwait B6-LOGIN-PAGE >/dev/null
 grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-private-tab-behind-untouched || fail obb-b6-private-tab-behind-untouched "$(brshort)"
 # 6. A page that throws away a value it did not see typed: NOT_KEPT, in the person's words
-br open http://127.0.0.1:8767/keep.html >/dev/null; brwait B6-KEEP-PAGE >/dev/null
+bropen http://127.0.0.1:8767/keep.html; brwait B6-KEEP-PAGE >/dev/null
 r=$(b6fill); echo "INFO obb-b6-not-kept $(echo "$r" | tail -c 300)"
 [ "$(echo "$r" | jcode)" = NOT_KEPT ] && echo "$r" | grep -q "only accepts typing" && pass obb-b6-not-kept || fail obb-b6-not-kept "$(echo "$r" | tail -c 300)"
-# 7. The setting off, Firefox in front: the "turn it on" notice; a cog tab on the sign-in page meanwhile
-setting off; sleep 4; fxfocus
-r=$(b6fill); echo "INFO obb-b6-setting-off $(echo "$r" | tail -c 300)"
-[ "$(echo "$r" | jcode)" = OTHER_BROWSER ] && echo "$r" | grep -q "osyr browser engine firefox on" && pass obb-b6-setting-off-notice \
-    || fail obb-b6-setting-off-notice "$(echo "$r" | tail -c 300)"
-br open $B6L >/dev/null; cogfocus; brwait B6-LOGIN-PAGE >/dev/null || echo "INFO obb-b6-cog-page $(brshort)"
-setting on; obb pages 60 >/dev/null
-# 8. cog in front: the fill goes to cog, as before; Firefox's page is not touched
-fxfocus; br open $B6L >/dev/null; brwait 'STATUS EMPTY' >/dev/null
+# 8. cog in front (a tab of its own entry points on the sign-in page): the fill goes to cog, as before; Firefox's page
+# is not touched
+bropen $B6L; fxfocus; brwait 'STATUS EMPTY' >/dev/null
+OSYR_BROWSER_KEEP=cog br open $B6L >/dev/null; cogfocus
+OSYR_BROWSER_KEEP=cog brwait B6-LOGIN-PAGE >/dev/null || echo "INFO obb-b6-cog-page $(brshort)"
 cogfocus; echo "INFO obb-b6-cog-focused $(obb focused)"
 r=$(b6fill); echo "INFO obb-b6-cog $(echo "$r" | tail -c 300)"
-cogfocus; brwait FILLED-RIGHT && [ "$(echo "$r" | jcode)" = OK ] && pass obb-b6-cog-in-front-fills-cog || fail obb-b6-cog-in-front-fills-cog "$(echo "$r" | tail -c 200) $(brshort)"
+cogfocus; OSYR_BROWSER_KEEP=cog brwait FILLED-RIGHT && [ "$(echo "$r" | jcode)" = OK ] && pass obb-b6-cog-in-front-fills-cog || fail obb-b6-cog-in-front-fills-cog "$(echo "$r" | tail -c 200) $(brshort)"
 fxfocus; brwait B6-LOGIN-PAGE >/dev/null; grep -q 'STATUS EMPTY' $OBB/read.json && pass obb-b6-cog-in-front-firefox-untouched \
     || fail obb-b6-cog-in-front-firefox-untouched "$(brshort)"
+OSYR_BROWSER_KEEP=cog br tabs --close 1 >/dev/null
 # 9. No link running (the assistant not used since login): the vault starts it, Firefox's host links again, it fills
 br reload >/dev/null; brwait 'STATUS EMPTY' >/dev/null
 for p in $(pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser_link.py'); do kill "$p"; done; sleep 2
@@ -5664,7 +5647,7 @@ kill $B6W1 $B6W2 2>/dev/null
 rm -rf $B6
 ffstop after-b6
 kill $WWW 2>/dev/null
-rm -f "$ECONF"
+rm -f "$PROF/user.js"; sed -i '/"browser.startup.page"/d' "$PROF/prefs.js" 2>/dev/null
 else
 fail obb-engine-installed "$(ls -l $PROG 2>&1)"
 fi
