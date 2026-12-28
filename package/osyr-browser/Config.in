@@ -1,0 +1,30 @@
+config BR2_PACKAGE_OSYR_BROWSER
+	bool "osyr-browser"
+	depends on BR2_x86_64
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	# GTK 3 with X11 and the X client libraries: the program links them even on Wayland
+	depends on BR2_PACKAGE_LIBGTK3
+	depends on BR2_PACKAGE_LIBGTK3_X11
+	# (libpulse is loaded at run time: sound)
+	depends on BR2_PACKAGE_PULSEAUDIO
+	select BR2_PACKAGE_ALSA_LIB
+	select BR2_PACKAGE_DBUS
+	# (libavcodec is loaded at run time: H.264 and AAC on web pages)
+	select BR2_PACKAGE_FFMPEG
+	select BR2_PACKAGE_XLIB_LIBXCOMPOSITE
+	select BR2_PACKAGE_XLIB_LIBXCURSOR
+	select BR2_PACKAGE_XLIB_LIBXDAMAGE
+	select BR2_PACKAGE_XLIB_LIBXI
+	select BR2_PACKAGE_XLIB_LIBXRANDR
+	help
+	  OSYR Browser: our own build of Mozilla's Firefox ESR source,
+	  made apart by the recipe in browser-build/ and installed here
+	  from its tarball, pinned by sha256, in /usr/lib/osyr-browser.
+	  See docs/FIREFOX-MAIN-PLAN.md.
+
+	  The tarball is looked for in Buildroot's download folder
+	  (dl/osyr-browser/) and then on OSYR's release server.
+
+comment "osyr-browser needs a glibc toolchain and libgtk3 with X11, and pulseaudio"
+	depends on BR2_x86_64
+	depends on !BR2_TOOLCHAIN_USES_GLIBC || !BR2_PACKAGE_LIBGTK3_X11 || !BR2_PACKAGE_PULSEAUDIO

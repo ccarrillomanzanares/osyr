@@ -1,0 +1,13 @@
+OSYR Browser is OSYR's own build of Mozilla's Firefox ESR source code, with our changes. It is not associated with
+or endorsed by Mozilla. It is distributed under the Mozilla Public License 2.0 (the file LICENSE, next to this
+one); the parts from other authors keep their own licences, listed in the browser at about:license.
+
+Where the source of what you received is:
+
+- release.json, next to this file, names the exact release: "version" (Mozilla's), "mozilla_source_sha512" (the
+  SHA-512 of Mozilla's source tarball) and "recipe_commit" (the commit of our recipe).
+- Mozilla's source: https://ftp.mozilla.org/pub/firefox/releases/<version>/source/
+- Our recipe and our changes to that source: the folder browser-build/ of
+  https://github.com/ccarrillomanzanares/osyr at the commit "recipe_commit".
+- The translations are Mozilla's, from https://github.com/mozilla-l10n/firefox-l10n at the commits that the source
+  names (browser/locales/l10n-changesets.json).

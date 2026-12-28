@@ -472,7 +472,7 @@ def dirclean_for_an_incremental_build():
                                  {"falken-browser-ext": ["falken-browser-ext"], "shaderc": ["host-shaderc"]})
     real = wb.package_targets(ROOT)
     # M8: every changed package of package/ (greetd is not a local package), host- for a host-only one
-    return (pk == ["cog", "falken-browser-ext", "greetd", "host-shaderc", "osyr-call-rtc", "wmenu"]
+    return (pk == ["cog", "falken-browser-ext", "greetd", "host-shaderc", "osyr-browser-ext", "osyr-call-rtc", "wmenu"]
             and len(notes) == 3 and any("greetd.mk" in n for n in notes)
             and real.get("shaderc") == ["host-shaderc"] and real.get("greetd") == ["greetd"]
             and real.get("falken-browser-ext") == ["falken-browser-ext"]), (pk, notes)
@@ -994,6 +994,45 @@ def units_give_way():
                for n in ("osyr-weekly-build.service", "osyr-weekly-review.service"))
 
 
+def the_browser_files_are_asked_for_before_a_build():
+    """OSYR Browser's tarball and .json are not built here: in the download folder with their sha256, or on the server."""
+    import hashlib
+    with tempfile.TemporaryDirectory() as d:
+        tree, dl = os.path.join(d, "tree"), os.path.join(d, "dl")
+        for sub in ("configs", "package/osyr-browser"):
+            os.makedirs(os.path.join(tree, sub))
+        os.makedirs(os.path.join(dl, "osyr-browser"))
+        conf = os.path.join(tree, "configs", wb.DEFCONFIG)
+        names = ["osyr-browser-153.9.0esr-3.tar.xz", "osyr-browser-153.9.0esr-3.json"]
+        open(conf, "w").write("BR2_PACKAGE_OSYR_BROWSER=y\n")
+        open(os.path.join(tree, "package/osyr-browser/osyr-browser.mk"), "w").write(
+            "OSYR_BROWSER_MOZILLA_VERSION = 153.9.0esr\nOSYR_BROWSER_RELEASE = 3\n"
+            "OSYR_BROWSER_SITE = https://example.invalid/b\n")
+        open(os.path.join(tree, "package/osyr-browser/osyr-browser.hash"), "w").write(
+            "".join(f"sha256  {hashlib.sha256(n.encode()).hexdigest()}  {n}\n" for n in names))
+        asked = []
+
+        def server(up):
+            return lambda url: asked.append(url) or up
+
+        none = wb.browser_file_problems(tree, dl, reach=server(False))
+        online = wb.browser_file_problems(tree, dl, reach=server(True))
+        offline = wb.browser_file_problems(tree, dl, offline=True, reach=server(True))
+        for n in names:
+            open(os.path.join(dl, "osyr-browser", n), "w").write(n)
+        del asked[:]
+        present = wb.browser_file_problems(tree, dl, reach=server(False))
+        quiet_ = not asked
+        open(os.path.join(dl, "osyr-browser", names[0]), "w").write("another")
+        wrong = wb.browser_file_problems(tree, dl, reach=server(False))
+        open(conf, "w").write("# BR2_PACKAGE_OSYR_BROWSER is not set\n")
+        off = wb.browser_file_problems(tree, dl, reach=server(False))
+    real = wb.browser_file_problems(ROOT, os.path.join(d, "nothing"), reach=server(True))
+    return (len(none) == 2 and "example.invalid/b/" + names[0] in none[0] and online == [] and len(offline) == 2
+            and "offline" in offline[0] and present == [] and quiet_ and len(wrong) == 1
+            and "another sha256" in wrong[0] and off == [] and real == []), (none, online, present, wrong, off, real)
+
+
 CASES = [
     ("versions-same-line", versions_same_line),
     ("buildroot-point-and-series", buildroot_point_and_series),
@@ -1048,6 +1087,7 @@ CASES = [
     ("linger-is-required", linger_is_required),
     ("run-folders-are-unique", run_folders_are_unique),
     ("units-give-way", units_give_way),
+    ("the browser's pinned files are asked for before a build", the_browser_files_are_asked_for_before_a_build),
 ]
 
 if __name__ == "__main__":

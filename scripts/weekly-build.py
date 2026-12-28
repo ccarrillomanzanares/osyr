@@ -36,6 +36,7 @@ Exit: 0 built and booted (also: a dry run with nothing that would refuse), 1 fai
 import argparse
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -46,6 +47,7 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("OSYR_WEEKLY_STATE", os.path.expanduser("~/.local/state/osyr-weekly"))
@@ -62,13 +64,62 @@ HALFWAY_DAYS = 7                    # a publish waiting for its signature longer
 BOOT_ONLY = "firstboot,system,falken"
 DEFCONFIG = "osyr_x86_64_defconfig"
 MARKER = "WEEKLY-BUILD-RUNNING"
-XPI = "usr/share/osyr/firefox/falken-browser.xpi"
+XPIS = ("usr/share/osyr/firefox/falken-browser.xpi",
+        "usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi")
 HASH_DIR = "board/osyr/hashes"
 GLOBAL_PATCH_DIR = 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/hashes"'
 
 _spec = importlib.util.spec_from_file_location("weekly_review", os.path.join(ROOT, "scripts", "weekly-review.py"))
 review_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(review_mod)
+
+
+def reachable(url):
+    """Whether the server has the file (a HEAD; our own name, as Cloudflare refuses urllib's)."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "osyr-weekly/1"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def browser_file_problems(tree, dl_dir, offline=False, reach=reachable):
+    """OSYR Browser's two pinned files (package/osyr-browser) are not built by Buildroot: each must be in the download
+    folder with its sha256, or on the server. A line for each that is neither, so that no build starts that would
+    stop for it hours later."""
+    pkg = os.path.join(tree, "package", "osyr-browser")
+    try:
+        with open(os.path.join(tree, "configs", DEFCONFIG)) as fh:
+            if "\nBR2_PACKAGE_OSYR_BROWSER=y\n" not in "\n" + fh.read():
+                return []
+    except OSError:
+        return []
+    try:
+        with open(os.path.join(pkg, "osyr-browser.mk")) as fh:
+            mk = fh.read()
+        with open(os.path.join(pkg, "osyr-browser.hash")) as fh:
+            pins = {f[2]: f[1] for f in (line.split() for line in fh) if len(f) == 3 and f[0] == "sha256"}
+        var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE|SITE) = (\S+)$", mk, re.M))
+        stem = f"osyr-browser-{var['MOZILLA_VERSION']}-{var['RELEASE']}"
+        names = [(n, pins[n]) for n in (stem + ".tar.xz", stem + ".json")]
+    except (OSError, KeyError) as e:
+        return [f"OSYR Browser: package/osyr-browser cannot be read ({type(e).__name__}: {e})"]
+    out = []
+    for name, want in names:
+        path = os.path.join(dl_dir, "osyr-browser", name)
+        try:
+            with open(path, "rb") as fh:
+                if hashlib.file_digest(fh, "sha256").hexdigest() == want:
+                    continue
+            there = "has another sha256"
+        except OSError:
+            there = "is not there"
+        url = f"{var.get('SITE')}/{name}"
+        if offline or not reach(url):
+            out.append(f"OSYR Browser: {path} {there} and {url} {'was not asked (offline)' if offline else 'cannot be reached'}"
+                       f": put the recipe's file in that folder")
+    return out
 
 
 class Stopped(Exception):
@@ -279,6 +330,9 @@ def dirclean_plan(changed, targets):
             pk.update(targets.get(parts[1]) or [parts[1]])
             if parts[1] == "falken-browser-ext" and parts[2] == "cog":
                 pk.add("cog")
+            # osyr-browser-ext packs its XPI from this folder's firefox/ and src/reader.js
+            if parts[1] == "falken-browser-ext" and (parts[2] == "firefox" or parts[2:] == ["src", "reader.js"]):
+                pk.add("osyr-browser-ext")
             if parts[2] == parts[1] + ".mk":
                 notes.append(f"{path} changed: the packages built against {parts[1]} are not rebuilt (a new version "
                              f"may need their dirclean too)")
@@ -814,6 +868,8 @@ class Job:
         if subprocess.run(["git", "-C", self.br, "status", "--porcelain"], capture_output=True,
                           text=True).stdout.strip():
             why.append("build/buildroot has local changes")
+        why += browser_file_problems(self.tree, os.environ.get("BR2_DL_DIR") or os.path.join(self.br, "dl"),
+                                     self.a.offline)
         free = review_mod.free_gb(self.build)
         if free < MIN_FREE_GB:
             why.append(f"only {free:.0f} GB free (at least {MIN_FREE_GB:.0f})")
@@ -915,11 +971,11 @@ class Job:
         rc, stopped = 0, False
         self.touch()
         for cmd in steps:
-            if cmd[0] == sys.executable and "falken-browser-ext" in res.get("dirclean", []):
-                x = os.path.join(self.out, "target", XPI)
-                if os.path.lexists(x):
-                    self.log(f"removing the old {x}")
-                    os.unlink(x)
+            if cmd[0] == sys.executable and "osyr-browser-ext" in res.get("dirclean", []):
+                for x in (os.path.join(self.out, "target", p) for p in XPIS):
+                    if os.path.lexists(x):
+                        self.log(f"removing the old {x}")
+                        os.unlink(x)
             if cmd[0] == sys.executable and mode == "full":
                 continue   # (nothing old in a folder built from scratch)
             rc, stopped = self.run_logged(cmd, logname, cut=cut)

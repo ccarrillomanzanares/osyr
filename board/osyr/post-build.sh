@@ -122,6 +122,26 @@ if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR/per-package" ]; then
     fi
 fi
 
+# --- OSYR Browser: the pinned files, its libraries, and it all agrees (docs/FIREFOX-MAIN-PLAN.md) -----------
+# The browser's folder becomes the unpacked package again: an earlier version's files stay in the target after a
+# version change, and Buildroot's RPATH step (before this script) rewrites libonnxruntime.so's broken RUNPATH. Only
+# our XPI is added to it. Nothing after this script touches ELF files.
+if grep -q '^BR2_PACKAGE_OSYR_BROWSER=y' "$BR2_CONFIG"; then
+    br_var() { sed -n "s/^$2 = //p" "$ROOT_DIR/package/$1/$1.mk"; }
+    BR_PKG="$BUILD_DIR/osyr-browser-$(br_var osyr-browser OSYR_BROWSER_MOZILLA_VERSION)-$(br_var osyr-browser OSYR_BROWSER_RELEASE)/osyr-browser"
+    BR_XPI="$BUILD_DIR/osyr-browser-ext-$(br_var osyr-browser-ext OSYR_BROWSER_EXT_VERSION)/falken-browser.xpi"
+    if [ ! -f "$BR_PKG/application.ini" ]; then
+        echo "post-build: ERROR: no unpacked OSYR Browser in $BR_PKG (make osyr-browser-dirclean, then make)" >&2; exit 1
+    fi
+    rsync -a --checksum --delete --chmod=u=rwX,go=rX --exclude=/browser/extensions/falken-browser@osyr.org.xpi \
+        "$BR_PKG/" "$TARGET_DIR/usr/lib/osyr-browser/"
+    BR_READELF=$(ls "$HOST_DIR"/bin/*-linux-readelf 2>/dev/null | head -1)
+    if ! python3 -I -B "$ROOT_DIR/scripts/check-osyr-browser.py" "$TARGET_DIR" "${BR_READELF:-readelf}" \
+            "$BR_PKG" "$BR_XPI"; then
+        echo "post-build: ERROR: OSYR Browser is not complete (above)" >&2; exit 1
+    fi
+fi
+
 # --- /home holds only osyr -----------------------------------------------------------------------------------
 # On 19 Dec 2026 a test harness wrote a stray folder (the build user's name) under the target's /home and it went into
 # an image. The only account home the image ships is /home/osyr; anything else there is a leftover: stop the build.
