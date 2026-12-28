@@ -1,0 +1,16 @@
+--version says "OSYR Browser <version>" (application.ini's Name cannot have a space: it names /etc/osyr-browser).
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -2245,10 +2245,8 @@
+ }
+ 
+ static inline void DumpVersion() {
+-  if (gAppData->vendor && *gAppData->vendor) {
+-    printf("%s ", (const char*)gAppData->vendor);
+-  }
+-  printf("%s ", (const char*)gAppData->name);
++  // The vendor and the name of application.ini would print "OSYR OSYR-Browser"
++  printf("OSYR Browser ");
+ 
+   // Use the displayed version
+   // For example, for beta, we would display 42.0b2 instead of 42.0

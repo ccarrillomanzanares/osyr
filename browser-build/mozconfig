@@ -1,0 +1,29 @@
+# OSYR Browser. build.sh appends the object directory, the number of jobs and the localization directory.
+ac_add_options --enable-application=browser
+ac_add_options --enable-release
+ac_add_options --enable-optimize
+ac_add_options --disable-debug
+ac_add_options --disable-debug-symbols
+ac_add_options --enable-strip
+ac_add_options --enable-install-strip
+ac_add_options --disable-tests
+ac_add_options --disable-crashreporter
+ac_add_options --disable-updater
+ac_add_options --enable-linker=lld
+ac_add_options --with-branding=browser/branding/osyr
+ac_add_options --with-app-name=osyr-browser
+# application.ini "Name": lower-cased it is the system folder, /etc/osyr-browser
+ac_add_options --with-app-basename=OSYR-Browser
+ac_add_options --with-distribution-id=org.osyr
+ac_add_options --with-user-appdir=.osyr-browser
+export MOZ_APP_REMOTINGNAME=osyr-browser
+# Extensions must be signed by Mozilla, except those inside the browser's own (read-only) folder:
+# <app>/browser/extensions/ is where OSYR's extension ships
+export MOZ_REQUIRE_SIGNING=1
+ac_add_options --with-unsigned-addon-scopes=app
+# No Widevine or other DRM download. This switch does not take out ClearKey, the test key system that needs no DRM:
+# the packaging step removes gmp-clearkey/ and media.eme.enabled is locked off (branding preferences)
+ac_add_options --disable-eme
+# Telemetry reporting off (the default without MOZILLA_OFFICIAL: stated so that it stays)
+export MOZ_TELEMETRY_REPORTING=
+# Not set on purpose: any --with-*-keyfile (no Google or Mozilla API keys). The WASM sandbox stays on (default).
