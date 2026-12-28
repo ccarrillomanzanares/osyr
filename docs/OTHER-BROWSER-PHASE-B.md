@@ -252,7 +252,7 @@ Also seen in runs 6 and 7:
   still had the old tab as the active tab of the last focused window. The open's own read was right (it reads the new
   tab by its id), but the next tools went to the old tab. Changed: the background makes the tab active again, waits
   300 ms, and passes back what Firefox then says (`active`). If the tab is still behind, the open says so ("The new tab
-  opened in Firefox but stays behind the tab on show: the next browser actions work on the tab on show. To work on the
+  opened in the browser but stays behind the tab on show: the next browser actions work on the tab on show. To work on the
   new one: browser.tabs to switch to it."). Also, with one normal window and a last-focused id that matches none of
   the listed windows, that window's active tab counts as current. A private window in front still gives none (since
   review M1 for real: `getLastFocused` rejects then, and a rejection gives no current tab; section 11.2).
@@ -270,7 +270,7 @@ Also seen in runs 6 and 7:
   and switch made the tab active. Not chosen: the `SkipTermsOfUse` policy (also works) states that the Terms are
   accepted on the person's behalf. The background's second try and the open's "stays behind" answer remain for any
   other dialog of that kind.
-  The next read says it once more ("This is the tab on show in Firefox, not the new tab the last open made (it stays
+  The next read says it once more ("This is the tab on show in the browser, not the new tab the last open made (it stays
   behind): browser.tabs switches to it."). Numbers stay bound to the document last read, in both browsers, through
   the one path every numbered request takes (`call()`: the last read's tab and page). After an open that read the new
   tab by its id, a number aimed at the tab on show is therefore refused (`NO_SUCH_ITEM`, "read again"), and nothing

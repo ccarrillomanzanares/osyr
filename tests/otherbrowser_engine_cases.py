@@ -1286,7 +1286,7 @@ def asked_cases(env):
         before = [t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]
         r = host._call(Client(), "browser", cap, args, None, None)
         check(f"asked: firefox: the host refuses {cap} {args} with no token, in any turn, and nothing is done",
-              r.code == "CONFIRM_REQUIRED" and r.confirm and (cap == "press" or "of your Firefox" in str((r.data or {}).get("will")))
+              r.code == "CONFIRM_REQUIRED" and r.confirm and (cap == "press" or "of your browser" in str((r.data or {}).get("will")))
               and before == ([t["tab"] for t in B.fx_view()["tabs"]], B.fx_view()["current"]), (r.code, r.data))
     check("asked: the question's words are the same on both", fx_will == will
           and will == "Press 'Show more' on shop.example.", (will, fx_will))

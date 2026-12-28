@@ -44,7 +44,7 @@ def check(name, ok, detail=""):
 
 
 STAY_HINT = "It is open on workspace 2 (Super+2 shows it); the user stayed where they were."
-FX_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen to it cannot be known from here: do not tell "
+FX_HINT = ("It is open in the browser. Whether the browser moved the user's screen to it cannot be known from here: do not tell "
            "the user they stayed where they were.")
 
 # --- the browser's engine layer, replaced -------------------------------------------------------------------------

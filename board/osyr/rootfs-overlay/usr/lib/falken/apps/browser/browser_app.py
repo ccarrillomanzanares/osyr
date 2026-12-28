@@ -1002,7 +1002,7 @@ def fx_create(url):
 # `screen`, nothing here moves the person to workspace 2 or takes the focus; without the flag, as always.
 SCREEN = {"type": "boolean", "description": "true only when the user asks to see it on the screen"}
 STAY_HINT = "It is open on workspace 2 (Super+2 shows it); the user stayed where they were."
-FX_STAY_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen to it cannot be known from here: do "
+FX_STAY_HINT = ("It is open in the browser. Whether the browser moved the user's screen to it cannot be known from here: do "
                 "not tell the user they stayed where they were.")
 
 
@@ -1048,12 +1048,12 @@ def with_hint(out, text):
     return ok(out.data, say=out.say, hint=" ".join(h for h in (out.hint, text) if h))
 
 
-FX_READ_NOT_NEW = ("This is the tab on show in Firefox, not the new tab the last open made (it stays behind): "
+FX_READ_NOT_NEW = ("This is the tab on show in the browser, not the new tab the last open made (it stays behind): "
                    "browser.tabs switches to it.")
-FX_BEHIND = ("The new tab opened in Firefox but stays behind the tab on show: the next browser actions work on the "
+FX_BEHIND = ("The new tab opened in the browser but stays behind the tab on show: the next browser actions work on the "
              "tab on show. To work on the new one: browser.tabs to switch to it.")
 # (Firefox changes no tab while a dialog of its own is open over its window, without an error: found 21 Dec 2026)
-FX_NO_SWITCH = ("Firefox did not switch tabs: a window of Firefox's own is likely open over its tabs. Tell the user, "
+FX_NO_SWITCH = ("The browser did not switch tabs: a window of the browser's own is likely open over its tabs. Tell the user, "
                 "then try again.")
 
 
@@ -2539,10 +2539,10 @@ def person_open(url, stay=False):
     if code == other_module().UNUSABLE:
         return None
     if code == 0:
-        return ok({"url": url, "engine": "firefox"}, say="Opened in Firefox.")
+        return ok({"url": url, "engine": "firefox"}, say="Opened in the browser.")
     if code == 4:   # (other_browser.NOT_HANDED: the person was told by the launcher's notice)
         return ok({"url": url, "engine": "firefox", "delivered": False},
-                  say="Firefox is open, but it could not be given the address.")
+                  say="The browser is open, but it could not be given the address.")
     return fail("BROWSER_NOT_OPEN", said or "The browser could not be started.", {"address": url[:200]})
 
 
@@ -2721,7 +2721,7 @@ def preview_tabs(switch=None, close=None, screen=False):
         st = load_tabs()
         st["asked"] = [t["tab"], t["url"]]   # (the yes is for the tab at this address: fx_tabs)
         save_tabs(st)
-    return ok({"risk": "send", "will": f"{action} tab {n} of your Firefox: '{shown(t['title'], 80)}' "
+    return ok({"risk": "send", "will": f"{action} tab {n} of your browser: '{shown(t['title'], 80)}' "
                                        f"({shown(t['url'], 160)})."})
 
 
