@@ -97,7 +97,9 @@ OLD_FIREFOX_BASE = "/home/.osyr/firefox"
 
 def firefox_running():
     """Whether a program of this person's runs from the other browser's installation (Firefox's main process or any
-    of its own): the vault fills there too (docs/OTHER-BROWSER-PHASE-B.md 11.5). True when /proc cannot be read."""
+    of its own): the vault fills there too (docs/OTHER-BROWSER-PHASE-B.md 11.5). True when /proc cannot be read.
+    The Diagrams editor's copy (the same program, a throw-away profile, never filled) counts on purpose: telling it
+    apart would rest on arguments any program of this person's can give, and counting it can only refuse more."""
     folders = (os.path.join(os.path.realpath(FIREFOX_BASE), ""),
                os.path.join(os.path.realpath(OLD_FIREFOX_BASE), "versions", ""))
     uid = os.getuid()

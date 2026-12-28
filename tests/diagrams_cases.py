@@ -11,8 +11,12 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
+import socket
+import struct
 import subprocess
 import sys
+import threading
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import xml.etree.ElementTree as ET
@@ -216,8 +220,286 @@ def missing_description():
           "copy" in listed and r.get("ok") is False and r.get("code") != "BAD_ARGS", r)
 
 
+# --- The editor's engine (docs/FIREFOX-MAIN-PLAN.md, stage 4a): fakes only, no browser runs ----------------------
+
+APPS = os.path.join(OVERLAY, "lib", "falken", "apps")
+EDITOR = os.path.join(APPS, "diagrams", "diagrams_editor.py")
+
+# A stand-in for the browser: reads the throw-away profile's proxy, speaks to the helper through it as the browser
+# would (the one-time address, the cookie, the bridge page), tries what must be refused, and writes down what it saw
+FAKE_BROWSER = r'''#!@PYTHON@ -I
+import http.client, json, os, re, socket, sys
+profile = sys.argv[sys.argv.index("--profile") + 1]
+prefs = dict((m.group(1), json.loads(m.group(2))) for m in
+             re.finditer(r'user_pref\("([^"]+)", (.*)\);', open(os.path.join(profile, "user.js")).read()))
+url, port = sys.argv[-1], prefs["network.proxy.http_port"]
+env = dict(os.environ)
+def ask(method, target, headers={}, body=None):
+    c = http.client.HTTPConnection(prefs["network.proxy.http"], port, timeout=10)
+    c.request(method, target, body=body, headers=dict({"Host": "127.0.0.1:%d" % port}, **headers))
+    r = c.getresponse()
+    return r.status, dict(r.getheaders()), r.read()
+origin = "http://127.0.0.1:%d" % port
+first = ask("GET", url)
+cookie = {"Cookie": first[1].get("Set-Cookie", "").split(";")[0]}
+page = ask("GET", origin + "/", cookie)
+drawio = ask("GET", origin + "/drawio/index.html", cookie)
+other = ask("GET", "http://example.org/", cookie)
+tunnel = ask("CONNECT", "example.org:443")
+try:
+    socket.create_connection(("127.0.0.1", @OTHER@), 3).close()
+    outside = "connected"
+except OSError as e:
+    outside = type(e).__name__
+json.dump({"argv": sys.argv, "env": env, "statuses": [first[0], page[0], drawio[0], other[0], tunnel[0]],
+           "bridge": b"bridge.js" in page[2], "outside": outside, "pid": os.getpid()}, open("@SEEN@", "w"))
+for name in ("ready", "exit"):
+    ask("POST", origin + "/event", dict(cookie, Origin=origin), json.dumps({"event": name}).encode())
+import time
+time.sleep(30)
+'''
+
+
+def load_editor():
+    sys.path.insert(0, os.path.dirname(EDITOR))
+    spec = importlib.util.spec_from_file_location("diagrams_editor", EDITOR)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def fake_browser(folder, text):
+    os.makedirs(folder, mode=0o755, exist_ok=True)
+    os.chmod(folder, 0o755)
+    for name in ("osyr-browser", "osyr-browser-bin"):
+        with open(os.path.join(folder, name), "w") as fh:
+            fh.write(text)
+        os.chmod(os.path.join(folder, name), 0o755)
+
+
+def editor_cases():
+    ED = load_editor()
+    top = os.path.join(HOME, "image")
+    folder = os.path.join(top, "osyr-browser")
+    drawio = os.path.join(HOME, "drawio")
+    os.makedirs(os.path.join(drawio, "js"))
+    for f in ("index.html", "js/app.min.js"):
+        with open(os.path.join(drawio, f), "w") as fh:
+            fh.write("x")
+    os.environ["FALKEN_DRAWIO_DIR"] = drawio
+    os.environ.pop("FALKEN_DIAGRAMS_ENGINE", None)
+    ED.BROWSER_DIR, ED.BROWSER_TOP, ED.BROWSER_UID = folder, top, os.getuid()
+    program = os.path.join(folder, "osyr-browser")
+
+    kind, _ = ED.engine()
+    check("no browser in the system: cog", kind == "cog", ED.engine())
+    fake_browser(folder, "#!/bin/sh\n")
+    os.chmod(top, 0o755)
+    check("the browser is there: it shows the editor", ED.engine() == ("browser", program), ED.engine())
+    check("installed() accepts it", ED.installed() is None, ED.installed())
+    for label, path in (("its folder", folder), ("a folder above", top), ("its program", program),
+                        ("its -bin", program + "-bin")):
+        os.chmod(path, 0o775)
+        check(f"a browser somebody else can change ({label}): not started, and never cog instead",
+              ED.engine() == ("browser", None) and "no browser engine" in (ED.installed() or ""), ED.engine())
+        os.chmod(path, 0o755)
+    ED.BROWSER_UID = os.getuid() + 1
+    check("a browser of another account's: not started", ED.engine() == ("browser", None), ED.engine())
+    ED.BROWSER_UID = os.getuid()
+
+    profile = os.path.join(HOME, "prof")
+    os.mkdir(profile, 0o700)
+    app_id = "falken-diagrams-editor.e00000000"
+    origin, url = "http://127.0.0.1:40000", "http://127.0.0.1:40000/open/t"
+    cmd = [*ED.engine_command("browser", program, app_id, origin, profile), url]
+    check("the browser's command line", cmd == [program, "--profile", os.path.join(profile, "browser"), "--no-remote",
+                                               "--new-instance", "--name", app_id, "--class", app_id, url], cmd)
+    check("cog's command line is as before", [*ED.engine_command("cog", "cog", app_id, origin, profile), url] ==
+          ["cog", f"--gapplication-app-id={app_id}", "--proxy=http://127.0.0.1:40000/",
+           "--ignore-host=127.0.0.1:40000", url])
+
+    ED.write_profile(profile, 40000, os.path.join(HOME, "My Documents"))
+    with open(os.path.join(profile, "config", "gtk-3.0", "bookmarks")) as fh:
+        marks = fh.read()
+    check("the file dialog has a bookmark to the person's Documents", marks == f"file://{HOME}/My%20Documents\n", marks)
+    with open(os.path.join(profile, "browser", "chrome", "userChrome.css")) as fh:
+        css = fh.read()
+    page = ED.bridge_html("x" * 400, "en").decode()
+    check("the toolbar is hidden only while the one tab is the editor's",
+          css.startswith(':root:has(.tabbrowser-tab[selected][label$=" - Diagrams editor"])')
+          and ":not(:has(.tabbrowser-tab:not([selected]))) #navigator-toolbox" in css
+          and re.search(r"<title>x{200} - Diagrams editor</title>", page), css)
+    user_js = os.path.join(profile, "browser", "user.js")
+    prefs = dict(re.findall(r'user_pref\("([^"]+)", (.*)\);', open(user_js).read()))
+    want = {"network.proxy.type": "1", "network.proxy.http": '"127.0.0.1"', "network.proxy.http_port": "40000",
+            "network.proxy.ssl": '"127.0.0.1"', "network.proxy.ssl_port": "40000",
+            "network.proxy.no_proxies_on": '""', "network.proxy.allow_hijacking_localhost": "true",
+            "network.proxy.failover_direct": "false", "network.proxy.allow_bypass": "false",
+            "network.dns.disabled": "true", "network.trr.mode": "5", "network.http.http3.enable": "false",
+            "media.peerconnection.enabled": "false", "network.webtransport.enabled": "false",
+            "network.captive-portal-service.enabled": "false", "network.connectivity-service.enabled": "false",
+            "services.settings.server": '"data:,#remote-settings-dummy/v1"',
+            "browser.safebrowsing.malware.enabled": "false", "browser.safebrowsing.phishing.enabled": "false",
+            "extensions.update.enabled": "false", "extensions.systemAddon.update.enabled": "false",
+            "extensions.autoDisableScopes": "15", "browser.startup.page": "0",
+            "browser.sessionstore.resume_from_crash": "false",
+            "browser.startup.homepage_override.mstone": '"ignore"', "startup.homepage_welcome_url": '""',
+            "browser.aboutwelcome.enabled": "false",
+            "network.http.max-persistent-connections-per-proxy": "6"}
+    wrong = {k: prefs.get(k) for k, v in want.items() if prefs.get(k) != v}
+    check("the profile's prefs: the helper as proxy with no bypass, no lookups, no UDP, no requests, no first run",
+          not wrong, wrong)
+    modes = [os.stat(p).st_mode & 0o777 for p in (os.path.join(profile, "browser"), os.path.join(profile, "home"), user_js)]
+    check("the profile is this user's alone", modes == [0o700, 0o700, 0o600], modes)
+    os.environ.update(DBUS_SESSION_BUS_ADDRESS="unix:path=/x", SWAYSOCK="/x", MOZ_X="1", WAYLAND_DISPLAY="wayland-1")
+    env = ED.engine_env(profile, "browser", app_id)
+    check("the browser's environment: HOME and runtime folder of its own, no bus, its own window name",
+          env["HOME"] == os.path.join(profile, "home") and env["XDG_RUNTIME_DIR"] == os.path.join(profile, "run")
+          and env["MOZ_APP_REMOTINGNAME"] == app_id and env["MOZ_ENABLE_WAYLAND"] == "1"
+          and not {"DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK", "MOZ_X", "FALKEN_AUDIT"} & set(env), env)
+    check("cog's environment is as before", ED.engine_env(profile)["HOME"] == HOME
+          and "MOZ_APP_REMOTINGNAME" not in ED.engine_env(profile))
+    for k in ("DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK", "MOZ_X", "WAYLAND_DISPLAY"):
+        os.environ.pop(k, None)
+    abi, ED.landlock_abi = ED.landlock_abi, lambda: 3
+    check("no Landlock ABI 4: said before anything is opened (the browser)",
+          "no browser engine" in (ED.installed() or ""), ED.installed())
+    ED.landlock_abi = abi
+    log_cases(ED)
+    window_cases(app_id, cmd)
+    run_cases(ED, top, folder)
+    os.environ.pop("FALKEN_DRAWIO_DIR", None)
+
+
+def log_cases(ED):
+    """The browser's background requests cannot use up the log of refusals."""
+    lines = []
+    real, ED.log = ED.log, lambda *w: lines.append(" ".join(w))
+    srv = ED.Bridge("x", "x", HOME, None, None)
+    try:
+        for i in range(100):
+            srv.note_refused("GET: another site: settings.example", elsewhere=True)
+            srv.note_refused(f"GET: another site: h{i}", elsewhere=True)
+        srv.note_refused("GET: no session")
+    finally:
+        srv.server_close()
+        ED.log = real
+    check("refusals: each once, other sites apart from the rest, the total kept",
+          srv.refused == 201 and len(lines) == ED.REFUSALS_LOGGED + 2 and lines[0].count("settings.example") == 1
+          and lines[-1] == "refused (GET: no session)", (srv.refused, len(lines), lines[-3:]))
+
+
+class FakeSway:
+    """sway's IPC, enough for the helper: the workspaces, and the one a command goes to."""
+
+    def __init__(self):
+        self.path, self.on, self.commands = os.path.join(HOME, "sway.sock"), 1, []
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(self.path)
+        self.sock.listen(4)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                c = self.sock.accept()[0]
+            except OSError:
+                return
+            with c, c.makefile("rb") as fh:
+                while len(head := fh.read(14)) == 14:
+                    n, kind = struct.unpack("<II", head[6:])
+                    body = fh.read(n).decode()
+                    if kind == 0:
+                        self.commands.append(body)
+                        self.on = int(body.rsplit(" ", 1)[1])
+                    out = json.dumps([{"num": self.on, "focused": True}] if kind == 1 else [{"success": True}]).encode()
+                    c.sendall(b"i3-ipc" + struct.pack("<II", len(out), kind) + out)
+
+
+def window_cases(app_id, cmd):
+    """The editor's window and process are never taken for the person's browser."""
+    from osyr import front, other_browser
+    node = {"id": 5, "type": "con", "pid": os.getpid(), "app_id": app_id, "name": "x - Diagrams editor", "nodes": []}
+    check("front.py: the editor's window is OSYR's own, never read", front.classify(node)[0] == "own",
+          front.classify(node))
+    proc = os.path.join(HOME, "proc")
+    d = os.path.join(proc, "4242")
+    os.makedirs(d)
+    fake = os.path.join(HOME, "image", "osyr-browser", "osyr-browser-bin")
+    os.symlink(fake, os.path.join(d, "exe"))
+    person = other_browser.profile_path()
+    with open(os.path.join(d, "cmdline"), "wb") as fh:
+        fh.write(b"".join(a.encode() + b"\0" for a in cmd))
+    check("the launcher does not take the editor's copy for the person's (quit, hand-over)",
+          other_browser.running(cmd[0], person, proc) is None, other_browser.running(cmd[0], person, proc))
+
+
+def run_cases(ED, top, folder):
+    """The whole helper with a stand-in for the browser, under its Landlock domain."""
+    r = osyr("diagrams", "new", "Edit me", "--description", "A -> B")
+    seen = os.path.join(HOME, "seen.json")
+    other = socket.socket()
+    other.bind(("127.0.0.1", 0))
+    other.listen(1)
+    fake_browser(folder, FAKE_BROWSER.replace("@PYTHON@", sys.executable).replace("@SEEN@", seen)
+                 .replace("@OTHER@", str(other.getsockname()[1])))
+    run = os.path.join(HOME, "run")
+    code = ("import sys\nsys.path.insert(0, sys.argv[1])\nimport diagrams_editor as e\n"
+            "e.BROWSER_DIR, e.BROWSER_TOP, e.BROWSER_UID = sys.argv[2], sys.argv[3], int(sys.argv[4])\n"
+            "sys.exit(e.main(['--diagram', 'edit-me', '--lib', sys.argv[5]]))\n")
+    env = dict(os.environ, FALKEN_APPS=APPS)
+    sway = FakeSway()
+    env["SWAYSOCK"] = sway.path
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", code, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
+                        os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
+    try:
+        with open(seen) as fh:
+            got = json.load(fh)
+    except (OSError, ValueError):
+        got = {}
+    check("the helper runs the browser and ends when it says exit", r.get("ok") and p.returncode == 0 and got,
+          (r, p.returncode, p.stderr[-800:]))
+    if not got:
+        return
+    check("a screen of its own, and back when it closes",
+          sway.commands == ["workspace number 3", "workspace number 1"], sway.commands)
+    check("through the proxy: the one-time address, the page, draw.io; another site and CONNECT are refused",
+          got["statuses"] == [303, 200, 200, 403, 403] and got["bridge"], got["statuses"])
+    abi = ED.landlock_abi()
+    check("under the Landlock domain: no other port", got["outside"] == "PermissionError" or abi < 4, (abi, got["outside"]))
+    profiles = [n for n in os.listdir(os.path.join(run, "diagrams-editor")) if n.startswith("profile-")]
+    check("the throw-away profile is removed at exit", not profiles, profiles)
+    with open(os.path.join(run, "diagrams-editor", "editor.json")) as fh:
+        st = json.load(fh)
+    check("the state: closed, the app id the window was given",
+          st.get("phase") == "closed" and st.get("app_id") == got["env"].get("MOZ_APP_REMOTINGNAME"), st)
+    # without a Landlock domain (an older kernel): the browser is not started at all
+    os.unlink(seen)
+    sway.on, sway.commands[:] = 1, []
+    none = code.replace("sys.exit(", "e.confine_engine = lambda port: False\nsys.exit(")
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", none, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
+                        os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
+    other.close()
+    with open(os.path.join(run, "diagrams-editor", "editor.json")) as fh:
+        st = json.load(fh)
+    check("no Landlock domain: the browser is not started, nothing is left",
+          p.returncode == 1 and st.get("phase") == "failed" and not os.path.exists(seen)
+          and not [n for n in os.listdir(os.path.join(run, "diagrams-editor")) if n.startswith("profile-")],
+          (p.returncode, st, p.stderr[-300:]))
+    check("... and the person is taken back to where they were",
+          sway.commands == ["workspace number 3", "workspace number 1"], sway.commands)
+    sway.commands[:] = []
+    old = code.replace("sys.exit(", "e.landlock_abi = lambda: 3\nsys.exit(")
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", old, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
+                        os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
+    check("no Landlock ABI 4: no workspace is left", p.returncode == 1 and not sway.commands and not os.path.exists(seen),
+          (p.returncode, sway.commands))
+    sway.sock.close()
+
+
 def main():
     commands()
+    editor_cases()
     tools()
     missing_description()
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")

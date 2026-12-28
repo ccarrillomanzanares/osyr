@@ -398,6 +398,10 @@ the previous OSYR version.
 - **To prove:** it starts under the TCP-only Landlock domain; our extension's host from this second copy is
   refused quietly; `firefox_running()` in `onscreen.py` does not take the editor for the person's browser.
 - **Real machine:** open, edit and save a diagram with the person's browser open and closed.
+- **Status (28 December):** written and tested with stand-ins only (`diagrams_editor`, SECURITY.md 1b); the VM checks
+  are `[diagrams-editor]` in `tests/vm-checks.sh`, not run yet. `firefox_running()` counts the editor's copy on
+  purpose: it can only refuse more. cog stays as the fallback until it is removed. The
+  change is to be made in the Falken repository too, or `scripts/falken-sync.sh` overwrites it.
 
 **4b. Personal certificates: the vault serves the browser. Design pending (security owner).**
 

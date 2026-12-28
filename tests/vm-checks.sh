@@ -5471,6 +5471,66 @@ fail obb-engine-installed "$(ls -l $PROG 2>&1)"
 fi
 fi
 
+# --- [diagrams-editor] The Diagrams editor in OSYR Browser, under its Landlock domain (docs/FIREFOX-MAIN-PLAN.md, 4a) -----
+# Written without a VM (28 Dec 2026): NOT RUN YET. It needs the browser in the image and a screen.
+export SWAYSOCK=$(ls -t /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+if [ -x /usr/lib/osyr-browser/osyr-browser ] && [ -n "$SWAYSOCK" ]; then
+    DES="$XDG_RUNTIME_DIR/falken/diagrams-editor"
+    deget() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]))' "$DES/editor.json" "$1" 2>/dev/null; }
+    dewait() { i=0; while [ $i -lt 90 ] && [ "$(deget phase)" != "$1" ]; do sleep 2; i=$((i + 1)); done; [ "$(deget phase)" = "$1" ]; }
+    derun() {   # $1: a tag; opens, checks, changes, saves and closes
+        osyr diagrams delete "vm edit $1" --json >/dev/null 2>&1
+        osyr diagrams new "VM edit $1" --description "A -> B" --json >/dev/null
+        : > /tmp/diaged-tcp; : > /tmp/diaged-udp
+        ( while :; do ss -Htanp >> /tmp/diaged-tcp; ss -Huanp >> /tmp/diaged-udp; sleep 0.1; done ) 2>/dev/null &
+        sampler=$!
+        r=$(osyr diagrams edit "vm edit $1" --json | jcode); [ "$r" = OK ] && dewait open && pass "diaged-$1-shows-the-diagram" \
+            || fail "diaged-$1-shows-the-diagram" "$r $(cat "$DES/editor.json" 2>&1 | head -c 200) $(tail -n 3 "$HOME/.local/state/falken/diagrams-engine.err" 2>&1 | head -c 300)"
+        app=$(deget app_id); pid=$(deget engine)
+        w=$(swaymsg -r -t get_tree | python3 -c 'import json,sys
+s=[json.load(sys.stdin)]
+while s:
+    n=s.pop(); s+=n.get("nodes",[])+n.get("floating_nodes",[])
+    if str(n.get("app_id")).startswith(("falken-diagrams-editor","osyr-browser")) and n.get("pid"): print(n.get("app_id"), n.get("pid"))')
+        echo "$w" | grep -qx "$app $pid" && pass "diaged-$1-own-window-name" || fail "diaged-$1-own-window-name" "want $app $pid: $w"
+        tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- "--profile $DES/profile-.* --no-remote --new-instance" \
+            && [ "$(deget engine_net_confined)" = True ] && pass "diaged-$1-throw-away-and-confined" \
+            || fail "diaged-$1-throw-away-and-confined" "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>&1 | head -c 300) net=$(deget engine_net_confined)"
+        # (all descendants: content processes are the fork server's children, not the browser's)
+        detree() { for c in $(pgrep -P "$1"); do echo "$c"; detree "$c"; done; }
+        kids=$(detree "$pid"); sb=0
+        for k in $kids; do grep -q '^Seccomp:[[:space:]]*2' "/proc/$k/status" 2>/dev/null \
+            && [ "$(readlink "/proc/$k/ns/user")" != "$(readlink /proc/self/ns/user)" ] && sb=$((sb + 1)); done
+        [ "$sb" -ge 1 ] && pass "diaged-$1-browser-sandbox-runs" || fail "diaged-$1-browser-sandbox-runs" "children: $(echo $kids), sandboxed: $sb"
+        hosts=; pgrep -f falken-browser-host >/dev/null && hosts=$(for h in $(pgrep -f falken-browser-host); do ps -o ppid= -p "$h" | tr -d ' '; done)
+        echo "$hosts" | grep -qxE "$(echo $pid $kids | tr ' ' '|')" && fail "diaged-$1-no-extension-host" "a host of the editor's browser runs" \
+            || pass "diaged-$1-no-extension-host"
+        port=$(grep -h 'network.proxy.http_port' "$DES"/profile-*/browser/user.js | grep -o '[0-9]*);' | tr -dc 0-9)
+        # (the helper closes each connection after its answer: looked at from the sampler, started before the editor)
+        kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null
+        pids="pid=($(echo $pid $kids | tr ' ' '|')),"
+        mine=$(grep -E "$pids" /tmp/diaged-tcp)
+        [ -s /tmp/diaged-tcp ] && echo "$mine" | awk -v p="127.0.0.1:$port" '$5 == p {ok=1} END {exit !ok}' \
+            && other=$(echo "$mine" | awk -v p="127.0.0.1:$port" '$5 != p') && ulp=$(grep -E "$pids" /tmp/diaged-udp; true) \
+            && [ -z "$other$ulp" ] && pass "diaged-$1-talks-to-the-helper-only" \
+            || fail "diaged-$1-talks-to-the-helper-only" "port $port, lines $(wc -l < /tmp/diaged-tcp): $(echo "$mine" | head -n 5 | tr '\n' ' ') $(grep -E "$pids" /tmp/diaged-udp | head -n 3 | tr '\n' ' ')"
+        swaymsg "[app_id=\"$app\"] focus" >/dev/null; sleep 5
+        wtype -M ctrl -k a -m ctrl; sleep 1; wtype -k Right -k Right -k Right; sleep 2; wtype -M ctrl -k s -m ctrl; sleep 5
+        [ "$(deget saves)" -ge 1 ] 2>/dev/null && pass "diaged-$1-saves" || fail "diaged-$1-saves" "saves=$(deget saves) $(tail -n 3 "$HOME/.local/state/falken/diagrams-editor.err" 2>&1 | head -c 300)"
+        swaymsg "[app_id=\"$app\"] kill" >/dev/null; dewait closed; sleep 8
+        [ -z "$(ls -d "$DES"/profile-* 2>/dev/null)" ] && ! pgrep -f "$DES/profile-" >/dev/null && pass "diaged-$1-nothing-left" \
+            || fail "diaged-$1-nothing-left" "$(ls -d "$DES"/profile-* 2>&1) $(pgrep -af "$DES/profile-" | head -c 200)"
+    }
+    /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
+    derun alone
+    /usr/lib/osyr/osyr-other-browser >/dev/null 2>&1; sleep 30
+    person=$(pgrep -f 'osyr-browser-bin --no-remote --profile .*/other-browser/profile' | head -1)
+    derun with-the-browser-open
+    [ -n "$person" ] && kill -0 "$person" 2>/dev/null && pass diaged-person-browser-untouched || fail diaged-person-browser-untouched "pid $person"
+    /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
+    swaymsg workspace number 1 >/dev/null
+fi
+
 # --- [session-restore] The windows of the last session open again at login (osyr ui restore; docs/ARCHITECTURE.md) ----
 # Written without a VM (25 Dec 2026): NOT RUN YET. Near the end because it ends the desktop: a terminal in a folder and a
 # Notes window, each on its desktop; then a log-out as osyr-logout does it (its marker, then `swaymsg exit`), the

@@ -201,8 +201,8 @@ user's terminal is touched.
 
 ### 1b. The Diagrams editor (v0.57.0, 12 Dec 2026)
 
-`osyr diagrams edit <diagram>` ("open it so I can edit it") shows one diagram in draw.io, in cog, for the person to
-change by hand. It opens a window and changes nothing by itself, so it runs without a question. A web application and
+`osyr diagrams edit <diagram>` ("open it so I can edit it") shows one diagram in draw.io, in OSYR Browser (cog only on a
+system without it), for the person to change by hand. It opens a window and changes nothing by itself, so it runs without a question. A web application and
 a local web server are new things in OSYR, so this is what holds them (`apps/diagrams/diagrams_editor.py`, whose
 docstring is the detailed list; two independent reviews on the day of writing, both fixed):
 
@@ -219,15 +219,28 @@ docstring is the detailed list; two independent reviews on the day of writing, b
   file beside the versions, never over the diagram. While it is open the assistant's changes are refused
   (`EDITOR_OPEN`); a link in a diagram is never opened from the editor (the person is told where it goes), so it cannot
   replace the editor's page.
-- **Confined, in two parts.** The helper, once cog has started, confines itself with Landlock (writes only in
+- **Confined, in two parts.** The helper, once the engine has started, confines itself with Landlock (writes only in
   `Documents` and its runtime folder, no TCP connect or bind) and a seccomp filter refuses it any new unix socket
-  (Landlock does not cover a socket's path: the session bus would answer). Cog gets no session bus and only the
-  environment it needs, its traffic goes through the helper as its proxy, and it runs in a Landlock domain that is
-  **TCP only** (it may connect to the helper's port alone). Its files are not confined, because Landlock's file rules
-  stop WebKit's bubblewrap: **WebKit's own sandbox (bubblewrap) is cog's main barrier**, not OSYR's Landlock.
+  (Landlock does not cover a socket's path: the session bus would answer). The engine gets no session bus, only the
+  environment it needs, the helper as its proxy, and a Landlock domain that is **TCP only** (the helper's port alone).
+  Its files are not confined, so **the engine's own sandbox is its main barrier**, not OSYR's Landlock.
+- **OSYR Browser as the engine** (plan stage 4a; not tried in an image yet). A second copy of the program with a
+  profile and a HOME made for this run and removed after it (nothing of the person's profile, settings or
+  `~/.mozilla`), its own window name (never taken for their browser: the assistant does not read or type in it, the
+  vault's fills never go to it), `--no-remote --new-instance`. Its `user.js` sends everything through the helper with
+  no bypass, turns off name lookups, WebRTC, HTTP/3 and WebTransport (Landlock does not limit UDP) and the browser's
+  own requests, and does not enable the add-ons of the browser's folder; our extension's host, if it ran, would be
+  refused by the link (its parent's arguments are not the launcher's). The system's policies apply (no developer
+  tools). It is not started without the Landlock domain, nor if somebody else could change its files.
+  The screen guard counts it as a browser running (stricter).
+  Its prefs are not locked (accepted): the person can change them, the proxy included; Landlock still limits TCP to
+  the helper's port, UDP would not be limited then. The toolbar is hidden only while the one tab is the editor's.
+  Its file dialog (GTK's, in the browser's process, no file rules) reaches every file the person can; it has a
+  bookmark to their Documents folder.
 - **What is left.** `/proc` has no `hidepid`, so other processes' command lines are visible to every user of the
   system (the one-time address makes that harmless here; `hidepid` stays off, decided 13 Dec 2026: see 12c). The
-  helper and cog have not been tried on the real image yet (MILESTONE-0, "Diagrams: editing by hand in draw.io").
+  person can reach the browser's own menus and pages with its keys. The editor has not
+  been tried on the real image yet (MILESTONE-0, "Diagrams: editing by hand in draw.io").
 - **Errors** are on stderr, in Falken's `diagrams-editor.err` and `diagrams-engine.err`, which the problem report
   collects (see [TRACES.md](TRACES.md)).
 

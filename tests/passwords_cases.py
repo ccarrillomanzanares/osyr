@@ -1082,6 +1082,35 @@ def screen_cases():
         os.environ["PATH"] = saved
 
 
+def editor_copy_cases():
+    """The Diagrams editor's copy of the browser (docs/FIREFOX-MAIN-PLAN.md 4a): never a window the vault fills, and
+    counted by the screen guard as a browser running (the stricter answer)."""
+    from osyr.passwords import daemon, onscreen
+    editor = {"id": 7, "type": "con", "pid": 4242, "app_id": "falken-diagrams-editor.e1234abcd", "focused": True,
+              "nodes": [], "floating_nodes": [], "focus": []}
+    tree = {"id": 1, "type": "root", "nodes": [editor], "floating_nodes": [], "focus": [7]}
+    app = daemon.front_for_fill(tree)[0]
+    check("the editor's window is no browser to the vault: not Firefox's, not cog's",
+          app not in daemon.FIREFOX_APP_IDS and not daemon.COG_APP.fullmatch(app)
+          and not daemon.firefox_window_open(tree) and daemon.sway_last_browser(tree, 4242) is None, app)
+    base = tempfile.mkdtemp(prefix="osyr-editor-copy-")
+    program = os.path.join(base, "osyr-browser-bin")
+    shutil.copy(os.path.realpath(shutil.which("sleep")), program)
+    saved = onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE
+    onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE = base, os.path.join(base, "none")
+    try:
+        check("no program of the browser's folder runs: none", not onscreen.firefox_running())
+        p = subprocess.Popen(["sleep", "30"], executable=program)
+        try:
+            check("the editor's copy alone counts as the browser running", onscreen.firefox_running())
+        finally:
+            p.kill()
+            p.wait()
+    finally:
+        onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE = saved
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def link_cases():
     """The vault sends to the browser's link only: the system's Python running the link's file, started as the
     browser starts it, the process that wrote link.pid."""
@@ -1724,7 +1753,7 @@ def send_cases():
 def main():
     try:
         for cases in (primitive_cases, age_cases, vault_cases, daemon_cases, command_cases, chat_cases,
-                      clipboard_cases, session_cases, screen_cases, link_cases, extension_cases, fill_cases,
+                      clipboard_cases, session_cases, screen_cases, editor_copy_cases, link_cases, extension_cases, fill_cases,
                       send_cases, leak_cases):
             try:
                 cases()
