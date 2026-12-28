@@ -399,7 +399,7 @@ def describing():
     res, r, _ = one(ff, answers=fx(tabs=[{"tab": 1, "title": "Tide tables for Cape Varela", "current": False}]))
     check("firefox-private-window", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
     res, r, _ = one(ff, answers=fx(engine="cog", firefox=False))
-    check("firefox-not-allowed", res["code"] == "FRONT_NOT_ALLOWED" and "osyr browser engine" in res["hint"], res)
+    check("firefox-not-allowed", res["code"] == "FRONT_NOT_ALLOWED" and "did not allow reading this tab" in res["hint"], res)
     res, r, _ = one(ff, answers={("browser", "tabs"): {"ok": True, "code": "OK", "data": {"tabs": [
         {"tab": 1, "title": "Tide tables for Cape Varela", "current": True}]}}})
     check("firefox-no-engine-said-mismatch", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)

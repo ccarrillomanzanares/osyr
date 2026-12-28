@@ -866,16 +866,11 @@ def tools_cases(env):
     r = res(B.follow(2, new_tab=True, url="https://shop.example/cart"))
     check("tools: follow in a new tab opens it in Firefox", r.get("ok") and len(B.fx_view()["tabs"]) == n_tabs + 1
           and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_before, r)
-    # The texts the model reads are true in both states of the setting (21 Dec 2026, "open gmail.com in Firefox")
-    r = res(B.open_("Firefox"))
-    check("texts: a bare 'firefox', setting on: nothing searched, says it works in the browser looked at last",
-          r.get("code") == "OTHER_BROWSER" and "looked at last" in r["hint"] and "app run OSYR Browser" in r["hint"]
-          and "only opens it" not in r["hint"], r)
-    env.setting(False)
-    r = res(B.open_("Firefox"))
-    check("texts: a bare 'firefox', setting off: the assistant only opens it, and the setting is named",
-          r.get("code") == "OTHER_BROWSER" and "only opens it" in r["hint"] and "osyr browser engine" in r["hint"], r)
-    env.setting(True)
+    # "firefox" or "chrome" alone means the browser (FIREFOX-MAIN-PLAN.md T2)
+    for name in ("Firefox", "chrome"):
+        r = res(B.open_(name))
+        check(f"texts: a bare {name!r} opens the browser, nothing searched", r.get("ok")
+              and "?q=" not in str(r.get("data")), r)
     env.look_at("firefox")
     r = res(B.open_("https://shop.example/"))
     check("texts: the browser is the image's: no note about another one", r.get("ok")

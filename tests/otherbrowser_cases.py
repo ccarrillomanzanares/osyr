@@ -935,7 +935,7 @@ def doc_cases():
     check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", re.sub(
         r"`osyr browser engine firefox (on|off)`", "", sect.replace(said, "")), re.I), "")
     check("help-key", "| Super+Shift+B |" in help_md)
-    check("help-says-assistant-does-not-drive", "does not read it" in sect)
+    check("help-says-the-assistant-asks-first", "asks you first" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
     entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-browser.desktop"))
     check("desktop-no-marks", not re.search(r"firefox|mozilla", entry, re.I))

@@ -303,8 +303,8 @@ def web_only(url):
 # OSYR calls it "Other browser", so nothing told the model. Only the whole text, nothing more: "firefox download" searches.
 OTHER_BROWSER_NAMES = {"firefox", "mozilla firefox", "mozilla", "firefox esr", "mozilla firefox esr", "other browser",
                        "the other browser", "otro navegador", "el otro navegador", "outro navegador", "autre navigateur",
-                       "altre navegador", "anderer browser", "altro browser"}
-OTHER_BROWSER_NOT = {"chrome", "google chrome", "chromium", "edge", "microsoft edge", "safari"}
+                       "altre navegador", "anderer browser", "altro browser", "chrome", "google chrome"}
+OTHER_BROWSER_NOT = {"chromium", "edge", "microsoft edge", "safari"}
 
 
 def browser_name_only(text):
@@ -321,21 +321,11 @@ def aim(text):
         return START, True
     named = browser_name_only(t)
     if named == "other":
-        # (true in both states of the person's setting: with it on this tool works in Firefox when it was looked at last)
-        how = ("This tool works in the browser the user looked at last, and in Firefox because the user allowed it: if "
-               "Firefox is not open, open it with the osyr tool, app run OSYR Browser, the user looks at its window, and "
-               "this tool is called again with an address or words." if firefox_on() else
-               "To open it, call the osyr tool with the command: app run OSYR Browser. The assistant only opens it, "
-               "empty; the user types the address in its window (a setting of theirs, osyr browser engine, can let this "
-               "tool work in it).")
-        raise BrowserError("OTHER_BROWSER", "Firefox is OSYR Browser, a separate program: nothing was searched. "
-                           + how, {"target": t[:80]})
+        return START, True   # ("open firefox", "open chrome": they mean the browser)
     if named == "foreign":
         raise BrowserError(
-            "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has this browser (the one this "
-            "tool drives) and OSYR Browser (Firefox: call the osyr tool with the "
-            "command: app run OSYR Browser). Tell the user so. To search the web for the word itself, call "
-            "this tool again with more words.", {"target": t[:80]})
+            "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has one browser, OSYR Browser, "
+            "and this tool opens it. If the user says Firefox or Chrome, they mean it.", {"target": t[:80]})
     a = address(t)
     if a is None:
         return SEARCH + urllib.parse.quote_plus(t), True
@@ -420,8 +410,9 @@ def error_output(name):
 # the action was done and only its page cannot be read, "grant" in the result's data. The chat asks, never the app.
 GRANT_ENV = "FALKEN_GRANT"   # (the request's id, set by the chat)
 NEEDS_GRANT = "NEEDS_GRANT"
-NOT_ALLOWED = "Not allowed."
-NOT_READABLE = "This page cannot be read."
+NOT_ALLOWED = ("The user did not allow this. Do not ask again for this request; tell them it was not done.")
+NOT_READABLE = ("This page is the browser's own (a PDF, an error or a settings page): it cannot be read. The person sees "
+                 "it in the window.")
 
 
 def needs_grant(tab, kind):
@@ -875,7 +866,7 @@ def show_firefox(stay=False):
             return ok({"id": "osyr-browser"}, hint=FX_STAY_HINT)
         if not by_assistant():
             return None
-        return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.")
+        return fail("BROWSER_NOT_OPEN", said or "The browser could not be started.")
     import argparse
     other_module()
     from osyr import app as apps
@@ -904,7 +895,7 @@ def fx_started(stay=False):
     if started:
         code, said = launch_firefox((), stay=stay)
         if code != 0:
-            raise BrowserError("BROWSER_NOT_OPEN", said or "Firefox could not be started.")
+            raise BrowserError("BROWSER_NOT_OPEN", said or "The browser could not be started.")
     end = time.monotonic() + (FX_START_WAIT if started else FX_RUNNING_WAIT)
     while True:
         error = None
@@ -2421,9 +2412,8 @@ def preview_open(target=None, new_tab=False, screen=False):
 @app.capability(
     risk="read", name="open", network=True, address=True, preview=guarded(preview_open),
     description="open a web address or search the web for words, in the browser window (in this tab, or a new one); "
-                "it answers with what the page says. This works in OSYR's own browser; in Firefox (OSYR Browser, "
-                "another program) only if the user allowed it and looked at it last. Firefox is opened with the osyr "
-                "tool: app run OSYR Browser",
+                "it answers with what the page says. It opens in the browser; the user is asked before a page is "
+                "read",
     params={"target": TARGET, "new_tab": NEW_TAB, "screen": SCREEN})
 @guarded
 def open_(target=None, new_tab=False, screen=False):
@@ -2435,7 +2425,7 @@ def open_(target=None, new_tab=False, screen=False):
         if out is not None:
             return out
         if by_assistant() and firefox_on():
-            return fail("BROWSER_NOT_OPEN", "Firefox could not be started.")
+            return fail("BROWSER_NOT_OPEN", "The browser could not be started.")
         main, firefox, target = False, False, ""   # (Firefox cannot be used: the Falken browser's start page)
     url, _ = aim(target or "")
     if main and not by_assistant():
@@ -2523,10 +2513,6 @@ def open_(target=None, new_tab=False, screen=False):
         r.data.update(desktop_fields(tab_pid(tab), settle=WORKSPACE))
     if stay and started:
         r.hint = ((r.hint + " ") if r.hint else "") + STAY_HINT
-    if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)
-        r.hint = ((r.hint + " ") if r.hint else "") + (
-            "This opened in OSYR's own browser, the one the user looked at last. If they asked for Firefox: open it with "
-            "the osyr tool, app run OSYR Browser, the user looks at its window, and call this again.")
     return r
 
 
@@ -2542,7 +2528,7 @@ def person_open(url, stay=False):
     if code == 4:   # (other_browser.NOT_HANDED: the person was told by the launcher's notice)
         return ok({"url": url, "engine": "firefox", "delivered": False},
                   say="Firefox is open, but it could not be given the address.")
-    return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.", {"address": url[:200]})
+    return fail("BROWSER_NOT_OPEN", said or "The browser could not be started.", {"address": url[:200]})
 
 
 def act_first(new_tab=False):
@@ -3060,7 +3046,8 @@ def history_pause(on=True):
     return ok({"paused": False}, say="The browsing history keeps pages again.")
 
 
-ENGINE_GONE_TEXT = "Nothing changed."
+ENGINE_GONE_TEXT = ("There is no such setting any more: OSYR has one browser, OSYR Browser. The user is asked before the "
+               "assistant reads or acts in a page. Nothing changed.")
 
 
 def engine_other_state():
@@ -3087,8 +3074,7 @@ def engine_other_state():
 
 @app.capability(
     risk="modify", name="engine", listed=False, confirm=False,
-    description="show which browsers the assistant may drive; 'firefox on' or 'firefox off' (the user's own command, "
-                "in a terminal) lets it use OSYR Browser or not",
+    description="show the state of the browser; there is no setting to change",
     params={"setting": {"type": "string", "title": "change",
                         "description": "firefox on, or firefox off; leave out to only show"}})
 @guarded

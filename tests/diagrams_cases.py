@@ -301,7 +301,7 @@ def editor_cases():
                         ("its -bin", program + "-bin")):
         os.chmod(path, 0o775)
         check(f"a browser somebody else can change ({label}): not started, and never cog instead",
-              ED.engine() == ("browser", None) and "no browser engine" in (ED.installed() or ""), ED.engine())
+              ED.engine() == ("browser", None) and "could not be started" in (ED.installed() or ""), ED.engine())
         os.chmod(path, 0o755)
     ED.BROWSER_UID = os.getuid() + 1
     check("a browser of another account's: not started", ED.engine() == ("browser", None), ED.engine())
@@ -363,7 +363,7 @@ def editor_cases():
         os.environ.pop(k, None)
     abi, ED.landlock_abi = ED.landlock_abi, lambda: 3
     check("no Landlock ABI 4: said before anything is opened (the browser)",
-          "no browser engine" in (ED.installed() or ""), ED.installed())
+          "could not be started" in (ED.installed() or ""), ED.installed())
     ED.landlock_abi = abi
     log_cases(ED)
     window_cases(app_id, cmd)

@@ -479,14 +479,8 @@ def package_change(c, prog, opts, ops):
 FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?|osyr-browser(-bin)?", re.I)
 FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
                    "snap", "flatpak"}
-FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is OSYR Browser: part of OSYR, and "
-                "not in the shell's path, so which, apt and dpkg do not find it. To open it, call the osyr "
-                "tool with the command: app run \"OSYR Browser\" (app list shows it). Do not install Firefox, "
-                "do not offer to, and do not say it is not installed without looking: osyr app list shows OSYR "
-                "Browser's line, with whether it is installed "
-                "and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
-                "there and read it), call the osyr tool with: browser engine firefox on. OSYR asks the user a yes or no "
-                "question that only they answer; after a no, do not ask again.")
+FIREFOX_HINT = ("The browser is not in the shell's path. Open it with the browser tool (firefox and chrome mean the "
+                "same browser). Do not install another.")
 
 
 def firefox_words(words):
@@ -5570,7 +5564,7 @@ def classify_simple(c, cwd, home):
                      "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
     if (FIREFOX_NAME.fullmatch(prog) or led_by_firefox or (prog in FIREFOX_LOOKERS and firefox_words(ops)
                                                           and not package_change(c, prog, opts, ops))):
-        return block("Firefox is OSYR Browser: it is opened with the osyr tool, not with a shell command",
+        return block("the browser is opened with the browser tool, not with a shell command",
                      "USE_OSYR_TOOL", hint=FIREFOX_HINT)
     if prog == "osyr":
         if firefox_words(ops) and ("install" in ops or "search" in ops):
@@ -6493,8 +6487,7 @@ TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's
 # A sway command that names a browser's window (its criteria, a focus, a move): which browser the assistant's browser
 # tools work on follows the browser window the person looked at last (docs/OTHER-BROWSER-PHASE-B.md 10.3), so moving
 # the focus between them is asked (the coordinator's decision of 21 Dec 2026)
-BROWSERS_REASON = ("This moves the focus or a window of a browser: the assistant's browser tools work on the browser "
-                   "you looked at last")
+BROWSERS_REASON = "This moves the focus or a window of the browser"
 BROWSER_WINDOWS = re.compile(r"osyr-browser|osyr-other-browser|falken-browser", re.I)
 OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
                  "dbus-update-activation-environment", "gio", "crontab"}
@@ -6550,6 +6543,9 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     _READING[0] = reading = _Reading()
     try:
         r = _classify(command, cwd, home, _root, said)
+        if r["class"] != BLOCK and MARK_FORGED.search(command):   # (a more exact refusal of the line stands)
+            return block("a line never sets or clears the variables that say it is the assistant's", "USE_OSYR_TOOL",
+                         hint="Not run. Do what was asked with its own tool.")
         wrappers = (sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip()
                     and not admin_rights(r) else [])
         if wrappers:
@@ -6638,7 +6634,7 @@ def _classify(command, cwd, home, _root, said):
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
-    if CHAT_ENV.search(command) or MARK_FORGED.search(command):
+    if CHAT_ENV.search(command):
         return block("FALKEN_FRONT and FALKEN_STAY are the chat's own settings for the applications it runs",
                      "USE_OSYR_TOOL", hint="Not run. The applications are used through their tools; the chat sets "
                                            "what they need.")
