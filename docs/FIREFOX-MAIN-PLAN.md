@@ -438,10 +438,18 @@ where it stayed in memory until the tab closed (SECURITY.md 13b); here **the key
    browser's process ends or 8 hours pass; a no holds for 60 seconds. Each new site is still asked by the browser's
    dialog. Every signature is logged in fixed words (certificate id, way, count; never the site or the data) and
    more than 30 a minute are refused.
-7. **Vault locked.** The token shows no certificate and the site gets none. The vault says once in its notice that a
-   site may be waiting for a certificate; it does not open by itself.
+7. **Vault locked.** The token shows no certificate and the site gets none; the person unlocks the vault and loads
+   the page again. (A notice from the vault was planned and withdrawn the same day: a locked vault has no process,
+   and the module cannot tell a site's request from the browser's ordinary listing.)
 8. **Other applications.** The module is ordinary PKCS#11, so another program could load it later; each one needs
    its own rule in point 4 and its own decision. None in v0.77.0.
+
+*Rulings after the review of 28 December 2026.* The kernel's word for the peer names who connected, not who
+writes: the module first says hello, the vault checks the browser and answers a number used once, and every piece of
+the request must come from that same process (the kernel's credentials on each piece). "Started as the launcher starts
+it" includes the environment (the launcher's names only, none of the assistant's marks, no `LD_*`); with it,
+`DisableDeveloperTools` is what keeps Marionette off. A yes is also lost when the process runs another program in
+place. A restart from inside the browser is not the browser for the vault until it is closed and opened again.
 
 *What stays open (known limits, for SECURITY.md).*
 
