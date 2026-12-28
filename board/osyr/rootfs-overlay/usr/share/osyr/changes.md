@@ -2,12 +2,21 @@
 
 
 ## v0.77.0 — DATE-AT-RELEASE
+### breaking
+- The second browser is no longer downloaded from its maker: `osyr update other-browser now` and `rollback` are gone (the old words answer with where to look now). Its version is in `osyr update browser status`.
+- This version brings the browser only with a system image update (`osyr update image`, or a new install). After a code-only update (`osyr update code`) the browser downloaded before is no longer used, and the built-in browser does its job until the image is updated.
+### changes
+- "Other browser" is now OSYR Browser ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (`/update` in the chat). It opens your same profile (bookmarks, history, sign-ins, tabs, your extensions).
+- Its windows and tabs of last time now come back unless you turn that off in its settings.
+- Extensions you add must be signed by Mozilla again; up to v0.76.0 an unsigned one could be loaded.
+- When its version is more than 35 days old (before: 56), you are told at login, when you open it and in `osyr sys status`.
+- Less protection in one point: this build has no Google key, so it does not warn about known phishing or malware sites or downloads (Google Safe Browsing), and web pages cannot find your location over the network.
 ### fixes
 - Privacy, installing with your files encrypted: in earlier versions something private could be written to the part of the disk that is not encrypted. It took a folder that did not exist yet when the copy began and was created during it: for example the cache of this computer's model, on a new USB stick, if you opened the chat while it was installing. All the private folders are now made and hidden from the copy before it starts.
 - Installing from the USB stick could stop with "copy failed … No such file or directory" when a running service removed a temporary folder during the copy. This start's temporary files and system log are no longer copied; what running services keep changing (wifi, Bluetooth, scheduled tasks, the model's cache, OSYR's own state) is copied apart, again if a file changes meanwhile. The model's saved prompts are not copied: it makes them again.
 - Private calls: when a call ends, after the 4 pictures have appeared, before the other side has proven its call card, the notice now says "The call with Ana ended before it was verified." Before, it could end like any other call, so someone showing a contact's name could hang up first and leave no warning. A lost connection says both things, and a proof that arrives damaged gives the warning that the other side could not prove who it is. No voice, video or keys were given in these cases, before or now. If you hang up yourself, the notice is the usual one.
 - Questions: a key pressed just before a yes-or-no question and still held down (Enter above all) could answer it. The question now waits a little longer than the keyboard takes to start repeating a held key (0.35 seconds) before it takes keys. The questions of `osyr-diag` do the same.
-- The browser, on a slow computer: opening or changing a page could take more than the 30 seconds the assistant waits, and it got no answer at all. The waits are now shorter: it says when the page has not come yet, and an action that could not finish in time is not started, and it says it was not done. A few rare waits (starting the second browser, the password vault filling a form) are not covered.
+- The browser, on a slow computer: opening or changing a page could take more than the 30 seconds the assistant waits, and it got no answer at all. The waits are now shorter: it says when the page has not come yet, and an action that could not finish in time is not started, and it says it was not done. A few rare waits (starting OSYR Browser, the password vault filling a form) are not covered.
 ### known issue
 - A private call invitation received by mail and answered from the ring (`osyr call mailring on`) does not connect; this has been so since v0.62.0. Open the link in the mail in a browser instead. It will be fixed in a later version.
 

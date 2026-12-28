@@ -1,7 +1,7 @@
 # OSYR Browser, the only browser (plan for v0.77.0)
 
-27 December 2026. Written against `main` at `fb656ee8`. A plan only: nothing in it is built into an image yet, and
-v0.76.0 is still the published version. Paths under `usr/` and `etc/` are inside `board/osyr/rootfs-overlay/`; `lib/`
+27 December 2026. Written against `main` at `fb656ee8`; status added 28 December (section 3.0). Stage 1 is written in code
+on `next-77`; no image with it has been built or booted, and v0.76.0 is still the published version. Paths under `usr/` and `etc/` are inside `board/osyr/rootfs-overlay/`; `lib/`
 means `usr/lib/osyr/osyr/`, `app/` means `usr/lib/falken/apps/browser/`, `ext/` means `package/falken-browser-ext/`.
 
 **Purpose:** remove cog (and WPE WebKit) and make one browser, built by us from Mozilla's Firefox ESR source and shipped
@@ -165,6 +165,27 @@ history (asking first); Super+Left/Right change tab.
 
 All stages ship in **v0.77.0**. Each one is a step that leaves a working image. Removing a command makes the changelog
 say "breaking" (on 0.x it raises the minor number, which v0.77.0 does).
+
+### 3.0 Status on 28 December 2026 (`next-77` at `12d3190e`)
+
+"Done" means read in the code and covered by tests with stand-ins at most. **No image has been built or booted with any
+of it; `tests/vm-checks.sh` is unverified; nothing was tried on a real machine.**
+
+| Stage 1 item | State |
+|---|---|
+| Recipe (`browser-build/`): our name, signatures required except in the browser's folder, `--disable-eme`, reopen by default, signature date in the `.json` | Done; a package was built in the container. PGO not measured |
+| `package/osyr-browser` (hash-pinned tarball in `/usr/lib/osyr-browser/`), `package/osyr-browser-ext`, build check | Done in code; no image build |
+| 1.2 paths, names, app id, policies in `/etc/osyr-browser/`, link and launcher checks | Done in code |
+| 1.3 The browser built by the Sunday build | **Not done**: the weekly build only checks the pinned files are there, and the review reports Mozilla's version |
+| 1.4 `release.json`, "old" after 35 days, `osyr update browser status\|notice` | Done in code (the notice says "If OSYR offers a new version...", without looking at the last OSYR check) |
+| 1.5 Settings, extension, languages, no keys | Done in recipe and policy file; in an image **[not confirmed]** |
+| 1.6 Same profile, old extension copy removed, newer-major refusal | Done in code. A profile of Mozilla's build opened by ours was tried by the recipe's `profile_compat.py` (README), not on a device |
+| 1.6 Removing `/home/.osyr/firefox` after the new version is kept | **Not done** |
+| 1.7 Updater, timer, units, sudo rule, `share/osyr/firefox`, `now`/`rollback` retired | Done in code (the account stays, as planned) |
+| 1.8 Upload of the browser's files by `scripts/publish.sh` | **Not done** |
+| 1.8 VM section `[other-browser]` rewritten | Written, not run |
+
+Of stage 2, only "reopen windows by default" (with `reopens()` turned round) is done. Stages 3 to 6 are not done.
 
 ### Stage 0. Check what already ships, on a real laptop (no code)
 
@@ -511,7 +532,8 @@ update still pass. The seven languages may add a few MB to the trial's figure **
 
 ## 8. Security rulings pending
 
-For the security owner. None is answered; where the planning pass had a proposal it is written as such.
+For the security owner. Only item 9 is closed (and item 10, by the owner's decisions); where the planning pass had a
+proposal it is written as such.
 
 1. **Permission model:** is a grant tied to tab + origin + request enough, and does it end on any change of site?
    Proposal: yes.
@@ -532,10 +554,11 @@ For the security owner. None is answered; where the planning pass had a proposal
 8. **What is lost with cog:** a profile separate from the person's sign-ins (the biggest loss), one process group per
    tab, `osyr-file-pick`'s hidden-folder filter, and the vault's per-site certificate window. The browser has its own
    sandbox and site isolation.
-9. **Unsigned extension:** closed differently, now that the build is ours. Signatures are required again for every
-   extension; only the one inside the browser's read-only folder, covered by the release's signature, is exempt (stage
-   1.5). To rule: is that enough, or must ours be signed by Mozilla too? If the option does not work as read in the
-   source, this item is open again.
+9. **Unsigned extension: closed** (in code, 28 December). The build requires signatures for every extension except
+   those in the browser's own read-only folder, covered by the release's signature (`MOZ_REQUIRE_SIGNING=1`,
+   `--with-unsigned-addon-scopes=app`); the policy no longer turns the check off or installs ours. The recipe's checks
+   try the rules headless; still to see in an image. The system's `mozilla/extensions` folders, root's only, are exempt
+   too by Mozilla's code (not tested).
 10. **A browser inside the image, and how it is updated:** closed by the owner's decisions 3 to 5 (our build, one
     signature, Sundays). The wait for Mozilla's fixes is a known cost of that decision (stage 1.3).
 11. **The Diagrams editor:** its main barrier changes from WebKit's bubblewrap to the browser's own sandbox.
@@ -548,14 +571,23 @@ For the security owner. None is answered; where the planning pass had a proposal
 - **For the owner:** start the Sunday build at 22:00 (stage 1.3); a Google key for Safe Browsing (1.5); 35 days for the
   "old browser" notice (1.4).
 - **The container on the build server** without root (1.3).
-- **For the recipe** (branch `osyr-browser-build`): signatures required except in the browser's folder, `--disable-eme`,
-  "reopen windows" as a default, the date of Mozilla's signature in its `.json`; and PGO/LTO, when it is measured: its
-  build time counts against the Sunday's hours.
+- **For the recipe:** done: signatures required except in the browser's folder, `--disable-eme`, "reopen windows" as a
+  default, the date of Mozilla's signature in its `.json`. PGO/LTO, when measured, counts against the Sunday's hours.
 - **To try, not only to read:** our extension from the browser's folder with signatures on; a profile of Mozilla's build
   opened by ours, with its sign-ins; the browser on the image's own libraries (the trial ran in an Ubuntu container).
 - **The first ESR change of series** (after 153): it needs a person, and the way back with a newer profile (1.6).
 - Whether the browser runs under the Diagrams editor's Landlock domain (stage 4a); ffmpeg after GStreamer goes
   (section 7).
 - The stage 0 checks on a real laptop.
+- **The licence file in the recipe:** today `package/osyr-browser` adds `MPL-2.0.txt` and `SOURCE.txt` itself; the
+  recipe's tarball should carry the licence.
+- **libonnxruntime's RUNPATH in the recipe:** it is broken in the package; Buildroot rewrites it and `post-build.sh`
+  puts the package's bytes back. Fix it at the source.
+- **`publish.sh` must upload the browser's tarball and `.json`** to `OSYR_BROWSER_SITE`
+  (`ccmai.org/osyr/releases/browser`); without it nobody else can build the image.
+- **MPL source notice:** `SOURCE.txt` names Mozilla's source and our recipe at `recipe_commit`; check that this commit
+  is public when the image is published. The help does not name the source yet, though 1.1 says it will.
+- **Removal of `/home/.osyr/firefox`** after the new version is kept (1.6): not written.
+- **PGO/LTO: not measured** (a whole PGO build has not been run).
 - Later, not in this plan: the assistant's optional container space, the history
   for the assistant (decided, not yet scheduled).

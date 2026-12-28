@@ -1,5 +1,19 @@
 # The other browser, phase B: the assistant works in Firefox (design, 20 Dec 2026)
 
+**Note added 28 Dec 2026: parts of this design are superseded** (v0.77.0, not released; branch `next-77`, no image built
+yet). The text below is kept as written. See [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md) and
+[SECURITY.md](SECURITY.md) layer 17.
+
+- "Official Firefox, no fork": the browser is now **OSYR Browser**, our build of Mozilla's Firefox ESR source, in the
+  image at `/usr/lib/osyr-browser/`, root's. No download, installer account or `/home/.osyr/firefox` (the link's peer
+  check accepts only the two programs in the image's folder).
+- The unsigned extension installed by policy, with signature checks locked off: it now ships in the browser's own
+  `browser/extensions/`, the one place exempt; signatures are required everywhere else.
+- App id `osyr-other-browser` is `osyr-browser`; the name "Other browser" is "OSYR Browser"; the policy file is
+  `/etc/osyr-browser/policies/policies.json`.
+- Still as designed: the engine socket, the host, the setting `browser.engine.firefox` and the vault's fill. The setting
+  is to be replaced by a permission at each use (plan, stage 3; not built).
+
 Status (22 Dec 2026): shipped in v0.70.0 behind the person's setting (off by default); step B6 (the vault fills in
 Firefox, section 11), the review's fixes and the setting asked through OSYR's own question (10.1) ship in v0.71.0,
 tested natively and with the real Firefox ESR 153.9.0 under a headless sway (11.8 item 2), not yet on a seat in the VM

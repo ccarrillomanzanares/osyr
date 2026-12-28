@@ -13,6 +13,12 @@ same tools and the same safety rules, by voice?
 Marks used below: **[code]** read in our tree at the line given; **[web]** a public page, linked;
 **[unverified]** not checked against a source or not measured: treat as an estimate.
 
+**Note added 28 Dec 2026 (outcome; the text below is kept as written).** Phase A shipped in v0.69.0 and phase B in
+v0.70.0. For v0.77.0 (not released) the owner changed the choice of 20 December: no longer Mozilla's own download but
+our own build of the Firefox ESR source, **OSYR Browser**, inside the image and updated only with it, with extension
+signatures required again; cog is to be removed, so that there is one browser. Why and what is done:
+[FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md).
+
 ## 1. What the Falken browser application needs from an engine (inventory of our code)
 
 Paths: `APP` = `board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/`, `EXT` = `package/falken-browser-ext/`,

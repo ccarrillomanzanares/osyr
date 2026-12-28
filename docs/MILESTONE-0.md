@@ -4309,3 +4309,19 @@ sound check):
   `osyr-diag`'s reader). Cases in `tests/editkeys_cases.py`.
 - **Known issue, not fixed here**: since v0.62.0 a call invitation answered from the mail ring does not connect (the
   mailed link opened in a browser does).
+
+## OSYR Browser in the image: stage 1 in code (28 Dec 2026, `next-77`)
+
+Stage 1 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md). **Code and tests only: no image with it has been built or
+booted, `tests/vm-checks.sh` has not been run on it, and nothing was tried on a real machine.**
+
+- **Recipe** (`browser-build/`): Firefox ESR 153.9.0 source built as OSYR Browser; signatures required except in the
+  browser's folder, no DRM, no API keys, previous tabs reopened. Built in a container on the build server; PGO not
+  measured.
+- **Image:** `package/osyr-browser` (the tarball, pinned by hash, in `/usr/lib/osyr-browser/`) and
+  `package/osyr-browser-ext` (our XPI); `post-build.sh` and `scripts/check-osyr-browser.py` check the folder.
+- **System:** launcher and link trust the one folder of root's; policies in `/etc/osyr-browser/`; the updater, its
+  timer, account units and sudo rule are gone; `osyr update browser status|notice`; old after 35 days; same profile.
+- Cases in `tests/otherbrowser_cases.py`, `tests/osyr_browser_pkg_cases.py` and others (stand-ins).
+- **Owed:** the licence file and libonnxruntime's RUNPATH in the recipe; the upload of the browser's files by
+  `publish.sh`; removing `/home/.osyr/firefox`; the Sunday build of the browser; stages 2 to 6 (cog is still in).
