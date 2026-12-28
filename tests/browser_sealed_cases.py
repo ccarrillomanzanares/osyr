@@ -65,8 +65,8 @@ OTHER_LINES = (# (22 Dec 2026, chat-guards, apps.py ALSO_CALLED: the agenda's us
 # The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
-OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (the Other browser, another program) only if the user "
-                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run Other browser",
+OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (OSYR Browser, another program) only if the user "
+                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run OSYR Browser",
                    # (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 7.3 item 2: the one sentence added at the end
                    # of the look tool's description, in both its variants)
                    " For 'this' or 'here' (the window in front), use front first.")

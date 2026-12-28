@@ -323,18 +323,18 @@ def aim(text):
     if named == "other":
         # (true in both states of the person's setting: with it on this tool works in Firefox when it was looked at last)
         how = ("This tool works in the browser the user looked at last, and in Firefox because the user allowed it: if "
-               "Firefox is not open, open it with the osyr tool, app run Other browser, the user looks at its window, and "
+               "Firefox is not open, open it with the osyr tool, app run OSYR Browser, the user looks at its window, and "
                "this tool is called again with an address or words." if firefox_on() else
-               "To open it, call the osyr tool with the command: app run Other browser. The assistant only opens it, "
+               "To open it, call the osyr tool with the command: app run OSYR Browser. The assistant only opens it, "
                "empty; the user types the address in its window (a setting of theirs, osyr browser engine, can let this "
                "tool work in it).")
-        raise BrowserError("OTHER_BROWSER", "Firefox is OSYR's Other browser, a separate program: nothing was searched. "
+        raise BrowserError("OTHER_BROWSER", "Firefox is OSYR Browser, a separate program: nothing was searched. "
                            + how, {"target": t[:80]})
     if named == "foreign":
         raise BrowserError(
             "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has this browser (the one this "
-            "tool drives) and the Other browser (Firefox: call the osyr tool with the "
-            "command: app run Other browser). Tell the user so. To search the web for the word itself, call "
+            "tool drives) and OSYR Browser (Firefox: call the osyr tool with the "
+            "command: app run OSYR Browser). Tell the user so. To search the web for the word itself, call "
             "this tool again with more words.", {"target": t[:80]})
     a = address(t)
     if a is None:
@@ -2356,9 +2356,9 @@ def preview_open(target=None, new_tab=False, screen=False):
 @app.capability(
     risk="read", name="open", network=True, address=True, preview=guarded(preview_open),
     description="open a web address or search the web for words, in the browser window (in this tab, or a new one); "
-                "it answers with what the page says. This works in OSYR's own browser; in Firefox (the Other browser, "
+                "it answers with what the page says. This works in OSYR's own browser; in Firefox (OSYR Browser, "
                 "another program) only if the user allowed it and looked at it last. Firefox is opened with the osyr "
-                "tool: app run Other browser",
+                "tool: app run OSYR Browser",
     params={"target": TARGET, "new_tab": NEW_TAB, "screen": SCREEN})
 @guarded
 def open_(target=None, new_tab=False, screen=False):
@@ -2452,7 +2452,7 @@ def open_(target=None, new_tab=False, screen=False):
     if fx is not None:   # (Firefox is there and the user looked at this browser last: a request for Firefox is not met by this)
         r.hint = ((r.hint + " ") if r.hint else "") + (
             "This opened in OSYR's own browser, the one the user looked at last. If they asked for Firefox: open it with "
-            "the osyr tool, app run Other browser, the user looks at its window, and call this again.")
+            "the osyr tool, app run OSYR Browser, the user looks at its window, and call this again.")
     return r
 
 
@@ -3034,7 +3034,7 @@ def engine_other_state():
 @app.capability(
     risk="modify", name="engine", listed=False, confirm=False,
     description="show which browsers the assistant may drive; 'firefox on' or 'firefox off' (the user's own command, "
-                "in a terminal) lets it use the other browser or not",
+                "in a terminal) lets it use OSYR Browser or not",
     params={"setting": {"type": "string", "title": "change",
                         "description": "firefox on, or firefox off; leave out to only show"}})
 @guarded
@@ -3053,10 +3053,10 @@ def engine(setting=None):
     if words:
         return ok(data, say=ENGINE_ON_TEXT if words[1] == "on" else ENGINE_OFF_TEXT)
     mine = "The assistant can drive the first browser (cog)" + (
-        " and the other browser (Firefox), on the window you looked at last." if on else
-        ". The other browser (Firefox) is off: the assistant does not use it unless you turn it on with "
+        " and OSYR Browser, on the window you looked at last." if on else
+        ". OSYR Browser is off: the assistant does not use it unless you turn it on with "
         "osyr browser engine firefox on.")
-    return ok(data, say=f"{mine} The other browser is {state}"
+    return ok(data, say=f"{mine} OSYR Browser is {state}"
                         + (f" (version {version})" if version else "") + ".")
 
 

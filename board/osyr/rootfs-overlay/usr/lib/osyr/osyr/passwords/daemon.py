@@ -455,7 +455,7 @@ class Browser:
 # person's key): docs/OTHER-BROWSER-PHASE-B.md 11.7
 OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell which browser you are looking at. Click in the "
                         "browser's window and press the key again.")
-OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in the other browser (Firefox) only while the assistant's use "
+OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in OSYR Browser only while the assistant's use "
                      "of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when you "
                      "ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
                      "browser engine firefox off). To copy the password instead: osyr passwords copy NAME.")

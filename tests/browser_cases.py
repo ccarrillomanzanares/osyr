@@ -277,12 +277,12 @@ def addresses(chat):
                  "Other browser", "otro navegador", "  Firefox  ", "\"firefox\""):
         r, asked, _ = run(chat, sess, "browser", "open", name)
         check(f"{name!r} alone is the Other browser, not a search", not asked and r.get("code") == "OTHER_BROWSER"
-              and "app run Other browser" in r.get("hint", "") and "nothing was searched" in r["hint"]
+              and "app run OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"]
               and "only opens it" in r["hint"], r)
     for name in ("chrome", "Google Chrome", "chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
         r, asked, _ = run(chat, sess, "browser", "open", name)
         check(f"{name!r} alone is said not to be on OSYR", not asked and r.get("code") == "NOT_ON_OSYR"
-              and "Other browser" in r.get("hint", "") and "more words" in r["hint"], r)
+              and "OSYR Browser" in r.get("hint", "") and "more words" in r["hint"], r)
     check("none of them opened or searched anything", len(lines(os.environ["FAKE_COG_ARGS"])) == sent)
     r = osyr("browser", "open", "firefox")
     check("osyr browser open firefox too", r.get("code") == "OTHER_BROWSER", r)

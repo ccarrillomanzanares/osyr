@@ -67,7 +67,7 @@ for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefo
     check(f"opens-{said!r}", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
     t = said_text("app", "run", said, "--wait", "1")
     if "irefox" in said or "ozilla" in said:
-        check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR's OSYR Browser: it is open"), t)
+        check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR Browser: it is open"), t)
 for said in ("OSYR Browser", "osyr-browser"):
     t = said_text("app", "run", said, "--wait", "1")
     check(f"own-name-as-before-{said}", t.startswith("OSYR Browser is open.") and "Firefox" not in t, t)

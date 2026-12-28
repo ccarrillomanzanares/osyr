@@ -1437,7 +1437,7 @@ def main():
     # Firefox is OSYR's Other browser (21 Dec 2026): a copy in the box is installed if asked, and the answer says so
     r = osyr("box", "install", "firefox")
     check("box-firefox-hint", r.get("ok") and "firefox-esr" in r["data"]["installed"]
-          and r["hint"].startswith("OSYR already has Firefox: it is the Other browser (osyr app run \"Other browser\")")
+          and r["hint"].startswith("OSYR already has Firefox: it is OSYR Browser (osyr app run \"OSYR Browser\")")
           and "second copy inside the box" in r["hint"], r)
     osyr("box", "remove", "firefox-esr")
     r = osyr("box", "install", "xeyes")

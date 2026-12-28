@@ -479,12 +479,12 @@ def package_change(c, prog, opts, ops):
 FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?|osyr-browser(-bin)?", re.I)
 FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
                    "snap", "flatpak"}
-FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other browser: a program of the system "
-                "that is not in the shell's path, so which, apt and dpkg do not find it. To open it, call the osyr "
-                "tool with the command: app run \"Other browser\" (app list shows it). Do not install Firefox, "
-                "do not offer to, and do not say it is not installed without looking: osyr app list shows the Other "
-                "browser's line, with whether it is installed or not downloaded yet (it is downloaded the first time "
-                "it is opened) and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
+FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is OSYR Browser: part of OSYR, and "
+                "not in the shell's path, so which, apt and dpkg do not find it. To open it, call the osyr "
+                "tool with the command: app run \"OSYR Browser\" (app list shows it). Do not install Firefox, "
+                "do not offer to, and do not say it is not installed without looking: osyr app list shows OSYR "
+                "Browser's line, with whether it is installed "
+                "and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
                 "there and read it), call the osyr tool with: browser engine firefox on. OSYR asks the user a yes or no "
                 "question that only they answer; after a no, do not ask again.")
 
@@ -5562,7 +5562,7 @@ def classify_simple(c, cwd, home):
                      "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
     if (FIREFOX_NAME.fullmatch(prog) or led_by_firefox or (prog in FIREFOX_LOOKERS and firefox_words(ops)
                                                           and not package_change(c, prog, opts, ops))):
-        return block("Firefox is OSYR's Other browser: it is opened with the osyr tool, not with a shell command",
+        return block("Firefox is OSYR Browser: it is opened with the osyr tool, not with a shell command",
                      "USE_OSYR_TOOL", hint=FIREFOX_HINT)
     if prog == "osyr":
         if firefox_words(ops) and ("install" in ops or "search" in ops):

@@ -937,7 +937,7 @@ def tools_cases(env):
     # The texts the model reads are true in both states of the setting (21 Dec 2026, "open gmail.com in Firefox")
     r = res(B.open_("Firefox"))
     check("texts: a bare 'firefox', setting on: nothing searched, says it works in the browser looked at last",
-          r.get("code") == "OTHER_BROWSER" and "looked at last" in r["hint"] and "app run Other browser" in r["hint"]
+          r.get("code") == "OTHER_BROWSER" and "looked at last" in r["hint"] and "app run OSYR Browser" in r["hint"]
           and "only opens it" not in r["hint"], r)
     env.setting(None)
     r = res(B.open_("Firefox"))
@@ -950,7 +950,7 @@ def tools_cases(env):
     env.look_at("cog")
     r = res(B.open_("https://shop.example/"))
     check("texts: Firefox there, cog looked at last: the page opens in cog and the result says so and how to use Firefox",
-          r.get("ok") and "own browser" in (r.get("hint") or "") and "app run Other browser" in r["hint"], r)
+          r.get("ok") and "own browser" in (r.get("hint") or "") and "app run OSYR Browser" in r["hint"], r)
     env.look_at("firefox")
     r = res(B.open_("https://shop.example/"))
     check("texts: Firefox looked at last: no such note", r.get("ok") and "own browser" not in (r.get("hint") or ""), r)

@@ -306,7 +306,7 @@ def moved(args=None):
 # $XDG_RUNTIME_DIR keeps it to once a session, and with neither it is not shown. `osyr passwords status` says it too,
 # every time, while the switch is off and the other browser is installed.
 
-VAULT_REMINDER = ("Your password vault fills sign-in pages in Firefox (the other browser) only while the assistant's "
+VAULT_REMINDER = ("Your password vault fills sign-in pages in OSYR Browser only while the assistant's "
                   "use of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when "
                   "you ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
                   "browser engine firefox off). Without it, copy a password with: osyr passwords copy NAME.")

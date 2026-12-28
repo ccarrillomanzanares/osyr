@@ -48,7 +48,7 @@ check("the link reads it as on", L.firefox_on() is True)
 check("the folder is 0700", stat.S_IMODE(os.stat(os.path.dirname(conf)).st_mode) == 0o700)
 check("no temporary file left", os.listdir(os.path.dirname(conf)) == ["engine.conf"])
 r = B.engine().as_dict()
-check("show: on", r["data"]["firefox"] is True and "Firefox" in r["say"], r)
+check("show: on", r["data"]["firefox"] is True and "OSYR Browser" in r["say"], r)
 r = B.engine("Firefox OFF").as_dict()
 check("off", r.get("ok") and r["data"]["firefox"] is False and L.firefox_on() is False, r)
 with open(conf) as fh:

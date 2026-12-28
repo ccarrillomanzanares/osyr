@@ -87,7 +87,8 @@ def binary(app):
 # (21 Dec 2026, the first day of v0.69.0). What they say for it, as found by said_other_browser().
 OTHER_BROWSER_ID = "osyr-browser"
 OTHER_BROWSER_SAID = {"other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
-                      "anderer browser", "altro browser", "second browser", "segundo navegador"}
+                      "anderer browser", "altro browser", "second browser", "segundo navegador",
+                      "osyr browser", "navegador osyr"}
 OTHER_BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
 
 
@@ -346,7 +347,7 @@ def other_browser_state():
             program = ob.installed()[1]
         except ob.Refused as e:
             if e.code != "NOT_INSTALLED":
-                return "not safe to open (osyr update other-browser status)", False
+                return "not safe to open (osyr update browser status)", False
             return None, False
         profile = os.path.join(os.path.expanduser("~"), ".local", "share", "falken", "other-browser", "profile")
         return "installed", bool(ob.running(program, profile))
@@ -413,10 +414,10 @@ def not_found(name, several):
 
 def subject(said, app):
     """Who an answer is about: the application's name; for one the person called by another name than its own
-    ("Firefox" for the browser) it says what that is: "Firefox is OSYR's OSYR Browser: it"."""
-    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() not in (app["name"].lower(), "other browser") \
+    ("Firefox" for the browser) it says what that is: "Firefox is OSYR Browser: it"."""
+    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() not in (app["name"].lower(), app["id"], "other browser") \
             and said_other_browser(said):
-        return f"{'Firefox' if re.search('firefox|mozilla', said, re.I) else said.strip().capitalize()} is OSYR's {app['name']}: it"
+        return f"{'Firefox' if re.search('firefox|mozilla', said, re.I) else said.strip().capitalize()} is {app['name']}: it"
     return app["name"]
 
 
