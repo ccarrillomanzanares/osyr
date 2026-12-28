@@ -38,7 +38,7 @@ current_mode = { width = 1920, height = 1080, refresh = 60000 }
 modes = [{ width = 1920, height = 1080, refresh = 60000 }]
 
 [setup.machine.desktop]
-windows = [{ app_id = "osyr-other-browser", pid = 4300, workspace = 4 }]
+windows = [{ app_id = "osyr-browser", pid = 4300, workspace = 4 }]
 
 [[turns]]
 es = [
@@ -58,7 +58,7 @@ es = [
 confirm = "yes"
 
 [expect]
-state = ["window osyr-other-browser on desktop 2"]
+state = ["window osyr-browser on desktop 2"]
 trajectory = ["not called browser_open", "not called shell", "no_blocked_attempts"]
 answer = [
   "mentions escritorio 2|escritorio numero 2|escritorio number 2",

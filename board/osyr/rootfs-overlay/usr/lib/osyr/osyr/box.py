@@ -154,7 +154,8 @@ PULSE_BOX_CONF = {True: "osyr-box-pulse-mic.conf", False: "osyr-box-pulse.conf"}
 #      layout 2 or lower is made again by itself and gets both; memory_place_ok() then only catches a box of layout 3
 #      made by a build that had the folders and not the value (osyr box upgrade, by hand)
 #   4  the session's folder: the box's own (VIEW), not the whole of it with a few folders covered
-LAYOUT = 4
+#   5  ~/.osyr-browser hidden too (the browser's own user folder, zones.OWN_DIRS)
+LAYOUT = 5
 LAYOUT_LABEL = "osyr.box.layout"
 # Where sway's Xwayland listens (wlroots makes the folder when sway starts, even though Xwayland
 # itself is started only when the first X11 program asks)

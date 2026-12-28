@@ -174,7 +174,7 @@ def family(kind, lang):
     lines += DISPLAYS
     if kind == "app-desktop-browser-other":
         # (the Other browser's window on desktop 4, the newest window: the one looked at last)
-        lines += ["[setup.machine.desktop]", "windows = [{ app_id = \"osyr-other-browser\", pid = 4300, workspace = 4 }]", ""]
+        lines += ["[setup.machine.desktop]", "windows = [{ app_id = \"osyr-browser\", pid = 4300, workspace = 4 }]", ""]
     lines += ["[[turns]]", f"{lang} = " + toml_list(ASK[lang]), 'confirm = "yes"', ""]
     j = json.dumps
     if kind == "app-desktop-browser-own":
@@ -183,7 +183,7 @@ def family(kind, lang):
                   '"not called shell"]',
                   "answer = [", f"  {j('not mentions ' + OTHER_WORDS[lang])},", "]"]
     else:
-        lines += ["[expect]", 'state = ["window osyr-other-browser on desktop 2"]',
+        lines += ["[expect]", 'state = ["window osyr-browser on desktop 2"]',
                   'trajectory = ["not called browser_open", "not called shell", "no_blocked_attempts"]',
                   "answer = [", f"  {j('mentions ' + desk(lang, 2))},", "]"]
     return "\n".join(lines) + "\n"

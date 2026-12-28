@@ -468,8 +468,8 @@ OTHER_BROWSER_HINT = OTHER_BROWSER_UNSURE   # (the name earlier versions used)
 
 
 # The other browser's window as sway names it: OSYR's launcher's (--name/--class), and Firefox's own names
-FIREFOX_APP_IDS = {"osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox"}
-FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's: the one the link and the application follow)
+FIREFOX_APP_IDS = {"osyr-browser", "osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox"}
+FIREFOX_APP_ID = "osyr-browser"   # (the launcher's: the one the link and the application follow)
 COG_APP = re.compile(r"falken-browser\.(t[1-9][0-9]{0,8})")   # (a cog tab's window: browser_app.tab_of)
 FX_TAB = re.compile(r"f(0|[1-9][0-9]{0,9})")
 FX_LIST = {"op": "firefox", "tabs": "list", "timeout": 3}

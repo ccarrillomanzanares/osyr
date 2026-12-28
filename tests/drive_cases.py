@@ -247,7 +247,7 @@ def main():
             check(f"ask-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
                   and not wtype_calls(), r)
     # The other browser's windows (Firefox): refused as the Falken browser's; the browser tools instead
-    for desk, ident, props in (("osyr-other-browser", "osyr-other-browser", None), ("firefox", "firefox", None),
+    for desk, ident, props in (("osyr-browser", "osyr-browser", None), ("firefox", "firefox", None),
                                ("firefox-esr", "firefox-esr", None), ("org.mozilla.firefox", "org.mozilla.firefox", None),
                                ("firefox-esr", None, {"class": "Firefox-ESR"})):
         open(os.path.join(HOME, "apps", f"{desk}.desktop"), "w").write(
@@ -309,7 +309,7 @@ def main():
     pad = {"id": "mousepad"}
     fx = {"id": apps.OTHER_BROWSER_ID}
     secret_title = "Fx-Title-Marker-3kq - Mozilla Firefox"
-    for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-other-browser", "name": secret_title}, ""),
+    for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-browser", "name": secret_title}, ""),
                        (pad, {"app_id": "firefox", "name": secret_title}, ""),
                        (pad, {"app_id": "org.mozilla.firefox", "name": secret_title}, ""),
                        (pad, {"window_properties": {"class": "Firefox-ESR"}, "name": secret_title}, ""),

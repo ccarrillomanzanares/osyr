@@ -133,7 +133,7 @@ def render(boots):
 # The programs whose place the report shows (their kernel names: a fixed list, never what else the person runs)
 WATCHED = ("sway", "swaylock", "swayidle", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "pipewire-pulse",
            "wireplumber", "mako", "foot", "falken-tabbar", "osyr-chat", "osyr-vault", "osyr-tabbar", "osyr-status",
-           "cog", "WPEWebProcess", "WPENetworkProcess", "llama-server", "conmon", "ssh", "sshd", "greetd",
+           "cog", "WPEWebProcess", "WPENetworkProcess", "osyr-browser", "osyr-browser-bi", "llama-server", "conmon", "ssh", "sshd", "greetd",
            "systemd-oomd")
 
 

@@ -378,7 +378,7 @@ def describing():
     check("browser-engine-reused-own", res["code"] == "FRONT_OWN" and not r.calls, res)
 
     # Firefox: the browser on Firefox, the link's last looked window the same pid, the title's start
-    ff = (win(42, 130, "osyr-other-browser", "Tide tables for Cape Varela — Mozilla Firefox"), [(130, "firefox")])
+    ff = (win(42, 130, "osyr-browser", "Tide tables for Cape Varela — Mozilla Firefox"), [(130, "firefox")])
 
     def fx(**kw):
         d = {"tabs": [{"tab": 1, "title": "Tide tables for Cape Varela", "current": True}], "engine": "firefox",
@@ -502,7 +502,7 @@ def remote():
     os.chmod(os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr"), 0o700)
     with open(os.path.join(noted, "filled"), "w") as fh:
         fh.write('"https://shop.example"\n')
-    ff = win(42, 130, "osyr-other-browser", "Shop — Mozilla Firefox", focused=True)
+    ff = win(42, 130, "osyr-browser", "Shop — Mozilla Firefox", focused=True)
     proc(130, "firefox")
     serve(tree([ff], [42]))
     me, ui, ran = agent_with(["yes", "no"])
@@ -604,7 +604,7 @@ def engine_cases():
 
     def described(win_pid):
         proc(win_pid, "firefox")
-        n = win(42, win_pid, "osyr-other-browser", TITLE_FX + " — Mozilla Firefox", focused=True)
+        n = win(42, win_pid, "osyr-browser", TITLE_FX + " — Mozilla Firefox", focused=True)
         serve(tree([n], [42]))
         patched()
         run.calls = []

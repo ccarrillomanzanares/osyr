@@ -121,7 +121,7 @@ def pick(wins):
 # A browser's window: its title is the page's own, which a page may set to anything, a password the vault filled
 # included (docs/OTHER-BROWSER-PHASE-B.md 11.5): never given to the assistant from here
 ASK_APP_ID = "osyr-ask"   # the floating prompt's window (docs/VOICE-ANYWHERE.md 8)
-BROWSER_WINDOW = re.compile(r"(osyr-other-browser|firefox|firefox-esr|org\.mozilla\.firefox|falken-browser(\..*)?)",
+BROWSER_WINDOW = re.compile(r"(osyr-browser|osyr-other-browser|firefox|firefox-esr|org\.mozilla\.firefox|falken-browser(\..*)?)",
                             re.IGNORECASE)
 
 

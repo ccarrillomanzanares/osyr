@@ -38,7 +38,7 @@ OWN = ("falken-passwords", "osyr-secret", "osyr-call-video", "osyr-meeting-ask",
 # A window of another program may choose any app id (etc/sway/config): an id of OSYR's or Falken's that is not proven
 # to be the program it names (a browser tab's engine, a view's process) is treated as OSYR's own: never read
 OWN_PREFIXES = ("falken-", "osyr-")
-FIREFOX_APP_IDS = ("osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox")   # = passwords/daemon.py
+FIREFOX_APP_IDS = ("osyr-browser", "osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox")   # = passwords/daemon.py
 VIEW_APP_ID = "falken-view"
 BROWSER_TAB = re.compile(r"falken-browser\.(t[1-9][0-9]{0,8})")
 BOX_COMMS = ("conmon", "crun", "runc", "catatonit", "podman", "slirp4netns")

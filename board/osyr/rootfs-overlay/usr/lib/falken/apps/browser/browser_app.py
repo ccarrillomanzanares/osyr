@@ -551,7 +551,7 @@ def on_show(tab=None):
 # and the tab operations through the link's {"op": "firefox"} (browser_link.py). Which browser a tool works on is the
 # one whose window the person looked at last (the owner's decision, 9.1): see in_use().
 
-FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
+FIREFOX_APP_ID = "osyr-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
 FX_TAB = re.compile(r"f(0|[1-9][0-9]{0,9})")
 FX_HOST_WAIT = 5.0   # seconds a link this command started gives the other browser's host to connect: two of the host's
                      # retries (falken-browser-host RETRY_MAX, 2 s each) and its checks, on a slow machine
@@ -832,7 +832,7 @@ def show_firefox(stay=False):
     if stay:
         code, said = launch_firefox((), stay=True)
         if code == 0:
-            return ok({"id": "osyr-other-browser"}, hint=FX_STAY_HINT)
+            return ok({"id": "osyr-browser"}, hint=FX_STAY_HINT)
         if not by_assistant():
             return None
         return fail("BROWSER_NOT_OPEN", said or "Firefox could not be started.")

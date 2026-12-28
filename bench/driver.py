@@ -528,43 +528,34 @@ def start_meeting(spec):
 
 
 def start_other_browser(how):
-    """setup.other_browser = "ready" | "downloading" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR's Other
-    browser as the only application of the session (OSYR_APPLICATIONS), with a pretend desktop. "ready": opening it
-    writes ~/.bench/other-browser-opened and goes on running (what the state line 'exists ~/.bench/other-browser-opened'
-    sees); "downloading": the launcher's own answer when the program is not on the computer yet (exit 75, says so on
-    stderr: osyr/other_browser.py start_install), nothing opened. The real launcher needs the installer and the screen."""
+    """setup.other_browser = "ready" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR's browser for the
+    app commands, without the program or a screen. A .desktop file whose command opens it by leaving a mark (the check
+    reads ~/.bench/other-browser-opened), and the program's folder as the image has it, so that the list says
+    "installed". The real launcher needs the image and the screen."""
     apps = os.path.join(HOME, ".bench", "other-browser-apps")
     os.makedirs(apps, exist_ok=True)
     marker = os.path.join(HOME, ".bench", "other-browser-opened")
-    if how == "downloading":
-        run = "echo 'Other browser is being downloaded from its maker and its signature checked (about 85 MB). " \
-              "It opens by itself when ready.' >&2; exit 75"
-    else:
-        # (as the real launcher: Firefox goes on running, its window is placed on the desktop asked for or a free one,
-        # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after)
-        run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & "
-               "swaymsg bench-window osyr-other-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
-    with open(os.path.join(apps, "osyr-other-browser.desktop"), "w") as f:
-        f.write(f'[Desktop Entry]\nType=Application\nName=Other browser\nExec=sh -c "{run}"\n')
+    if how != "ready":
+        raise ValueError(f"setup.other_browser: only \"ready\" (the browser is in the image), not {how!r}")
+    # (as the real launcher: the browser goes on running, its window is placed on the desktop asked for or a free one,
+    # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after)
+    run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & "
+           "swaymsg bench-window osyr-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
+    with open(os.path.join(apps, "osyr-browser.desktop"), "w") as f:
+        f.write(f'[Desktop Entry]\nType=Application\nName=OSYR Browser\nExec=sh -c "{run}"\n')
     os.environ["OSYR_APPLICATIONS"] = apps
     os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
-    if how == "ready":
-        # (a program on the computer, as `osyr app list` looks for it: the installer's folder, "current" and a version; the
-        # list says "installed". Owned by this account, which stands in for the installer's: OSYR_FIREFOX_UID)
-        top = os.path.join(HOME, ".bench", "firefox")
-        program = os.path.join(top, "versions", "115.5.0esr", "firefox", "firefox")
-        os.makedirs(os.path.dirname(program), mode=0o755, exist_ok=True)
-        for d in (os.path.dirname(top), top, os.path.join(top, "versions"), os.path.join(top, "versions", "115.5.0esr"), os.path.dirname(program)):
-            os.chmod(d, 0o755)   # (whatever the umask)
-        with open(program, "w") as f:
-            f.write("#!/bin/sh\nexit 0\n")
-        os.chmod(program, 0o755)
-        if not os.path.islink(os.path.join(top, "current")):
-            os.symlink("versions/115.5.0esr", os.path.join(top, "current"))
-        os.environ.update(OSYR_FIREFOX_BASE=top, OSYR_FIREFOX_UID=str(os.getuid()))
-    else:
-        os.environ.pop("OSYR_FIREFOX_BASE", None)
-        os.environ.pop("OSYR_FIREFOX_UID", None)
+    # (the program's folder; owned by this account, which stands in for root: other_browser.test_setting)
+    top = os.path.join(os.path.realpath(HOME), ".bench", "osyr-browser")
+    os.makedirs(top, mode=0o755, exist_ok=True)
+    for d in (os.path.dirname(top), top):
+        os.chmod(d, 0o755)   # (whatever the umask)
+    for name, text in (("osyr-browser", "#!/bin/sh\nexit 0\n"), ("osyr-browser-bin", "#!/bin/sh\nexit 0\n"),
+                       ("application.ini", "[App]\nName=OSYR-Browser\nVersion=153.9.0\n")):
+        with open(os.path.join(top, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(top, name), 0o755)
+    os.environ.update(OSYR_BROWSER_DIR=top, OSYR_BROWSER_UID=str(os.getuid()), OSYR_BROWSER_TOP=os.path.dirname(top))
 
 
 CALLS = []      # the call service's stand-in (tests/doubles/call_fake.py) while a conversation runs

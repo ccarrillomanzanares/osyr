@@ -90,13 +90,16 @@ def vault_window():
     return False
 
 
-FIREFOX_BASE = "/home/.osyr/firefox"   # (the other browser's installation: osyr/firefox_update.py BASE)
+FIREFOX_BASE = "/usr/lib/osyr-browser"   # (the browser in the image: osyr/other_browser.py BROWSER_DIR)
+# (Mozilla's copy that v0.69.0 to v0.76.0 fetched stays on the disk for now: started by hand, it is still a browser)
+OLD_FIREFOX_BASE = "/home/.osyr/firefox"
 
 
 def firefox_running():
     """Whether a program of this person's runs from the other browser's installation (Firefox's main process or any
     of its own): the vault fills there too (docs/OTHER-BROWSER-PHASE-B.md 11.5). True when /proc cannot be read."""
-    versions = os.path.join(os.path.realpath(FIREFOX_BASE), "versions") + "/"
+    folders = (os.path.join(os.path.realpath(FIREFOX_BASE), ""),
+               os.path.join(os.path.realpath(OLD_FIREFOX_BASE), "versions", ""))
     uid = os.getuid()
     try:
         names = os.listdir("/proc")
@@ -111,7 +114,7 @@ def firefox_running():
             exe = os.readlink(f"/proc/{n}/exe")
         except OSError:
             continue
-        if exe.startswith(versions):
+        if exe.startswith(folders):
             return True
     return False
 

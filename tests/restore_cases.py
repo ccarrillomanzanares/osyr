@@ -146,21 +146,22 @@ R.FOOT = os.path.join(TMP, "foot")
 with open(R.FOOT, "w") as f:
     f.write("pretend foot")
 PIDS = iter(range(5000, 900000))
-FFBASE = os.path.join(TMP, "ff", "firefox")     # the other browser's folder, as its installer leaves it
-FFPROG = os.path.join(FFBASE, "versions", "153.9.0esr", "firefox", "firefox")
-os.environ["OSYR_FIREFOX_BASE"] = FFBASE
-os.environ["OSYR_FIREFOX_UID"] = str(os.getuid())
+FFBASE = os.path.join(os.path.realpath(TMP), "ff", "osyr-browser")     # a stand-in of /usr/lib/osyr-browser
+FFPROG = os.path.join(FFBASE, "osyr-browser")
+os.environ["OSYR_BROWSER_DIR"] = FFBASE
+os.environ["OSYR_BROWSER_UID"] = str(os.getuid())
+os.environ["OSYR_BROWSER_TOP"] = os.path.dirname(FFBASE)
 
 
 def install_firefox(there=True):
     shutil.rmtree(os.path.join(TMP, "ff"), ignore_errors=True)
     if there:
-        os.makedirs(os.path.dirname(FFPROG))
-        with open(FFPROG, "w") as f:
-            f.write("pretend")
-        os.chmod(FFPROG, 0o755)
-        os.symlink("versions/153.9.0esr", os.path.join(FFBASE, "current"))
-        for d, dirs, _ in os.walk(os.path.join(TMP, "ff")):
+        os.makedirs(FFBASE)
+        for name in ("osyr-browser", "osyr-browser-bin", "application.ini"):
+            with open(os.path.join(FFBASE, name), "w") as f:
+                f.write("[App]\nVersion=153.9.0\n" if name == "application.ini" else "pretend")
+            os.chmod(os.path.join(FFBASE, name), 0o755)
+        for d in (os.path.dirname(FFBASE), FFBASE):
             os.chmod(d, 0o755)
 
 
@@ -1322,22 +1323,21 @@ def other_browser_windows():
     R.pause = keep
     check("browser-waits-for-the-trial", seen == [0, 0, 0] and len(launched()) == 1, (seen, STARTED))
 
-    # the launcher itself, quiet and with no address, when it is not installed: nothing said, nothing downloaded
+    # the launcher itself, quiet and with no address, when the image has no browser: nothing said, nothing started
     reset()
     install_firefox(False)
     asked = []
-    real = ob.start_install, ob.say, ob.condition
-    ob.start_install = lambda url: asked.append("install") or 75
+    real = ob.say
     ob.say = lambda *a, **k: asked.append("say")
     os.environ.update({"WAYLAND_DISPLAY": "wayland-x", ob.STAY_ENV: "1", ob.RESTORE_ENV: "1"})
     try:
         rc = ob.launch([])
-        check("launcher-restore-never-downloads", rc == 1 and not asked, (rc, asked))
+        check("launcher-restore-says-nothing", rc == 1 and not asked, (rc, asked))
         os.environ.pop(ob.RESTORE_ENV)
-        ob.launch([])       # (the quiet mode of another caller is as before)
-        check("launcher-others-still-install", "install" in asked, asked)
+        rc = ob.launch([])       # (another caller is told)
+        check("launcher-others-are-told", rc == 1 and asked == ["say"], (rc, asked))
     finally:
-        ob.start_install, ob.say, ob.condition = real
+        ob.say = real
         os.environ.pop("WAYLAND_DISPLAY")
         os.environ.pop(ob.STAY_ENV, None)
         os.environ.pop(ob.RESTORE_ENV, None)
@@ -1355,7 +1355,7 @@ def quiet_start():
 
         def wait(self, timeout=None):
             raise subprocess.TimeoutExpired("x", timeout)
-    for case in ("unsafe", "failed-update", "vault", "foreign"):
+    for case in ("unsafe", "old", "vault", "foreign"):
         for restoring in (True, False):
             reset()
             told = []
@@ -1365,8 +1365,7 @@ def quiet_start():
                     raise ob.Refused("UNSAFE_INSTALL", "unsafe")
                 return "1", FFPROG
             ob.installed = installed
-            ob.condition = lambda st, v: {"state": "failed" if case == "failed-update" else "ok", "version": v,
-                                          "error": {"code": "X"}}
+            ob.condition = lambda v: {"state": "late" if case == "old" else "ok", "version": v, "why": "old-release"}
             ob.profile_dir, ob.cache_dir = lambda home=None: TMP, lambda home, make=True: TMP
             ob.foreign_files = lambda env=None: ["/x"] if case == "foreign" else []
             ob.running, ob.place = lambda *a, **k: None, lambda *a, **k: True

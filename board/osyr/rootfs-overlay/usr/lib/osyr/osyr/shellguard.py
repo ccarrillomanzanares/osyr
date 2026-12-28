@@ -475,7 +475,8 @@ def package_change(c, prog, opts, ops):
 # to install it and then tried sudo. Firefox is OSYR's Other browser (a program of the system outside the PATH, whose
 # name says nothing of its maker): any command that looks for it, starts it or installs it by that name is not run, and
 # the hint says what it is and how it is opened.
-FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?", re.I)
+# (and the programs of the browser in the image, /usr/lib/osyr-browser: never started from the shell)
+FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?|osyr-browser(-bin)?", re.I)
 FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
                    "snap", "flatpak"}
 FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other browser: a program of the system "
@@ -6486,7 +6487,7 @@ TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's
 # the focus between them is asked (the coordinator's decision of 21 Dec 2026)
 BROWSERS_REASON = ("This moves the focus or a window of a browser: the assistant's browser tools work on the browser "
                    "you looked at last")
-BROWSER_WINDOWS = re.compile(r"osyr-other-browser|falken-browser", re.I)
+BROWSER_WINDOWS = re.compile(r"osyr-browser|osyr-other-browser|falken-browser", re.I)
 OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
                  "dbus-update-activation-environment", "gio", "crontab"}
 TYPING_PROGS = {"wtype", "ydotool", "dotool", "xdotool", "wlrctl"}

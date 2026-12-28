@@ -26,7 +26,6 @@ HOME_WORKSPACE = 1
 NEEDS_X11 = re.compile(r"open (a )?display|cannot connect to X server|no display name|DISPLAY (is not set|environment variable)"
                        r"|could not connect to display|xcb.*could not|Gtk-WARNING.*cannot open display", re.I)
 FIRST_WORKSPACE = 3  # 2 is the browser's (see /etc/sway/config)
-INSTALLING = 75      # the Other browser's launcher: not downloaded yet, being fetched now (other_browser.start_install)
 
 
 def x11_hint(app):
@@ -83,10 +82,10 @@ def binary(app):
     return os.path.basename(words[0]) if words else ""
 
 
-# The Other browser is Mozilla's Firefox ESR, but nothing in OSYR says that name (the owner's choice), so people and
+# The browser (OSYR Browser) is built from Mozilla's Firefox ESR, but nothing in OSYR says that name (the owner's choice), so people and
 # models who say "Firefox" found nothing: a web search for the word and "is it installed?" through `which firefox`
 # (21 Dec 2026, the first day of v0.69.0). What they say for it, as found by said_other_browser().
-OTHER_BROWSER_ID = "osyr-other-browser"
+OTHER_BROWSER_ID = "osyr-browser"
 OTHER_BROWSER_SAID = {"other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
                       "anderer browser", "altro browser", "second browser", "segundo navegador"}
 OTHER_BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
@@ -338,9 +337,9 @@ def builtin():
 
 
 def other_browser_state():
-    """(what the list says of the Other browser, whether it is open): "installed", "not downloaded yet" (it is fetched
-    the first time it is opened), "being downloaded now" or "not safe to open"; (None, False) when that cannot be known
-    (21 Dec 2026: a model said "Firefox is not installed" of a Firefox that was open). Nothing is changed or created."""
+    """(what the list says of the browser, whether it is open): "installed" or "not safe to open"; (None, False) when
+    the image does not have it or that cannot be known (21 Dec 2026: a model said "Firefox is not installed" of a
+    Firefox that was open). Nothing is changed or created."""
     try:
         from . import other_browser as ob
         try:
@@ -348,8 +347,7 @@ def other_browser_state():
         except ob.Refused as e:
             if e.code != "NOT_INSTALLED":
                 return "not safe to open (osyr update other-browser status)", False
-            busy = ob.condition(ob.fu.read_state(ob.base()), None)["state"] == "installing"
-            return ("being downloaded now" if busy else "not downloaded yet"), False
+            return None, False
         profile = os.path.join(os.path.expanduser("~"), ".local", "share", "falken", "other-browser", "profile")
         return "installed", bool(ob.running(program, profile))
     except Exception:
@@ -415,8 +413,9 @@ def not_found(name, several):
 
 def subject(said, app):
     """Who an answer is about: the application's name; for one the person called by another name than its own
-    ("Firefox" for the Other browser) it says what that is: "Firefox is OSYR's Other browser: it"."""
-    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() != app["name"].lower() and said_other_browser(said):
+    ("Firefox" for the browser) it says what that is: "Firefox is OSYR's OSYR Browser: it"."""
+    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() not in (app["name"].lower(), "other browser") \
+            and said_other_browser(said):
         return f"{'Firefox' if re.search('firefox|mozilla', said, re.I) else said.strip().capitalize()} is OSYR's {app['name']}: it"
     return app["name"]
 
@@ -538,13 +537,6 @@ def run(args):
         if p.returncode != 0:
             if moved_view:
                 back_to(before)
-            if p.returncode == INSTALLING and other:
-                # (the launcher's own code for "not downloaded yet, being fetched now": not a failure)
-                data = {"id": app["id"], "name": app["name"], "where": app["where"], "state": "downloading"}
-                return Result(data=data, text=f"{subject(args.app, app)} is not open yet: it is not on this computer, so it "
-                              "is being downloaded now (about 85 MB, its signature checked) and opens by itself when it "
-                              "is ready.", hint="Tell the user it opens by itself when the download is done: nothing "
-                              "else to do. Do not install Firefox another way.")
             if NEEDS_X11.search(err):
                 return fail("APP_NEEDS_X11", x11_hint(app), {"id": app["id"], "error": err})
             return fail("APP_FAILED", "It closed right after starting. Tell the user what the error says.",
@@ -883,7 +875,7 @@ def who(view, said):
     return {"id": app["id"], "name": app["name"], "said": subject(word, app), "kind": "app"}, nodes
 
 
-OTHER_BROWSER_NAME = "Other browser"
+OTHER_BROWSER_NAME = "OSYR Browser"
 
 
 def view_of(n):

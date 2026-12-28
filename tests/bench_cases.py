@@ -563,13 +563,13 @@ def other_browser_families(tmp):
     v = families.variants(every["browser-other-open-en"])[0]
     check("other-browser-setup-reaches-the-draw", v["setup"]["other_browser"] == "ready"
           and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox", "Mozilla Firefox")), v["setup"])
-    # the driver's stand-in: the launcher leaves the mark when "ready", answers 75 when "downloading"
-    saved = {k: os.environ.get(k) for k in ("OSYR_APPLICATIONS", "WAYLAND_DISPLAY", "OSYR_FIREFOX_BASE", "OSYR_FIREFOX_UID")}
+    # the driver's stand-in: the launcher leaves the mark
+    saved = {k: os.environ.get(k) for k in ("OSYR_APPLICATIONS", "WAYLAND_DISPLAY", "OSYR_BROWSER_DIR", "OSYR_BROWSER_UID", "OSYR_BROWSER_TOP")}
     sys.path.insert(0, os.path.join(ROOT, "bench"))
     import driver
     home, driver.HOME = driver.HOME, tempfile.mkdtemp(prefix="osyr-ob-", dir=tmp)
     try:
-        for how, code in (("ready", None), ("downloading", 75)):
+        for how in ("ready",):
             try:
                 os.unlink(os.path.join(driver.HOME, ".bench", "other-browser-opened"))
             except OSError:
@@ -583,10 +583,8 @@ def other_browser_families(tmp):
             listed = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "list"], capture_output=True, text=True,
                                     stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "PYTHONPATH": os.path.join(
                                         ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")}).stdout
-            check(f"other-browser-stand-in-{how}-list", "Other browser (osyr-other-browser) — Firefox, " + (
-                "installed" if how == "ready" else "not downloaded yet") in listed, listed)
-            check(f"other-browser-stand-in-{how}", out.get("ok") and out["data"]["id"] == "osyr-other-browser"
-                  and mark == (how == "ready") and (code is None or out["data"].get("state") == "downloading"), (out, mark))
+            check(f"other-browser-stand-in-{how}-list", "OSYR Browser (osyr-browser) — Firefox, installed" in listed, listed)
+            check(f"other-browser-stand-in-{how}", out.get("ok") and out["data"]["id"] == "osyr-browser" and mark, (out, mark))
     finally:
         driver.HOME = home
         for k, val in saved.items():

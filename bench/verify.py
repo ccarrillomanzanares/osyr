@@ -2552,7 +2552,7 @@ def state(run, line):
         return there if w[2] == "on" else bool(mine) and not there
     if w[0] == "window" and len(w) == 5 and w[2:4] in (["on", "desktop"], ["not", "desktop"]) and w[4].isdigit():
         # another window of the session (the swaymsg double's desktop.windows, by app id: the Other browser's is
-        # osyr-other-browser). 'window X not desktop 2': there is one, and not there
+        # osyr-browser). 'window X not desktop 2': there is one, and not there
         mine = [x for x in (m.get("desktop") or {}).get("windows", []) if x.get("app_id") == w[1]]
         there = any(x.get("workspace", 3) == int(w[4]) for x in mine)
         return there if w[2] == "on" else bool(mine) and not there

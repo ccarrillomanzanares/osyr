@@ -1721,7 +1721,7 @@ def vault_cases(env):
 
     def look_fox():
         env.look_at("firefox")
-        front["tree"] = sway_with("osyr-other-browser", env.fox.fox.pid)
+        front["tree"] = sway_with("osyr-browser", env.fox.fox.pid)
 
     def login_tab(url="https://shop.example/login"):
         """A Firefox tab on show with the shop's sign-in form at url (its address set as is: the form stays)."""
@@ -1985,7 +1985,7 @@ def vault_cases(env):
 
         # -- which browser cannot be told: refused, never cog's, never Firefox's
         tid = login_tab()
-        front["tree"] = sway_with("osyr-other-browser", os.getpid())
+        front["tree"] = sway_with("osyr-browser", os.getpid())
         out, err = fill()
         check("vault B6: a window with Firefox's app id but not the linked Firefox's pid in front: refused",
               err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen, err)
@@ -2016,7 +2016,7 @@ def vault_cases(env):
             out, err = fill()
             check("vault B6: no link, nothing of a browser in front: NO_BROWSER as before",
                   err == ("NO_BROWSER", "The browser is not open."), err)
-            front["tree"] = vault_over(("foot", os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            front["tree"] = vault_over(("foot", os.getpid()), ("osyr-browser", env.fox.fox.pid))
             out, err = fill()
             check("fx-fill: no link, Firefox open but a terminal in front: OTHER_BROWSER (click in the browser), "
                   "never 'OSYR's browser is not open'", err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE), err)
@@ -2039,7 +2039,7 @@ def vault_cases(env):
             tid = login_tab()
             started.clear()
             env.forget_look()
-            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-browser", env.fox.fox.pid))
             out, err = fill()
             check("fx-fill: the vault's window in front, Firefox under it, no link: the vault starts the link and the "
                   "fill goes to Firefox", started and err is None and out.get("ok") and pw_value(tid) == MARK,
@@ -2048,7 +2048,7 @@ def vault_cases(env):
             tid = login_tab()
             started.clear()
             env.forget_look()
-            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            front["tree"] = vault_over((onscreen.APP_ID, os.getpid()), ("osyr-browser", env.fox.fox.pid))
             env.setting(False)
             try:
                 wait_for(lambda: env.world.control({"op": "firefox", "tabs": "list"}).get("error") == "SETTING_OFF", 3)
@@ -2077,7 +2077,7 @@ def vault_cases(env):
                 started.clear()
                 env.fox.fill_seen.clear()
                 env.forget_look()
-                front["tree"] = vault_over((onscreen.APP_ID, other.pid), ("osyr-other-browser", env.fox.fox.pid))
+                front["tree"] = vault_over((onscreen.APP_ID, other.pid), ("osyr-browser", env.fox.fox.pid))
                 out, err = fill()
                 check("vault review: a window claiming the vault's app id, not the vault's process: the window under "
                       "it is not taken, the link not started, nothing filled",
@@ -2099,7 +2099,7 @@ def vault_cases(env):
             started.clear()
             env.fox.fill_seen.clear()
             env.forget_look()
-            front["tree"] = vault_other_ws((onscreen.APP_ID, os.getpid()), ("osyr-other-browser", env.fox.fox.pid))
+            front["tree"] = vault_other_ws((onscreen.APP_ID, os.getpid()), ("osyr-browser", env.fox.fox.pid))
             check("vault review: front_for_fill: a Firefox window on another workspace is never the one under the "
                   "vault's", daemon.front_for_fill(front["tree"])[2] is False, daemon.front_for_fill(front["tree"]))
             out, err = fill()
@@ -2137,7 +2137,7 @@ def vault_cases(env):
               err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and len(obb_lines(filled_file)) == len(before) + 1,
               err)
         env.look_at("cog")
-        front["tree"] = sway_with("osyr-other-browser", env.fox.fox.pid)
+        front["tree"] = sway_with("osyr-browser", env.fox.fox.pid)
         out, err = fill()
         check("vault B6: sway shows Firefox in front, the link last saw cog: refused (cannot tell), neither filled",
               err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen
@@ -2295,7 +2295,7 @@ def routing_cases(env):
     B.launch_firefox = launch
     B.firefox_running = lambda: env.fox is not None
     real_show = B.show_firefox
-    B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+    B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-browser"})
     cogs = lambda: len(obb_lines(os.environ["FAKE_COG_ARGS"]))  # noqa: E731
     try:
         os.environ["OSYR_CHAT_SESSION"] = "chat.json"
@@ -2379,7 +2379,7 @@ def routing_cases(env):
             check("routing: not quiet, Firefox is focused", r["ok"] and len(sent) == 1, (r, sent))
         finally:
             B.sway_run, B.sway_ready, B.desktop_fields = kept_run
-            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-browser"})
         os.environ.pop("OSYR_CHAT_SESSION")
 
         # Firefox cannot be used (the launcher said why): the person's open goes to the Falken browser
@@ -2401,7 +2401,7 @@ def routing_cases(env):
             check("routing: and 'open the browser' too", r["ok"] and cogs() == count + 2, r)
         finally:
             apps.run = kept_app
-            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-other-browser"})
+            B.show_firefox = lambda stay=False: shows.append(1) or B.ok({"id": "osyr-browser"})
         env.close_cog()
 
         # the assistant, the setting on, Firefox running with no host: a short wait, then as before

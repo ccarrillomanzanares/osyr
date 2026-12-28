@@ -31,8 +31,8 @@ The other browser (Firefox ESR, docs/OTHER-BROWSER-PHASE-B.md, phase B): a third
 $XDG_RUNTIME_DIR/falken/browser/engine.sock, in the same private folder as control.sock. Only the native messaging
 host of our Firefox extension (falken-browser-host) is accepted there, as the kernel and /proc show it: this user's
 process, the system Python running exactly [python3, -IB, <host file>, <system manifest>, falken-browser@osyr.org],
-whose parent is this person's running Firefox main process (its program under /home/.osyr/firefox/versions/, that
-folder the installer account's and writable by nobody else, not replaced since it started, and its arguments exactly
+whose parent is this person's running Firefox main process (its program the one of the image, /usr/lib/osyr-browser, that
+folder and those above it root's and writable by nobody else, and its arguments exactly
 the launcher's: no debugging or automation switch). The parent's and the host's start times are kept at accept and
 checked again on every request (no pid reuse). One host at a time: a new host of the same Firefox replaces the
 connected one (the extension connected again); a host of another Firefox is refused while the connected one lives. A Firefox page is
@@ -74,7 +74,7 @@ browser.engine.firefox on), on control.sock with the same peer check:
   the extension should never list carries "incognito") is left out, and titles and addresses are masked (hide_all).
   "last" is the browser whose window the person focused last, as sway's window focus events say while the setting is
   on (Link.tend_watch: /usr/bin/swaymsg, started again with a growing wait when it ends): a cog tab's window (app id
-  falken-browser.tN AND the pid of that tab's engine) or Firefox's (app id osyr-other-browser AND the pid of the
+  falken-browser.tN AND the pid of that tab's engine) or Firefox's (app id osyr-browser AND the pid of the
   connected host's Firefox); null when no such event came since, the window it named closed or is not those
   processes' any more, or no watcher runs ("watching": false; then the application asks sway's tree itself). With no
   host connected, a HOST_GONE answer's "last" is "firefox" when that window had Firefox's app id and its process still
@@ -112,9 +112,11 @@ PYTHON = "/usr/bin/python3"
 HOST_FILE = "/usr/lib/falken/apps/browser/falken-browser-host"
 HOST_MANIFEST = "/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
 EXT_ID = "falken-browser@osyr.org"
-FIREFOX_BASE = "/home/.osyr/firefox"   # (osyr/firefox_update.py BASE: the installer's, outside the image)
-FIREFOX_ACCOUNT = "osyr-firefox"
-FIREFOX_APP_ID = "osyr-other-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
+FIREFOX_BASE = "/usr/lib/osyr-browser"   # (the browser in the image: osyr/other_browser.py BROWSER_DIR)
+FIREFOX_UID = 0            # its files and every folder above them are root's
+FIREFOX_TOP = "/"          # (the folder the check starts at; only the tests set another)
+FIREFOX_PROGRAM, FIREFOX_BIN = "osyr-browser", "osyr-browser-bin"   # (the stub, and what it becomes)
+FIREFOX_APP_ID = "osyr-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
 # The one address the launcher may give Firefox (osyr/other_browser.py SITE and check_address; the tests tie them)
 FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
 LAUNCHER_FILE = "/usr/lib/osyr/osyr-other-browser"   # (the only one served a "person-open": launcher_peer)
@@ -484,11 +486,8 @@ class Page:
 # --- The other browser's host: who may connect to engine.sock ------------------------------------------------------
 
 def firefox_uid():
-    """The installer account's uid (the owner of /home/.osyr/firefox), or None."""
-    try:
-        return pwd.getpwnam(FIREFOX_ACCOUNT).pw_uid
-    except KeyError:
-        return None
+    """Whose the browser's files must be: root's."""
+    return FIREFOX_UID
 
 
 def firefox_profile():
@@ -523,16 +522,16 @@ def proc_uid(pid):
 
 
 def firefox_program_ok(path, uid):
-    """Whether a program path is an installed Firefox's: a real file under FIREFOX_BASE/versions/, and that folder
-    and every folder and the file under it belong to the installer account and are writable by nobody else (the
-    launcher's own trust check, osyr/other_browser.py installed(), on the one path that matters here)."""
-    if uid is None or not path or not path.startswith("/"):
+    """Whether a program path is the browser in the image: exactly FIREFOX_BASE's stub or its -bin, a real file, and it
+    and every folder above it (from FIREFOX_TOP) root's and writable by nobody else (the launcher's own trust check,
+    osyr/other_browser.py installed(), on the one path that matters here)."""
+    if uid is None or not path or path not in (os.path.join(FIREFOX_BASE, FIREFOX_PROGRAM),
+                                               os.path.join(FIREFOX_BASE, FIREFOX_BIN)):
         return False
-    versions = os.path.join(os.path.realpath(FIREFOX_BASE), "versions")
-    if not path.startswith(versions + "/") or "/../" in path or "/./" in path:
+    if os.path.commonpath([FIREFOX_TOP, path]) != FIREFOX_TOP:
         return False
-    here = versions
-    parts = path[len(versions) + 1:].split("/")
+    here = FIREFOX_TOP
+    parts = os.path.relpath(path, FIREFOX_TOP).split(os.sep)
     for i, part in enumerate([None] + parts):
         if part is not None:
             here = os.path.join(here, part)
@@ -575,14 +574,13 @@ def firefox_args_ok(args, program):
 
 
 def firefox_launched_as(args, program):
-    """The path Firefox was started as (its argv[0]) when it is one of the two the link accepts for the program it runs
-    (/proc/<pid>/exe, already checked by firefox_program_ok): the program itself, or Mozilla's stub next to it.
-    Observed in the VM on 21 Dec 2026 (ESR 153.9.0): the launcher runs versions/<v>/firefox/firefox, a stub that
-    exec's versions/<v>/firefox/firefox-bin in the same process keeping argv[0], so the main process's exe is
-    firefox-bin and its argv[0] firefox. Accepted pairs, exactly: argv[0] == exe; or exe ==
-    <installed>/versions/<v>/firefox/firefox-bin and argv[0] == the same folder's firefox, itself a file that passes
-    firefox_program_ok (paths compared as written: firefox_program_ok follows no link). None: neither (a matter of
-    arguments); False: the stub's path is right but its file is not one the installer alone owns."""
+    """The path the browser was started as (its argv[0]) when it is one of the two the link accepts for the program it
+    runs (/proc/<pid>/exe, already checked by firefox_program_ok): the program itself, or the stub next to it. The
+    launcher runs osyr-browser, a stub that exec's osyr-browser-bin in the same process keeping argv[0] (seen with
+    Mozilla's build in the VM on 21 Dec 2026), so the main process's exe is -bin and its argv[0] the stub. Accepted
+    pairs, exactly: argv[0] == exe; or exe == FIREFOX_BASE/osyr-browser-bin and argv[0] == FIREFOX_BASE/osyr-browser,
+    itself a file that passes firefox_program_ok (paths compared as written: firefox_program_ok follows no link).
+    None: neither (a matter of arguments); False: the stub's path is right but its file is not one root alone owns."""
     if not isinstance(args, list) or not args or not program:
         return None
     try:
@@ -591,13 +589,10 @@ def firefox_launched_as(args, program):
         return None
     if argv0 == program:
         return program
-    folder, name = os.path.split(program)
-    if name != "firefox-bin" or argv0 != os.path.join(folder, "firefox"):
+    stub = os.path.join(FIREFOX_BASE, FIREFOX_PROGRAM)
+    if program != os.path.join(FIREFOX_BASE, FIREFOX_BIN) or argv0 != stub:
         return None
-    if os.path.dirname(os.path.dirname(folder)) != os.path.join(os.path.realpath(FIREFOX_BASE), "versions") \
-            or os.path.basename(folder) != "firefox":
-        return None
-    if not firefox_program_ok(argv0, firefox_uid()):
+    if not firefox_program_ok(stub, firefox_uid()):
         return False
     return argv0
 

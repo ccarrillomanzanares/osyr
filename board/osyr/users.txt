@@ -19,7 +19,7 @@ osyr-greeter 970 osyr-greeter 970 ! - /bin/false - OSYR login screen
 # scans. Not in netdev (that group may call every method of iwd): etc/dbus-1/system.d/osyr-wififind.conf lets this
 # account call only what the finder uses. No password, home, shell or extra group.
 osyr-wififind -1 osyr-wififind -1 ! - /bin/false - OSYR wifi finder
-# The other browser's installer (osyr-firefox-update@.service; docs/SECURITY.md "17. The other browser"): owns
-# /home/.osyr/firefox, where it puts the browser it downloads and checks, and nothing else. uid fixed: the folder
-# lives on /home and is shared by both A/B slots, so the owner must be the same number in every image.
+# The account of the browser installer of v0.69.0 to v0.76.0 (the browser is in the image now): it still owns
+# /home/.osyr/firefox, which the previous slot needs if the computer goes back to it. uid fixed: that folder lives on
+# /home and is shared by both A/B slots. Goes one version after the folder (docs/FIREFOX-MAIN-PLAN.md 1.7).
 osyr-firefox 971 osyr-firefox 971 ! - /bin/false - OSYR other browser installer
