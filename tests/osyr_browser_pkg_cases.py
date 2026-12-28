@@ -209,6 +209,14 @@ def check_cases():
               '"security.utility_pkcs11_module_process.enabled": {"Value": false, "Status": "locked"},\n      '
               '"security.default_personal_cert"'), "utility_pkcs11_module_process"),
         ("the remember box not off", remove("etc/osyr-browser/defaults/pref/osyr.js"), "remember box"),
+        ("the remember line commented out",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", 'pref("security.client_auth', '// pref("security.client_auth'),
+         "remember box"),
+        ("the remember line inside a block comment",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", 'pref("security.client_auth_certificate_default_remember_setting", 0);',
+              '/*\npref("security.client_auth_certificate_default_remember_setting", 0);\n*/'), "remember box"),
+        ("modules not locked into the main process",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", "false, locked);", "false);"), "locked into the main process"),
         ("a browser series not checked for the bridge",
          edit("usr/share/osyr/browser/release.json", "153.9.0esr", "166.0.0esr"), "certificate bridge was checked"),
         # the parts agree

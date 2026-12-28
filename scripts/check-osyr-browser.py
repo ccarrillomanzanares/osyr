@@ -41,6 +41,11 @@ VAULT_MODULE = "usr/lib/osyr/libosyr-vault-pkcs11.so"
 # compiled into libxul, not readable here: a new series stops the build until it is looked at again.
 BRIDGE_CHECKED_SERIES = "153"
 BRIDGE_DEFAULT_PREFS = "etc/osyr-browser/defaults/pref/osyr.js"
+BRIDGE_DEFAULT_LINES = (
+    ('pref("security.client_auth_certificate_default_remember_setting", 0);',
+     "the certificate dialog's remember box is not off by default"),
+    ('pref("security.utility_pkcs11_module_process.enabled", false, locked);',
+     "the PKCS#11 modules are not locked into the main process"))
 
 
 class Readelf(Exception):
@@ -276,8 +281,11 @@ def certificate_bridge(target, version, policies):
             defaults = fh.read()
     except OSError:
         defaults = ""
-    if 'pref("security.client_auth_certificate_default_remember_setting", 0);' not in defaults:
-        errors.append(f"/{BRIDGE_DEFAULT_PREFS}: the certificate dialog's remember box is not off by default")
+    # Whole lines, outside comments: a commented line is not a setting
+    lines = {line.strip() for line in re.sub(r"/\*.*?\*/", "", defaults, flags=re.S).splitlines()}
+    for line, what in BRIDGE_DEFAULT_LINES:
+        if line not in lines:
+            errors.append(f"/{BRIDGE_DEFAULT_PREFS}: {what}")
     return errors
 
 
