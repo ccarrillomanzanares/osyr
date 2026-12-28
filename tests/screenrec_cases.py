@@ -36,7 +36,9 @@ with open(os.environ["FAKE_SWAY_LOG"], "a") as f:
 if a[:1] == ["bar"]:
     sys.exit(1 if os.environ.get("FAKE_BAR_FAILS") else 0)
 if "get_outputs" in a:
-    print(json.dumps([{"name": "eDP-1", "active": True}, {"name": "HDMI-A-1", "active": True}]))
+    one = os.environ.get("FAKE_ONE_SCREEN")
+    print(json.dumps([{"name": "eDP-1", "active": True}, {"name": "HDMI-A-1", "active": not one, "focused": not one},
+                      {"name": "DP-9", "active": False}]))
 elif "get_tree" in a:
     win = {"type": "con", "focused": True, "rect": {"x": 10, "y": 20, "width": 800, "height": 600}, "nodes": [], "floating_nodes": []}
     other = {"type": "con", "focused": False, "rect": {"x": 0, "y": 0, "width": 1, "height": 1}, "nodes": [], "floating_nodes": []}
@@ -192,10 +194,15 @@ def main():
     c = (recorder_calls() or [[]])[0]
     check("recorder-low-cpu", flag(c, "-c") == "libvpx" and "deadline=realtime" in c and flag(c, "-m") == "matroska"
           and flag(c, "-r") == str(screen.pick_fps(*screen.cpu())) and not any(x.startswith("--audio") for x in c), c)
-    check("recorder-no-area-no-output", "-g" not in c and "-o" not in c, c)
+    # (two screens on and none asked for: the one with the focus, never the recorder's own question)
+    check("recorder-two-screens-the-focused-one", "-g" not in c and flag(c, "-o") == "HDMI-A-1", c)
     log = tool_log()
     check("trace-has-duration-and-size-only", '"tool": "screen record"' in log and " MB " in log and "osyr-screen" not in log
           and "Videos" not in log and "/home" not in log, log[-400:])
+
+    r, s, e = start_stop(env={"FAKE_ONE_SCREEN": "1"})
+    c = recorder_calls()[0]
+    check("recorder-one-screen-no-output", r["ok"] and "-g" not in c and "-o" not in c, (r, c))
 
     # --- the choices of the screen ---
     r, s, e = start_stop("--window")

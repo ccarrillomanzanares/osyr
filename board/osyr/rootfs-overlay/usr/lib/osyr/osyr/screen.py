@@ -366,6 +366,16 @@ def aim(args):
         if p.returncode != 0 or not GEOMETRY.fullmatch(geo):
             return None, None, fail("SCREEN_AREA_CANCELLED", "No area was chosen. Ask the user again if they want one.")
         return None, geo, None
+    # With more than one screen on, the recorder asks which one on its terminal and gives up (28 Dec 2026, a laptop
+    # with a monitor: "Failed to select output"): the screen with the focus is recorded, the first one when none has it.
+    try:
+        on = [o for o in sway_json("get_outputs") if o.get("active")]
+    except (OSError, ValueError, KeyError, AttributeError, subprocess.TimeoutExpired):
+        on = []
+    if len(on) > 1:
+        name = next((o["name"] for o in on if o.get("focused")), on[0]["name"])
+        if OUTPUT.fullmatch(name):
+            return name, None, None
     return None, None, None
 
 
