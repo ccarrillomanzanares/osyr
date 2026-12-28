@@ -2386,6 +2386,72 @@ yes, learns nothing: the handshake goes on without a certificate.
 - Any program of the person's can read the certificates' public facts (name, ID number) from an unlocked vault
   (`certificates`), as it can its site names (`list`).
 
+#### OSYR Browser (v0.77.0): the key stays in the vault
+
+What the paragraphs above say is about cog. OSYR Browser gets certificates another way
+([`FIREFOX-MAIN-PLAN.md`](FIREFOX-MAIN-PLAN.md), stage 4b), and there **the key never leaves the vault's process**.
+
+- **The module.** The browser loads `/usr/lib/osyr/libosyr-vault-pkcs11.so` (package `osyr-vault-pkcs11`, root's) by
+  its policy (`SecurityDevices`): a read-only token with no PIN that shows the valid RSA and EC (P-256, P-384, P-521)
+  certificates, at most 16, and their chains (at most 10 authorities each and 64 in all), public parts only, and offers
+  RSA PKCS#1 v1.5, RSA-PSS and ECDSA. It holds no key and no secret. It runs inside the browser's main process, so it
+  uses fixed buffers, checks every length and reads the vault's answers as hostile input (fuzzed, with sanitizers). A
+  certificate or an authority over its limits (8192 bytes of certificate, 1024 of a name, an RSA key over 8192 bits) is
+  left out by the vault, said once in the log; the others stay.
+- **Third-party modules load in the main process.** `security.utility_pkcs11_module_process.enabled` is locked false by
+  a default preference line (`/etc/osyr-browser/defaults/pref/osyr.js`; the policy engine refuses that name, and in
+  this series only a Nightly build has the other path). The build check stops at a new browser series until this is
+  looked at again. The same file sets the certificate dialog's "remember" box to never.
+- **Who is served.** `certificate-tokens` and `certificate-sign` are answered only to the person's OSYR Browser, its
+  main process, by the browser link's own rule (`browser_link.browser_process`): the root's program in
+  `/usr/lib/osyr-browser`, started as the launcher starts it on the person's profile, **with the launcher's kind of
+  environment** (no mark of the assistant; only the names the launcher's `clean_env` produces and those the browser
+  sets when it restarts itself, never one that chooses another profile or program: so no `LD_*`, `GTK_MODULES`,
+  `GTK_PATH`, `GIO_EXTRA_MODULES`, `GIO_MODULE_DIR`, `MOZ_MARIONETTE` or `XRE_PROFILE_PATH`, which would replace the
+  person's profile even beside `--profile`). `DisableDeveloperTools` in the policy (no Marionette, no remote agent) is
+  load-bearing for this rule; the build check fails without it.
+- **Who writes.** The socket's peer credentials name the process that connected, not the one that writes: a program
+  could connect, hand the connection to another and then become the browser. So each request is: `certificate-hello`,
+  answered (to the browser only) with a random number; then the request with that number. Every piece must be written
+  by the process that connected (`SCM_CREDENTIALS`), one number serves one request, the whole of it must arrive within
+  10 seconds, and the browser must still be the same process running the same program (pid, start, and where the kernel
+  put its stack and environment, which change on `exec`) after the request and just before the answer. Anything else:
+  `NOT_BROWSER`, logged, and the connection closes.
+- **The questions.** The browser's own dialog names the site, for every new site (`security.default_personal_cert`
+  locked to "Ask Every Time"). Then, before the first signature with a certificate, the vault's window asks with a
+  random letter: the certificate's name, issuer and end, each on its own line, "the browser asks to sign in with it",
+  and as a hint, said to be one, the site of the tab in front. Both come before anything is signed, and after the
+  browser has verified the server's certificate: an untrusted server gets no question.
+- **How long.** A yes lasts for that certificate and that browser process (and program), in the vault's memory only,
+  until the vault locks, the browser ends or 8 hours pass. A no (Esc) holds 60 seconds. At most 30 signatures a
+  minute; only a SHA-256, -384 or -512 digest (PKCS#1: its DigestInfo) is signed. Neither request keeps the vault
+  unlocked: only the person's key in the window counts as use. The vault takes at most 32 connections at once, and
+  locks itself if it can no longer take any.
+- **A locked vault** shows no token: the site gets no certificate, and nothing opens by itself. After `osyr passwords
+  unlock` the certificate appears with no restart.
+- **Logged** (`passwords.log`, fixed words): `certificate_allowed` (the certificate's short id), `certificate_signed`
+  (id, way, count), `certificate_refused` and a code, `prompt_failed`. Never the site, the name or what was signed.
+
+**Known limits.**
+- The vault signs a digest it cannot read: a browser main process taken over could have a document signed, not only a
+  log-in, while a yes holds. With cog the same process held the key itself.
+- A program of the same person outside the assistant's guard can drive the browser (the accepted same-user limit).
+- The assistant cannot say yes: both questions are the browser's and the vault's own windows, not page content.
+- A site that is open keeps its own connections and session after the vault locks, as after any sign-in; only a new
+  TLS handshake needs a new signature.
+- **The browser's network stands still while it waits for the vault** (it signs on its network thread). A list takes
+  at most 4 seconds (then the module leaves a silent vault alone for 30 seconds). A signature is answered within 70
+  seconds (the window itself waits 60; less when another of the vault's windows is up first), and the module gives up
+  at 75.
+- Esc at the vault's window fails that connection (the browser shows an error page) instead of going on without a
+  certificate.
+- A browser that restarted itself (from inside: an update of an add-on, "restart" in a page of its own) is not the
+  browser for the vault nor for the browser link until it is closed and opened again: its arguments and environment
+  are no longer the launcher's.
+- The mark that an `exec` happened rests on the kernel placing the stack at random; for a process started with that
+  switched off, the same program run in its place with the same arguments would keep a yes. It would still have to be
+  OSYR Browser started as above.
+
 ### 14. The running system's settings (13 Dec 2026, released in v0.59.0)
 
 Written from [SECURITY-PLAN.md](SECURITY-PLAN.md) 4.2 to 4.8. These are the cheap settings: no new program, no new

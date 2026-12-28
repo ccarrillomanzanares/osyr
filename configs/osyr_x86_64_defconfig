@@ -420,6 +420,9 @@ BR2_PACKAGE_ADWAITA_ICON_THEME=y
 # its folder alone (the path is relative to the target): what is in the image is what was pinned. cog stays beside it until it is removed.
 BR2_PACKAGE_OSYR_BROWSER=y
 BR2_PACKAGE_OSYR_BROWSER_EXT=y
+# The password vault as the browser's PKCS#11 module, for personal certificates (stage 4b; the key stays in the vault)
+BR2_PACKAGE_P11_KIT=y
+BR2_PACKAGE_OSYR_VAULT_PKCS11=y
 BR2_STRIP_EXCLUDE_DIRS="usr/lib/osyr-browser"
 # Its updater checks Mozilla's OpenPGP signature with gpg: today libgpgme already brings GnuPG 2, named here so that
 # it stays (no size added today)

@@ -1525,6 +1525,162 @@ echo "$PW" | timeout 30 sudo -S -p "" umount /etc/ssl/certs/ca-certificates.crt
 grep -q "OSYR VM Test" /etc/ssl/certs/ca-certificates.crt 2>/dev/null && fail bcc-trust-restored "the test authority is still trusted" || pass bcc-trust-restored
 rm -rf $CC
 
+# --- [browser-clientcert-b] A personal certificate in OSYR Browser: the vault signs, the key stays in it -----------
+# docs/FIREFOX-MAIN-PLAN.md 4b, docs/SECURITY.md 13b. Everything made here (a test authority, a test person). What
+# only the image shows: the policy loads the vault's PKCS#11 module into the browser, the vault takes the browser's
+# main process for the browser, the browser's own dialog comes first (Return accepts it), then the vault's question
+# (a stand-in presses the letter or not). The test authority is trusted only by a copy of the policy file, bound over
+# the image's while this runs. Nothing waits without a limit; osyr commands run without the console's terminal.
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+CB=/tmp/bccb; rm -rf $CB; mkdir -p $CB/share; chmod 700 $CB
+cbc() { timeout "${CBT:-60}" env XDG_DATA_HOME=$CB/share setsid -w "$@" </dev/null; }
+cbssl() { (cd $CB && openssl "$@") >/dev/null 2>&1; }
+cbssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 2 -subj "/CN=OSYR VM Test Authority"
+cbssl req -newkey rsa:2048 -nodes -keyout me.key -out me.csr -subj "/CN=VM TEST PERSON - 99999999R"
+printf 'extendedKeyUsage=clientAuth\nkeyUsage=digitalSignature\n' > $CB/me.ext
+cbssl x509 -req -in me.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out me.pem -days 1 -extfile me.ext
+(export P12PW=vm-p12-pw-43; cbssl pkcs12 -export -in me.pem -inkey me.key -certfile ca.pem -out me.p12 -passout env:P12PW)
+cbssl req -newkey rsa:2048 -nodes -keyout srv.key -out srv.csr -subj "/CN=127.0.0.1"
+printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > $CB/srv.ext
+cbssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out srv.pem -days 1 -extfile srv.ext
+cbssl req -x509 -newkey rsa:2048 -nodes -keyout self.key -out self.pem -days 1 -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+cat > $CB/server.py <<'PY'
+import http.server, json, ssl, sys
+port, log, d, name = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        c = self.connection.getpeercert()
+        cn = dict(x[0] for x in c["subject"]).get("commonName") if c else None
+        open(log, "a").write(json.dumps({"path": self.path, "cn": cn}) + "\n")
+        body = f"<html><head><title>hello {cn}</title></head><body>hello {cn}</body></html>".encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(f"{d}/{name}.pem", f"{d}/{name}.key")
+ctx.verify_mode = ssl.CERT_OPTIONAL
+ctx.load_verify_locations(d + "/ca.pem")
+ctx.options |= ssl.OP_NO_TICKET; ctx.num_tickets = 0
+class S(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    def finish_request(self, request, address):
+        open(log, "a").write(json.dumps({"connected": True}) + "\n")   # (before the handshake: the browser came)
+        try:
+            request.settimeout(90); tls = ctx.wrap_socket(request, server_side=True)
+        except OSError:
+            return
+        self.RequestHandlerClass(tls, address, self)
+S(("127.0.0.1", port), H).serve_forever()
+PY
+cat > $CB/prompt_fake.py <<'PY'
+import json, os, socket, sys
+path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(path); f = s.makefile("rwb")
+f.write(json.dumps({"token": os.environ["OSYR_VAULT_PROMPT_TOKEN"]}).encode() + b"\n"); f.flush()
+q = json.loads(f.readline()); open(record, "a").write(json.dumps(q) + "\n")
+key = q["choices"][0]["key"] if open(answer).read().strip() == "first" and q["choices"] else None
+f.write(json.dumps({"key": key}).encode() + b"\n"); f.flush()
+PY
+cbtty() { XDG_DATA_HOME=$CB/share python3 - "$@" <<'PYEOF'
+import json, os, pty, select, signal, sys, time
+pairs, argv = json.loads(os.environ.pop("CBPAIRS")), sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(argv[0], argv)
+out, end, done = b"", time.time() + 90, False
+while time.time() < end:
+    if not select.select([fd], [], [], 1)[0]:
+        if os.waitpid(pid, os.WNOHANG)[0]:
+            done = True
+            break
+        continue
+    try:
+        b = os.read(fd, 1024)
+    except OSError:
+        break
+    if not b:
+        break
+    out += b
+    while pairs and pairs[0][0].encode() in out[-300:]:
+        time.sleep(0.1); os.write(fd, pairs.pop(0)[1].encode() + b"\n"); out += b"<<>>"
+if not done:
+    if time.time() >= end:
+        out += b"\nCBTTY-TIMEOUT\n"
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        os.waitpid(pid, 0)
+    except OSError:
+        pass
+sys.stdout.write(out.decode(errors="replace"))
+PYEOF
+}
+CBPOL=/etc/osyr-browser/policies/policies.json
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["policies"]["Certificates"]={"Install":[sys.argv[2]]}; json.dump(d, open(sys.argv[3],"w"))' $CBPOL $CB/ca.pem $CB/policies.json
+chmod 755 $CB; chmod 644 $CB/ca.pem $CB/policies.json; chmod 700 $CB/share
+echo "$PW" | timeout 30 sudo -S -p "" mount --bind $CB/policies.json $CBPOL && pass bccb-trust-test-authority || fail bccb-trust-test-authority "the bind mount (sudo) failed"
+python3 $CB/server.py 8781 $CB/yes.jsonl $CB srv & CBS1=$!
+python3 $CB/server.py 8783 $CB/self.jsonl $CB self & CBS3=$!
+sleep 1
+/usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1; sleep 3
+CBM="vm master password 11"
+[ -f /usr/lib/osyr/libosyr-vault-pkcs11.so ] && pass bccb-module-installed || fail bccb-module-installed "no /usr/lib/osyr/libosyr-vault-pkcs11.so"
+r=$(CBPAIRS="[[\"file's password\", \"vm-p12-pw-43\"], [\"New master password\", \"$CBM\"], [\"same again\", \"$CBM\"]]" cbtty osyr passwords certificate import $CB/me.p12)
+echo "$r" | grep -q "Imported: VM TEST PERSON" && pass bccb-import || fail bccb-import "$(echo "$r" | tail -c 300)"
+echo first > $CB/answer
+cbunlock() { OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"$CB/prompt_fake.py\", \"{sock}\", \"$CB/asked.jsonl\", \"$CB/answer\"]" \
+    CBPAIRS="[[\"Master password\", \"$CBM\"]]" cbtty osyr passwords unlock >/dev/null; }
+cbc osyr passwords lock >/dev/null 2>&1; cbunlock; : > $CB/asked.jsonl
+# Another program of the person's: neither the list nor a signature, asked the module's way or without its hello
+r=$(python3 -I -c '
+import json, os, socket
+for req in ({"op": "certificate-hello"}, {"op": "certificate-tokens"},
+            {"op": "certificate-sign", "id": "0" * 12, "how": "ecdsa", "digest": ""}):
+    s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/osyr/passwords/vault.sock")
+    s.sendall(json.dumps(req).encode() + b"\n"); print(json.loads(s.makefile().readline()).get("code"))' 2>&1 | tr '\n' ' ')
+[ "$r" = "NOT_BROWSER NOT_BROWSER NOT_BROWSER " ] && pass bccb-other-program-not-browser || fail bccb-other-program-not-browser "$r"
+# cbyes <path>: opens the page and presses Return on the browser's own dialog until the vault is asked (at most 90 s)
+cbasked() { grep -c '"certificate-sign"' $CB/asked.jsonl 2>/dev/null; }
+cbyes() { n0=$(cbasked); (timeout 120 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/$1" >/dev/null 2>&1 &)
+    i=0; while [ $i -lt 18 ] && [ "$(cbasked)" = "$n0" ]; do sleep 5; timeout 10 wtype -k Return; i=$((i + 1)); done; sleep 6; }
+cbyes yes
+grep -q '"/yes", "cn": "VM TEST PERSON' $CB/yes.jsonl && pass bccb-yes-sends-certificate \
+    || fail bccb-yes-sends-certificate "asked $(cbasked); $(tail -c 200 $CB/yes.jsonl 2>&1) $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
+# the question names the imported certificate, its authority and its end, and was asked once for this first visit
+python3 -I -c '
+import json, sys
+q = [json.loads(x) for x in open(sys.argv[1])]
+c = q[0]["certificate"]
+assert len(q) == 1 and q[0]["action"] == "certificate-sign"
+assert c["name"] == "VM TEST PERSON - 99999999R" and c["issuer"] == "OSYR VM Test Authority" and len(c["until"]) == 10
+' $CB/asked.jsonl && pass bccb-vault-asks || fail bccb-vault-asks "$(tail -c 300 $CB/asked.jsonl)"
+kf=$(sed -n 5p $CB/me.key)
+cbwhere="$HOME/.local/state $HOME/.cache $HOME/.local/share/falken $HOME/.osyr-browser $CB/share /run/user/$(id -u)"
+! grep -rqsF -- "$kf" $cbwhere && pass bccb-key-never-written || fail bccb-key-never-written "$(grep -rlsF -- "$kf" $cbwhere | head -3)"
+# A server whose own certificate is not trusted: no question at all
+n=$(cbasked); (timeout 60 /usr/lib/osyr/osyr-other-browser https://127.0.0.1:8783/self >/dev/null 2>&1 &); sleep 15; timeout 10 wtype -k Return; sleep 5
+[ "$(cbasked)" = "$n" ] && grep -q '"connected"' $CB/self.jsonl && ! grep -q '"path"' $CB/self.jsonl && pass bccb-untrusted-server-not-asked \
+    || fail bccb-untrusted-server-not-asked "asked $(cbasked) (was $n); $(head -c 200 $CB/self.jsonl 2>&1)"
+# The vault locks: the yes is forgotten, the next site's certificate is asked again
+n=$(cbasked); cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
+cbyes again
+[ "$(cbasked)" -gt "$n" ] && pass bccb-lock-forgets-yes || fail bccb-lock-forgets-yes "asked $(cbasked) (was $n)"
+# Esc at the vault's window: no certificate goes out
+echo no > $CB/answer; cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
+cbdeclined() { grep -c '"DECLINED"' $HOME/.local/state/osyr/passwords.log 2>/dev/null; }
+n=$(cbasked); d=$(cbdeclined); cbyes esc
+[ "$(cbasked)" -gt "$n" ] && ! grep -q '"/esc", "cn": "VM' $CB/yes.jsonl && [ "$(cbdeclined)" -gt "${d:-0}" ] \
+    && pass bccb-esc-sends-nothing || fail bccb-esc-sends-nothing "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
+cbc osyr passwords lock >/dev/null 2>&1
+grep -q '"event": "certificate_signed"' $HOME/.local/state/osyr/passwords.log && ! grep -q "VM TEST PERSON\|127.0.0.1" $HOME/.local/state/osyr/passwords.log \
+    && pass bccb-log-fixed-words || fail bccb-log-fixed-words "$(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
+/usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1; sleep 3
+kill $CBS1 $CBS3 2>/dev/null
+echo "$PW" | timeout 30 sudo -S -p "" umount $CBPOL
+grep -q "bccb" $CBPOL 2>/dev/null && fail bccb-trust-restored "the test policy is still there" || pass bccb-trust-restored
+rm -rf $CB
+
 # --- [browser-popup] A page's popup keeps its opener; the engine's image and font formats (19 Dec 2026) ----
 # A window a page's script opens (a "Continue with Google" sign-in) is a view of its own, related to its opener, on
 # top in the same window (cog's third patch): window.opener.postMessage reaches the page, window.close() shows it

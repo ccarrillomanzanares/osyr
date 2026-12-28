@@ -3,7 +3,9 @@
 
 Usage: check-osyr-browser.py <target folder> <readelf program> <unpacked osyr-browser folder> <built XPI>
 
-Fails (exit 1) if /usr/lib/osyr-browser is not exactly the unpacked package plus Falken's XPI, if a program or library
+Fails (exit 1) if the password vault's PKCS#11 module is not set up as docs/FIREFOX-MAIN-PLAN.md stage 4b has it
+(the module, the policy that loads it, the question before each certificate, and a browser series for which where the
+module is loaded was checked), or if /usr/lib/osyr-browser is not exactly the unpacked package plus Falken's XPI, if a program or library
 of the browser needs a library or a symbol version the image does not have, if a library it loads only when it runs is
 missing, or if the browser, the extension, release.json, the policy file and the native messaging manifest are not
 there or do not agree.
@@ -30,6 +32,20 @@ LOADED = (("libEGL.so.1",), ("libpulse.so.0",), tuple(f"libavcodec.so.{n}" for n
 # libmozavcodec.so, and it is not in the list.
 ALSO_PRELOADED = ("libmozavutil.so",)
 ELF64_X86 = (2, 62)     # EI_CLASS 64-bit, e_machine x86-64
+
+# The certificate bridge (docs/FIREFOX-MAIN-PLAN.md, stage 4b)
+VAULT_MODULE = "usr/lib/osyr/libosyr-vault-pkcs11.so"
+# The browser series whose source and build were checked for it: third-party PKCS#11 modules are loaded in the main
+# process, the one the vault takes for the browser (security.utility_pkcs11_module_process.enabled: false, and only a
+# Nightly build has the other path), and security.default_personal_cert is "Ask Every Time". Those defaults are
+# compiled into libxul, not readable here: a new series stops the build until it is looked at again.
+BRIDGE_CHECKED_SERIES = "153"
+BRIDGE_DEFAULT_PREFS = "etc/osyr-browser/defaults/pref/osyr.js"
+BRIDGE_DEFAULT_LINES = (
+    ('pref("security.client_auth_certificate_default_remember_setting", 0);',
+     "the certificate dialog's remember box is not off by default"),
+    ('pref("security.utility_pkcs11_module_process.enabled", false, locked);',
+     "the PKCS#11 modules are not locked into the main process"))
 
 
 class Readelf(Exception):
@@ -243,6 +259,36 @@ def read_ini(target, path, section, errors):
         return {}
 
 
+def certificate_bridge(target, version, policies):
+    errors = []
+    if version and version.split(".")[0] != BRIDGE_CHECKED_SERIES:
+        errors.append(f"the certificate bridge was checked for the {BRIDGE_CHECKED_SERIES} series, the browser is "
+                      f"{version}: check where PKCS#11 modules load and the default of security.default_personal_cert "
+                      "(docs/FIREFOX-MAIN-PLAN.md 4b), then raise BRIDGE_CHECKED_SERIES")
+    if elf_kind(inside(target, VAULT_MODULE)) != ELF64_X86:
+        errors.append(f"/{VAULT_MODULE}: the vault's PKCS#11 module is not in the image")
+    devices = policies.get("SecurityDevices")
+    if devices != {"Add": {"OSYR vault": "/" + VAULT_MODULE}}:
+        errors.append(f"policies.json: SecurityDevices does not add the vault's module and only that: {devices!r}")
+    prefs = policies.get("Preferences", {})
+    if prefs.get("security.default_personal_cert") != {"Value": "Ask Every Time", "Status": "locked"}:
+        errors.append('policies.json: security.default_personal_cert is not locked to "Ask Every Time"')
+    if "security.utility_pkcs11_module_process.enabled" in prefs:
+        errors.append("policies.json names security.utility_pkcs11_module_process.enabled: the policy engine refuses "
+                      "it, and a series where it does something needs the bridge looked at again")
+    try:
+        with open(inside(target, BRIDGE_DEFAULT_PREFS), encoding="utf-8") as fh:
+            defaults = fh.read()
+    except OSError:
+        defaults = ""
+    # Whole lines, outside comments: a commented line is not a setting
+    lines = {line.strip() for line in re.sub(r"/\*.*?\*/", "", defaults, flags=re.S).splitlines()}
+    for line, what in BRIDGE_DEFAULT_LINES:
+        if line not in lines:
+            errors.append(f"/{BRIDGE_DEFAULT_PREFS}: {what}")
+    return errors
+
+
 def parts(target):
     errors = []
     for f in ("osyr-browser", "osyr-browser-bin", "libxul.so", "omni.ja", "browser/omni.ja"):
@@ -293,6 +339,8 @@ def parts(target):
             errors.append(f"policies.json names {EXT_ID}: a copy installed by policy is unsigned and refused")
         if policies.get("Preferences", {}).get("xpinstall.signatures.required") is not None:
             errors.append("policies.json sets xpinstall.signatures.required")
+
+    errors += certificate_bridge(target, version, policies)
 
     host = "usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json"
     manifest = read_json(target, host, errors)

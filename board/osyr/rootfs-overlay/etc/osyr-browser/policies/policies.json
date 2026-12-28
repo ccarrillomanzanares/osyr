@@ -27,11 +27,13 @@
                                   "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"}
     },
     "DefaultDownloadDirectory": "${home}/Downloads",
+    "SecurityDevices": {"Add": {"OSYR vault": "/usr/lib/osyr/libosyr-vault-pkcs11.so"}},
     "Preferences": {
       "devtools.debugger.remote-enabled": {"Value": false, "Status": "locked"},
       "devtools.chrome.enabled": {"Value": false, "Status": "locked"},
       "extensions.enabledScopes": {"Value": 5, "Status": "locked"},
-      "datareporting.policy.dataSubmissionPolicyBypassNotification": {"Value": true, "Status": "locked"}
+      "datareporting.policy.dataSubmissionPolicyBypassNotification": {"Value": true, "Status": "locked"},
+      "security.default_personal_cert": {"Value": "Ask Every Time", "Status": "locked"}
     }
   }
 }

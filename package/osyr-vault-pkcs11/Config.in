@@ -1,0 +1,11 @@
+config BR2_PACKAGE_OSYR_VAULT_PKCS11
+	bool "osyr-vault-pkcs11"
+	depends on BR2_PACKAGE_P11_KIT
+	help
+	  /usr/lib/osyr/libosyr-vault-pkcs11.so: the password vault as a
+	  PKCS#11 module for OSYR Browser (docs/FIREFOX-MAIN-PLAN.md,
+	  stage 4b). The browser loads it by policy; it shows the person's
+	  certificates and asks the vault to sign. It holds no key.
+
+comment "osyr-vault-pkcs11 needs p11-kit"
+	depends on !BR2_PACKAGE_P11_KIT

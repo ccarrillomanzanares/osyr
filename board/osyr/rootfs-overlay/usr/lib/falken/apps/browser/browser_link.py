@@ -145,6 +145,20 @@ FIREFOX_PROGRAM, FIREFOX_BIN = "osyr-browser", "osyr-browser-bin"   # (the stub,
 FIREFOX_APP_ID = "osyr-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
 # The one address the launcher may give Firefox (osyr/other_browser.py SITE and check_address; the tests tie them)
 FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
+# The names a browser process may have in its environment besides the launcher's own (other_browser.launched_name):
+# those the browser sets for itself when it restarts itself (seen in /proc/PID/environ of 153.9.0esr after a restart;
+# toolkit/xre/nsAppRunner.cpp). Left out on purpose, although a restart sets them too: XRE_PROFILE_PATH and
+# XRE_PROFILE_LOCAL_PATH (they choose another profile, over --profile), SELECTABLE_PROFILE_RESET_PATH and
+# SELECTABLE_PROFILE_RESET_STORE_ID (profiles too), XUL_APP_FILE and XRE_BINARY_PATH (another program or its own
+# code). A restarted browser is refused by its arguments anyway (they are not the launcher's).
+BROWSER_RESTART_ENV = frozenset((
+    "MOZ_APP_RESTART", "MOZ_APP_SILENT_START", "MOZ_ASSUME_USER_NS", "MOZ_LAUNCHED_CHILD", "NO_AT_BRIDGE",
+    "XRE_RESTARTED_BY_PROFILE_MANAGER", "XRE_START_OFFLINE", "__GL_ALLOW_FXAA_USAGE", "mesa_glthread"))
+FIREFOX_ENV_EXTRA = ()   # (only the tests name variables here: their stand-in's own)
+# The launcher's module (it says which names it starts the browser with), in this file's own tree
+LAUNCHER_MODULE_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..",
+                                                    "osyr", "osyr"))
+_launcher = [None]
 LAUNCHER_FILE = "/usr/lib/osyr/osyr-other-browser"   # (the only one served a "person-open": launcher_peer)
 LAUNCHER_MODES = (b"--open", b"--link")
 SESSION_ENV = "OSYR_CHAT_SESSION"   # (the assistant's tools carry it: osyr/other_browser.py SESSION_ENV)
@@ -592,6 +606,70 @@ def firefox_launched_as(args, program):
     return argv0
 
 
+def launcher_module():
+    """osyr/other_browser.py of this tree, under a name of its own (no change to sys.path)."""
+    if _launcher[0] is None:
+        import importlib.util
+        name = "_link_osyr"
+        spec = importlib.util.spec_from_file_location(name, os.path.join(LAUNCHER_MODULE_DIR, "__init__.py"),
+                                                      submodule_search_locations=[LAUNCHER_MODULE_DIR])
+        package = importlib.util.module_from_spec(spec)
+        sys.modules[name] = package
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+        try:
+            spec.loader.exec_module(package)
+            _launcher[0] = importlib.import_module(name + ".other_browser")
+        finally:
+            sys.dont_write_bytecode = keep
+    return _launcher[0]
+
+
+def browser_environment_ok(pid):
+    """Whether a browser process was started with the launcher's kind of environment: it can be read, holds no mark
+    of the assistant, and every name is one the launcher's clean_env produces or one the browser sets on its own
+    restart. So none of LD_*, GTK_MODULES, GTK_PATH, GIO_EXTRA_MODULES, GIO_MODULE_DIR (code loaded into it), nor
+    MOZ_* that opens it to automation or to another profile."""
+    env = environment(pid)
+    if env is None:
+        return False
+    launched = launcher_module().launched_name
+    for entry in env:
+        if not entry:
+            continue
+        name = os.fsdecode(entry.partition(b"=")[0])
+        if name in ASSISTANT_MARKS:
+            return False
+        if not (launched(name) or name in BROWSER_RESTART_ENV or name in FIREFOX_ENV_EXTRA):
+            return False
+    return True
+
+
+def browser_process(pid):
+    """The one rule for "this process is this person's OSYR Browser, its main process" (docs/SECURITY.md 13b), used
+    for the host's parent (host_peer) and by the password vault for a certificate (osyr/passwords/daemon.py): the
+    person's own, its program the root's one in FIREFOX_BASE, started as the launcher starts it on the person's
+    profile and with its environment. (None, proc_stat(pid)) when it is; (why, None) otherwise ("gone",
+    "program_replaced", "program", "arguments" or "environment")."""
+    fps = proc_stat(pid) if isinstance(pid, int) and pid > 1 else None
+    if fps is None or proc_uid(pid) != os.getuid():
+        return "gone", None
+    program = exe(pid)
+    if program and program.endswith(" (deleted)"):
+        # (Firefox updated while it runs: its program file was replaced; refused until it is started again)
+        return "program_replaced", None
+    if not firefox_program_ok(program, firefox_uid()):
+        return "program", None
+    args = cmdline(pid)
+    launched = firefox_launched_as(args, program)
+    if launched is False:
+        return "program", None
+    if not launched or not firefox_args_ok(args, launched):
+        return "arguments", None
+    if not browser_environment_ok(pid):
+        return "environment", None
+    return None, fps
+
+
 def host_peer(pid, uid):
     """(None, (host start, Firefox pid, Firefox start)) when the process at the other end of engine.sock is our
     native host started by this person's Firefox; (why, None) otherwise (why: fixed words, for the log)."""
@@ -606,21 +684,9 @@ def host_peer(pid, uid):
     if cmdline(pid) != want:
         return "arguments", None
     ff = ps[0]
-    fps = proc_stat(ff)
-    if ff <= 1 or fps is None or proc_uid(ff) != os.getuid():
-        return "parent", None
-    program = exe(ff)
-    if program and program.endswith(" (deleted)"):
-        # (Firefox updated while it runs: its program file was replaced; refused until it is started again)
-        return "parent_program_replaced", None
-    if not firefox_program_ok(program, firefox_uid()):
-        return "parent_program", None
-    args = cmdline(ff)
-    launched = firefox_launched_as(args, program)
-    if launched is False:
-        return "parent_program", None
-    if not launched or not firefox_args_ok(args, launched):
-        return "parent_arguments", None
+    why, fps = browser_process(ff)
+    if why:
+        return ("parent" if why == "gone" else "parent_" + why), None
     # (read again: the parent is still the same process, and so is the host)
     ps2, fps2 = proc_stat(pid), proc_stat(ff)
     if ps2 != ps or fps2 != fps:

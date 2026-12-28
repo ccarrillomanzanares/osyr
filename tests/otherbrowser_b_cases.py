@@ -108,6 +108,10 @@ def frame(obj):
 APP_ID = "osyr-browser"   # (the launcher's: osyr/other_browser.py APP_ID; tied to it in launcher_tie_cases)
 
 
+FAKE_NAMES = ("FAKE_HOST", "FAKE_MANIFEST", "FAKE_EXT", "FAKE_PIDFILE", "FAKE_DELAY_MS", "FAKE_STUB_TARGET",
+              "FALKEN_STATE")   # (the stand-in's host writes its log where the test says)
+
+
 def GENUINE(world):
     """The arguments after the program's path that the launcher gives Firefox (no address)."""
     return ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", APP_ID]
@@ -119,7 +123,7 @@ class Ext:
     stdout being this end's pipes. pipes: for a second host of the same fake Firefox (Ext.second)."""
 
     def __init__(self, world, program=None, args=None, argv0=None, delay_ms=0, hello=True, answer=True, pipes=None,
-                 stub_target=None):
+                 stub_target=None, extra_env=None):
         self.world = world
         self.pages = {}           # (tab, doc) -> fn(req) -> answer, or None (never answers)
         self.got = []             # every message the host sent here
@@ -134,8 +138,13 @@ class Ext:
             program = program or world.firefox
             if args is None:
                 args = ["--no-remote", "--profile", world.profile, "--name", APP_ID, "--class", APP_ID]
-            env = dict(os.environ, FAKE_HOST=HOST, FAKE_MANIFEST=MANIFEST, FAKE_EXT=EXT_ID, FAKE_PIDFILE=pidfile,
+            # The launcher's kind of environment (browser_process looks at it), and the stand-in's own names
+            launched = world.bl.launcher_module().launched_name
+            env = {k: v for k, v in os.environ.items() if launched(k)}
+            env.update({k: os.environ[k] for k in FAKE_NAMES if k in os.environ})
+            env.update(FAKE_HOST=HOST, FAKE_MANIFEST=MANIFEST, FAKE_EXT=EXT_ID, FAKE_PIDFILE=pidfile,
                        FAKE_DELAY_MS=str(delay_ms), FAKE_STUB_TARGET=stub_target or "")
+            env.update(extra_env or {})
             self.fox = subprocess.Popen([argv0 or program] + list(args), executable=program, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, env=env)
             CHILDREN.append(self.fox)
@@ -414,6 +423,7 @@ class World:
         bl.FIREFOX_TOP = self.tmp
         bl.firefox_uid = lambda: os.getuid()
         bl.firefox_profile = lambda: self.profile
+        bl.FIREFOX_ENV_EXTRA = FAKE_NAMES
         # The person's setting browser.engine.firefox, on (setting_off_cases turns it off and on again)
         self.engine_conf = os.path.join(self.tmp, "engine.conf")
         self.setting(True)
@@ -1015,6 +1025,10 @@ def impostor_cases(world, real):
             ("no --no-remote", {"args": G[1:]}, "parent_arguments"),
             ("argv[0] not the program's path", {"argv0": "firefox"}, "parent_arguments"),
             ("argv[0] through a link", {"argv0": world.firefox_link}, "parent_arguments"),
+            # the environment the launcher would not give it
+            *((f"started with {name}", {"extra_env": {name: ""}}, "parent_environment") for name in
+              ("LD_PRELOAD", "LD_LIBRARY_PATH", "GTK_MODULES", "GTK_PATH", "GIO_EXTRA_MODULES", "GIO_MODULE_DIR",
+               "MOZ_MARIONETTE", "XRE_PROFILE_PATH", "OSYR_CHAT_SESSION", "FALKEN_GRANT")),
             # (these pass the argument check: refused only because a host of another Firefox is connected)
             ("the launcher's exact arguments, from another Firefox", {}, "second_browser"),
             ("the launcher's arguments with one address, from another Firefox", {"args": G + ["https://a.example/x"]},

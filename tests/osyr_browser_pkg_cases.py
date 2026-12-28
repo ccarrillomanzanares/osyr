@@ -100,7 +100,8 @@ def rest_of_the_target(t):
         elf(os.path.join(t, "usr/lib", lib))
     os.makedirs(os.path.join(t, "usr/bin"), exist_ok=True)
     write(os.path.join(t, "usr/share/osyr/browser/release.json"), json.dumps(RELEASE))
-    for rel in ("etc/osyr-browser/policies/policies.json",
+    elf(os.path.join(t, "usr/lib/osyr/libosyr-vault-pkcs11.so"), mode=0o644)
+    for rel in ("etc/osyr-browser/policies/policies.json", "etc/osyr-browser/defaults/pref/osyr.js",
                 "usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json",
                 "usr/lib/falken/apps/browser/falken-browser-host"):
         with open(os.path.join(OVERLAY, rel), "rb") as fh:
@@ -196,6 +197,28 @@ def check_cases():
                         ("osyr-browser", "osyr-browser-bin", "libxul.so", "libown.so")], "no program in"),
         ("a readelf that fails", lambda t, pkg, built, readelf: write(readelf, "#!/bin/sh\nexit 1\n", 0o755),
          "failed on"),
+        # the certificate bridge (stage 4b)
+        ("no vault module", remove("usr/lib/osyr/libosyr-vault-pkcs11.so"), "module is not in the image"),
+        ("the policy does not load the vault module",
+         edit("etc/osyr-browser/policies/policies.json", "libosyr-vault-pkcs11.so", "libother.so"), "SecurityDevices"),
+        ("the certificate question not locked",
+         edit("etc/osyr-browser/policies/policies.json", "Ask Every Time", "Select Automatically"),
+         "default_personal_cert"),
+        ("a pref the policy engine refuses",
+         edit("etc/osyr-browser/policies/policies.json", '"security.default_personal_cert"',
+              '"security.utility_pkcs11_module_process.enabled": {"Value": false, "Status": "locked"},\n      '
+              '"security.default_personal_cert"'), "utility_pkcs11_module_process"),
+        ("the remember box not off", remove("etc/osyr-browser/defaults/pref/osyr.js"), "remember box"),
+        ("the remember line commented out",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", 'pref("security.client_auth', '// pref("security.client_auth'),
+         "remember box"),
+        ("the remember line inside a block comment",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", 'pref("security.client_auth_certificate_default_remember_setting", 0);',
+              '/*\npref("security.client_auth_certificate_default_remember_setting", 0);\n*/'), "remember box"),
+        ("modules not locked into the main process",
+         edit("etc/osyr-browser/defaults/pref/osyr.js", "false, locked);", "false);"), "locked into the main process"),
+        ("a browser series not checked for the bridge",
+         edit("usr/share/osyr/browser/release.json", "153.9.0esr", "166.0.0esr"), "certificate bridge was checked"),
         # the parts agree
         ("no extension", remove(XPI), "extensions"),
         ("no release.json", remove("usr/share/osyr/browser/release.json"), "release.json"),
