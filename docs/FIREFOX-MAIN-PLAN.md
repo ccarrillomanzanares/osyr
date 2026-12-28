@@ -532,8 +532,28 @@ update still pass. The seven languages may add a few MB to the trial's figure **
 
 ## 8. Security rulings pending
 
-For the security owner. Only item 9 is closed (and item 10, by the owner's decisions); where the planning pass had a
-proposal it is written as such.
+Rulings of 28 December 2026 (security owner), to be built in stage 3 unless said otherwise:
+
+- **1:** yes. A grant is tab + origin + request + kind (read or act); it ends with the request, on any change of
+  origin in that tab, and at log-out. Nothing on disk.
+- **2:** yes. Listing tabs (titles and addresses) needs its own yes, once per request; with no yes the assistant gets
+  only the count and the site name of the tab in front.
+- **3:** inject on demand. The content script is no longer declared for every page: the extension injects it into a
+  tab only after a grant for that tab, or at the person's own key (Super+P, the vault's fill). To verify in stage 3.
+- **4:** the host stays "open-only" until a grant exists, and the link gates every request as well (both).
+- **5:** accepted as today's limit (a program of the same user is outside what this protects against); the shell
+  guard keeps blocking lines that clear or forge the assistant's environment variables, with a test.
+- **6:** press-guard stays whole, for every site.
+- **7:** the tab question names the provider and replaces the provider's general question; "send after a fill" stays
+  a question of its own.
+- **8:** accepted by the owner's decision of 27 December (the person's own tabs). Listed in SECURITY.md as a known
+  loss.
+- **9, 10:** closed (stage 1).
+- **11:** accepted, on condition that the editor's browser starts under the TCP-only Landlock domain with a
+  throw-away profile and that its host is refused by the link (stage 4a proves both).
+- **12:** the owner's decision (it changes what a person is warned about): asked, not ruled here.
+
+The questions as they were put (where the planning pass had a proposal it is written as such):
 
 1. **Permission model:** is a grant tied to tab + origin + request enough, and does it end on any change of site?
    Proposal: yes.
