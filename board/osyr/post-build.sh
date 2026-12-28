@@ -18,6 +18,14 @@ for f in "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* \
 done
 # --- end of the LF pass
 chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-* "$TARGET_DIR"/usr/lib/osyr/no-editor
+# Files of the retired browser updater (gone in v0.77.0, the browser now comes built in the image): a build folder
+# kept from an earlier version still holds them, since the overlay is copied over it without deleting.
+rm -rf "$TARGET_DIR/etc/systemd/system/osyr-firefox-update.timer" \
+       "$TARGET_DIR/etc/systemd/system/osyr-firefox-update@.service" \
+       "$TARGET_DIR/etc/systemd/system/timers.target.wants/osyr-firefox-update.timer" \
+       "$TARGET_DIR/etc/tmpfiles.d/osyr-firefox.conf" "$TARGET_DIR/etc/sudoers.d/zz-osyr-firefox" \
+       "$TARGET_DIR/usr/lib/osyr/osyr-firefox-update" "$TARGET_DIR/usr/lib/osyr/osyr/firefox_update.py" \
+       "$TARGET_DIR/etc/firefox"
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.
 # (The two files under rootfs-overlay/home/osyr/ are frozen and must not be edited or removed:
