@@ -2997,6 +2997,32 @@ one above with no link followed and root's and writable by nobody else, the fold
 `osyr-firefox`'s, nothing mounted on or under it; links inside are removed, never followed. It says in the update log
 what it freed, or why it did not. The account `osyr-firefox` stays.
 
+**Stage 3: permission each time (FIREFOX-MAIN-PLAN.md, rulings of 28 December 2026; not released).** The setting
+`browser.engine.firefox` is gone. Where this section and section 1 below still speak of it, this paragraph wins.
+- **A grant** is tab + origin + request + kind (read or act; the tab list has its own). It is made only by the person's
+  keyboard yes to OSYR's own question in the chat (never voice, no "always", refused when unattended), lives only in the
+  link's memory, and ends with the request, on any change of origin in that tab, at log-out and after 10 minutes. A no
+  holds for that site for the whole request. With a remote model the yes to send counts for that request only.
+- **The chat** is recognised by what can be read: its name, a controlling terminal, being that terminal's foreground
+  group, and no chat or marked process above it (one that cannot be read counts against it); looked at when it connects
+  and again at the grant.
+- **The ticket** travels in a file in memory that only the programs the chat starts inherit; command lines get neither
+  it nor its number, and the link takes it only from the system's Python running OSYR's own programs, every process up
+  to the chat included (a shell in between: refused).
+- **The vault** is the process listening on the vault's own socket. It gets only the tab in front, by its site.
+- **The link refuses** every read, action and tab operation without a grant (`pages`, `ask`, `firefox`; cog's pages too
+  where the image has no browser); opening an address needs none. A command the person types in the foreground of a
+  terminal needs none either. The guard blocks lines that run `osyr` under a program outside the fence or a terminal of
+  their own, or that set or clear the assistant's marks.
+- **The extension** declares no content script: it injects one into a tab only after a grant, or for the vault's fill;
+  a new link makes it drop them all.
+- **Known loss:** a program running as the same person, outside the assistant's shell guard, is not stopped by this (it
+  can pass for the person's own command, for the chat if started by hand in a terminal, or replace the vault's socket).
+  Administrator lines share the chat's terminal and each one is asked; on a kernel without Landlock lines are not
+  fenced from the chat, and each is asked. `exposed` (is a filled site on the screen) still answers any program of the
+  person. cog's list of tabs is read from the application's own file, not through the link.
+- Not verified on a real browser yet (`tests/vm-checks.sh`, section `[browser-grants]`).
+
 **Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
 Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser
 tools answer as they did before and nothing connects. What protects what when it is on:

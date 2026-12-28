@@ -3,7 +3,7 @@
 
 Usage: pack.py <firefox/src folder> <reader.js> <out.xpi>
 
-The XPI holds manifest.json and exactly the scripts it names (background scripts and the content script's), each
+The XPI holds manifest.json, the scripts it names (the background's) and those the background injects, each
 taken from the src folder except reader.js, which is the Falken browser's own file (package/falken-browser-ext/src),
 so both browsers read pages with the same code. Reproducible: the same sources give the same bytes on any machine
 (files in a fixed order, stored uncompressed, one fixed date, fixed modes, no extra fields), so a test can check that
@@ -15,6 +15,7 @@ import sys
 import zipfile
 
 DATE = (1980, 1, 1, 0, 0, 0)
+INJECTED = ("policy.js", "reader.js", "content.js")   # = rules.js INJECT (the tests tie them)
 
 
 def members(src, reader):
@@ -22,8 +23,7 @@ def members(src, reader):
     with open(os.path.join(src, "manifest.json"), encoding="utf-8") as fh:
         m = json.load(fh)
     names = list(m.get("background", {}).get("scripts", []))
-    for cs in m.get("content_scripts", []):
-        names += [n for n in cs.get("js", []) if n not in names]
+    names += [n for n in INJECTED if n not in names]   # (the content script's: injected, never declared)
     out = [("manifest.json", os.path.join(src, "manifest.json"))]
     for n in names:
         if n != os.path.basename(n) or not n.endswith(".js"):

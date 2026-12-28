@@ -31,11 +31,27 @@ def send(stream, msg):
     stream.flush()
 
 
+GRANT_FD = "FALKEN_GRANT_FD"   # the number of the inherited file that holds the request's ticket (OSYR's browser)
+
+
+def grant_fds(env=None):
+    """pass_fds for a program the chat or an application starts: the ticket's file, when there is one."""
+    try:
+        fd = int((os.environ if env is None else env).get(GRANT_FD) or -1)
+        if fd > 2:
+            os.fstat(fd)
+            return (fd,)
+    except (OSError, ValueError):
+        pass
+    return ()
+
+
 class Client:
     """MCP client that starts a server as a child process and talks to it over stdio."""
 
     def __init__(self, command, env=None, client_name="falken-host", client_version="0.0.2", timeout=30):
-        self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        self.proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env,
+                                     pass_fds=grant_fds(env))
         self.timeout = timeout  # seconds an application has to answer one request
         self._buf = b""
         self._next_id = 1

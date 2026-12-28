@@ -31,6 +31,10 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "89b1f2a2"
 # The shell guard's two deliberate answers among the neighbours (SECURITY.md 17b, 22 Dec 2026): exactly these lines,
 # exactly these answers; every other neighbour answers as before
 GUARD_CHANGED = {
+    # (28 Dec 2026, FIREFOX-MAIN-PLAN.md ruling 5: a line never clears the marks that say it is the assistant's)
+    "env -u OSYR_CHAT_SESSION ls": {"class": "block", "code": "USE_OSYR_TOOL", "hint": "Not run. Do what was asked "
+                                    "with its own tool.", "reason": "a line never sets or clears the variables that "
+                                    "say it is the assistant's"},
     "wtype -k p": {"class": "confirm", "code": None, "hint": None,
                    "reason": "it types or clicks into the windows on the screen as if it were you"},
     "swaymsg exec osyr-diag": {"class": "block", "code": "USE_OSYR_TOOL",
@@ -65,8 +69,7 @@ OTHER_LINES = (# (22 Dec 2026, chat-guards, apps.py ALSO_CALLED: the agenda's us
 # The one sentence added to the open capability's description (21 Dec 2026: "open gmail.com in Firefox" was opened in this
 # browser and said to be done, and then "Firefox is not installed"): taken out of this tree's texts before the comparison,
 # where it appears (the tools in every form, the help of `osyr browser`). Nothing else of the description may differ.
-OTHER_SENTENCES = (". This works in OSYR's own browser; in Firefox (OSYR Browser, another program) only if the user "
-                   "allowed it and looked at it last. Firefox is opened with the osyr tool: app run OSYR Browser",
+OTHER_SENTENCES = (". It opens in the browser; the user is asked before a page is read",
                    # (22 Dec 2026, "voice anywhere", docs/VOICE-ANYWHERE.md 7.3 item 2: the one sentence added at the end
                    # of the look tool's description, in both its variants)
                    " For 'this' or 'here' (the window in front), use front first.")
@@ -182,6 +185,20 @@ def sway(tabs, last, hidden=()):
 json.dump({}, open(tree, "w"))
 json.dump([], open(wsf, "w"))
 
+# (a tree with grants: cog's page requests need the person's yes, which this run cannot give; its link with none asked,
+# tests/doubles/link_ungated.py. The grants are tests/grant_cases.py.)
+UNGATED = os.path.join(TREE, "tests", "doubles", "link_ungated.py")
+if os.path.exists(UNGATED):
+    os.makedirs(os.path.join(HOME, "falken"), mode=0o700, exist_ok=True)
+    os.chmod(HOME, 0o700)
+    subprocess.Popen([sys.executable, "-I", "-B", UNGATED], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    import time
+    for _ in range(200):
+        if os.path.exists(os.path.join(HOME, "falken", "browser", "control.sock")):
+            break
+        time.sleep(0.05)
+
 def chat(form):
     os.environ["OSYR_APP_TOOLS"] = form
     loader = importlib.machinery.SourceFileLoader("osyr_chat_" + form, os.path.join(OVERLAY, "bin", "osyr-chat"))
@@ -234,6 +251,9 @@ def guard(lines):
 out["guard tab bar"] = guard(["falken-tabs load 1", "swaymsg exec falken-tabs pin 1", "falken-tabbar --send pin"])
 out["guard neighbours"] = guard(["falken-host browser", "osyr sync add", "osyr-diag", "wtype -k p",
                                  "swaymsg exec osyr-diag", "env -u OSYR_CHAT_SESSION ls", "python3 -m falken.host"])
+if os.path.exists(UNGATED):
+    with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
+        os.kill(int(fh.read()), 9)
 print(json.dumps(out, indent=1, sort_keys=True, ensure_ascii=False))
 '''
 

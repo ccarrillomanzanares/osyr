@@ -282,8 +282,6 @@ class Env:
         self.world = obb.World(self.bl)
         w = self.world
         self.home = w.home
-        # The setting's file: in this suite's home (never the account's own, which the link reads otherwise)
-        self.bl.ENGINE_CONF = os.path.join(self.home, ".local", "share", "falken", "browser", "engine.conf")
         # sway, for the link's watcher (it runs SWAYMSG, never one in PATH) and the application's tree (PATH)
         self.sway_dir = os.path.join(w.tmp, "sway")
         os.makedirs(self.sway_dir)
@@ -323,19 +321,10 @@ class Env:
         self.B = load("browser_app", os.path.join(APP, "browser_app.py"))
         self.fox = None
 
-    # the setting
-    def setting(self, on, text=None, mode=0o600):
-        path = self.bl.ENGINE_CONF
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        try:
-            os.unlink(path)
-        except FileNotFoundError:
-            pass
-        if on is None:
-            return
-        with open(path, "w") as fh:
-            fh.write(text if text is not None else f"browser.engine.firefox = {'on' if on else 'off'}\n")
-        os.chmod(path, mode)
+    # whether the image has the browser (the old setting's "off" cases are now "no browser in the image": the link and
+    # the application then work on cog, as before)
+    def setting(self, on):
+        self.bl.firefox_uid = (lambda: os.getuid()) if on else (lambda: -1)
 
     # the browsers
     def start_fox(self, **kw):
@@ -416,63 +405,6 @@ def norm(d):
 
 # --- 1. the setting -------------------------------------------------------------------------------------------------
 
-def setting_cases(env):
-    B = env.B
-    env.setting(None)
-    check("setting: off when there is no file", B.firefox_on() is False)
-    env.setting(True)
-    check("setting: 'browser.engine.firefox = on' turns it on", B.firefox_on() is True)
-    env.setting(False)
-    check("setting: '= off' keeps it off", B.firefox_on() is False)
-    env.setting(True, "browser.engine.firefox=on\n# x\nbrowser.engine.firefox = off\n")
-    check("setting: the last line naming it decides", B.firefox_on() is False)
-    env.setting(True, "browser.engine.firefox = yes\n")
-    check("setting: only 'on' is on", B.firefox_on() is False)
-    env.setting(True, "BROWSER.engine.firefox = on\n")
-    check("setting: the name as written", B.firefox_on() is False)
-    env.setting(True, mode=0o620)
-    check("setting: a file others can write is not read (off)", B.firefox_on() is False)
-    env.setting(None)
-    real = os.path.join(env.world.tmp, "elsewhere.conf")
-    with open(real, "w") as fh:
-        fh.write("browser.engine.firefox = on\n")
-    os.symlink(real, B.engine_conf_path())
-    check("setting: a link is not followed (off)", B.firefox_on() is False)
-    os.unlink(B.engine_conf_path())
-    # (review L4: lines end at "\n" only; a file over the limit is refused whole; the path from the password database)
-    env.setting(True, "# x\u2028browser.engine.firefox = on\n")
-    check("setting: lines end at \\n only (a U+2028 does not start a line)", B.firefox_on() is False)
-    env.setting(True, "browser.engine.firefox = on\n" + "#" * 5000 + "\n")
-    check("setting: a file longer than 4096 bytes is refused whole (off)", B.firefox_on() is False)
-    env.setting(True, "browser.engine.firefox = on\n" + "#" * (4096 - 29) + "\n")
-    check("setting: a file of exactly 4096 bytes is read", B.firefox_on() is True
-          and os.path.getsize(env.bl.ENGINE_CONF) == 4096, os.path.getsize(env.bl.ENGINE_CONF))
-    env.setting(None)
-    import pwd
-    saved_conf, saved_env = env.bl.ENGINE_CONF, {k: os.environ.get(k) for k in ("XDG_DATA_HOME", "HOME")}
-    env.bl.ENGINE_CONF = None
-    try:
-        want = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "share", "falken", "browser", "engine.conf")
-        first = B.engine_conf_path()
-        os.environ.update(XDG_DATA_HOME="/tmp/elsewhere-data", HOME="/tmp/elsewhere-home")
-        check("setting: its path is built from the account's home in the password database, never from the "
-              "environment (XDG_DATA_HOME, HOME)", first == want and B.engine_conf_path() == want, (first, want))
-    finally:
-        env.bl.ENGINE_CONF = saved_conf
-        for k, v in saved_env.items():
-            os.environ[k] = v
-    app_src = open(os.path.join(APP, "browser_app.py")).read()
-    check("setting: the link and the application read the same setting (one reader, the link's)",
-          "ENGINE_SETTING" not in app_src and "return browser_link.firefox_on()" in app_src)
-    env.setting(True)
-    check("setting: on for the application when the link's reader says on", B.firefox_on() is env.bl.firefox_on() is True)
-    env.setting(None)
-    sys.path.insert(0, os.path.join(obb.OVERLAY, "usr", "lib", "osyr"))
-    from osyr import zones
-    check("setting: zones hide it from the assistant", zones.hidden(os.path.join(
-        os.path.expanduser("~"), ".local", "share", "falken", "browser", "engine.conf")) == "own")
-
-
 # --- 2. the link's control op ---------------------------------------------------------------------------------------
 
 def link_op_cases(env):
@@ -531,7 +463,7 @@ def link_op_cases(env):
     # (review H1: an answer the link cannot write as UTF-8, a lone surrogate in it: written with U+FFFD, never a dead
     # control thread and an empty answer)
     saved_answer = link.answer
-    link.answer = lambda req: {"ok": True, "answer": {"title": "a\ud83d", "text": "\udc00b"}}
+    link.answer = lambda req, peer=None: {"ok": True, "answer": {"title": "a\ud83d", "text": "\udc00b"}}
     try:
         out = env.world.control({"op": "ask", "page": "1.1", "req": {"op": "read"}}, timeout=5)
     except (OSError, ValueError) as e:
@@ -784,7 +716,7 @@ class Paced(list):
 def tools_cases(env):
     B, link = env.B, env.world.link
     # cog: the setting off, no host connected
-    env.setting(None)
+    env.setting(False)
     env.stop_fox()
     env.close_cog()
     B.start_tab("https://duckduckgo.com/")
@@ -934,26 +866,15 @@ def tools_cases(env):
     r = res(B.follow(2, new_tab=True, url="https://shop.example/cart"))
     check("tools: follow in a new tab opens it in Firefox", r.get("ok") and len(B.fx_view()["tabs"]) == n_tabs + 1
           and len(obb_lines(os.environ["FAKE_COG_ARGS"])) == cog_before, r)
-    # The texts the model reads are true in both states of the setting (21 Dec 2026, "open gmail.com in Firefox")
-    r = res(B.open_("Firefox"))
-    check("texts: a bare 'firefox', setting on: nothing searched, says it works in the browser looked at last",
-          r.get("code") == "OTHER_BROWSER" and "looked at last" in r["hint"] and "app run OSYR Browser" in r["hint"]
-          and "only opens it" not in r["hint"], r)
-    env.setting(None)
-    r = res(B.open_("Firefox"))
-    check("texts: a bare 'firefox', setting off: the assistant only opens it, and the setting is named",
-          r.get("code") == "OTHER_BROWSER" and "only opens it" in r["hint"] and "osyr browser engine" in r["hint"], r)
-    env.setting(True)
-    env.close_cog()
-    B.start_tab("https://duckduckgo.com/")
-    B.settled(B.current_tab())
-    env.look_at("cog")
-    r = res(B.open_("https://shop.example/"))
-    check("texts: Firefox there, cog looked at last: the page opens in cog and the result says so and how to use Firefox",
-          r.get("ok") and "own browser" in (r.get("hint") or "") and "app run OSYR Browser" in r["hint"], r)
+    # "firefox" or "chrome" alone means the browser (FIREFOX-MAIN-PLAN.md T2)
+    for name in ("Firefox", "chrome"):
+        r = res(B.open_(name))
+        check(f"texts: a bare {name!r} opens the browser, nothing searched", r.get("ok")
+              and "?q=" not in str(r.get("data")), r)
     env.look_at("firefox")
     r = res(B.open_("https://shop.example/"))
-    check("texts: Firefox looked at last: no such note", r.get("ok") and "own browser" not in (r.get("hint") or ""), r)
+    check("texts: the browser is the image's: no note about another one", r.get("ok")
+          and "own browser" not in (r.get("hint") or ""), r)
 
 
 def gap_host(fox):
@@ -998,40 +919,16 @@ def cross_cases(env):
     cog_tab = B.start_tab("https://shop.example/login")
     B.settled(cog_tab)
     wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}", 3)
-    check("in use: no window looked at yet, both open: cog (the default)", B.in_use()[0] == "cog")
+    check("in use: no window looked at yet, a cog tab open too: the browser of the image", B.in_use()[0] == "firefox")
     env.look_at("cog")
-    check("in use: cog looked at last", B.in_use()[0] == "cog")
+    check("in use: a cog window looked at last changes nothing", B.in_use()[0] == "firefox")
     env.look_at("firefox")
-    check("in use: Firefox looked at last", B.in_use()[0] == "firefox")
-    env.look_at("other")
-    check("in use: another window since changes nothing", B.in_use()[0] == "firefox")
-
-    # A read in cog never lets a numbered action reach Firefox, and the other way round
-    env.look_at("cog")
     r = res(B.read())
-    check("cross: read in cog", r.get("ok") and r["data"]["title"] == "Sign in", r)
-    env.look_at("firefox")
-    before = len(fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press")))
-    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview fill", lambda: B.guarded(B.preview_fill)(1, "x")),
-                      ("preview press", lambda: B.guarded(B.preview_press)(4)),
-                      ("preview follow", lambda: B.guarded(B.preview_follow)(1)),
-                      ("download by number", lambda: B.guarded(B.preview_download)(n=1))):
-        r = res(fn())
-        check(f"cross: a {label} on Firefox after a read in cog is refused (NO_SUCH_ITEM)",
-              r.get("code") == "NO_SUCH_ITEM", r)
-    check("cross: nothing numbered reached Firefox's page",
-          len(fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press"))) == before)
-    r = res(B.read())
-    check("cross: read in Firefox", r.get("ok") and r["data"]["title"] == "Sign in", r)
+    check("cross: read in the browser", r.get("ok") and r["data"]["title"] == "Sign in", r)
     r = res(B.guarded(B.preview_fill)(1, "x"))
-    check("cross: after its own read, Firefox's numbers work", r.get("ok"), r)
+    check("cross: after its own read, the numbers work", r.get("ok"), r)
     sent = obb_lines(os.environ["FAKE_COGCTL"])
     cog_asked = len(sent)
-    env.look_at("cog")
-    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview press", lambda: B.guarded(B.preview_press)(4))):
-        r = res(fn())
-        check(f"cross: a {label} on cog after a read in Firefox is refused (NO_SUCH_ITEM)",
-              r.get("code") == "NO_SUCH_ITEM", r)
     check("cross: the read binding names Firefox's tab and document", B.load_tabs()["read"]["tab"] == f"f{ft}"
           and B.load_tabs()["read"]["page"].startswith(f"fx.{ft}."), B.load_tabs().get("read"))
     # a new document in the same Firefox tab (the person reloaded): the numbers are refused there too
@@ -1216,10 +1113,6 @@ def cross_cases(env):
         r = res(B.tabs(close=1))
         check("cross: ... and tabs close 1 fails, cog's tab stays", r.get("code") == "PAGE_NOT_ANSWERING"
               and [t["id"] for t in B.load_tabs()["tabs"]] == [cog_tab], (r, B.load_tabs()))
-        env.look_at("cog")
-        r = res(B.read())
-        check("cross: ... the person looks at cog: the tools work on cog", r.get("ok")
-              and r["data"]["title"] == "Sign in", r)
     finally:
         gap.close()
         obb.kill_ours(gap.host_pid)
@@ -1227,8 +1120,46 @@ def cross_cases(env):
     env.look_at("firefox")
     env.stop_fox()
     r = res(B.read())
-    check("cross: Firefox closed, the tools work on cog", B.in_use()[0] == "cog" and r.get("ok")
-          and r["data"]["title"] == "Sign in", r)
+    check("cross: the browser closed: said not open, never cog", r.get("code") == "BROWSER_NOT_OPEN", r)
+
+    # The fallback that remains: an image with no browser of its own (or one that cannot be trusted): cog, and the
+    # numbers of one browser never reach the other
+    env.setting(True)
+    env.start_fox()
+    env.setting(False)
+    env.look_at("cog")
+    check("fallback: with no browser the tools work on cog", B.in_use()[0] == "cog")
+    env.look_at("firefox")
+    check("fallback: ... whatever window was looked at last", B.in_use()[0] == "cog")
+    r = res(B.read())
+    check("fallback: read in cog", r.get("ok") and r["data"]["title"] == "Sign in", r)
+    env.setting(True)
+    wait_for(lambda: env.world.host_is(env.fox), 8)
+    with env.fox.flock:
+        for tid in list(env.fox.ftabs):
+            del env.fox.ftabs[tid]
+            env.fox.push_docs(tid)
+    ft = env.fox.add_tab("https://shop.example/login")
+    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}" and B.pages(f"f{ft}"), 5)
+    env.look_at("firefox")
+    before = len(env.fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press")))
+    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview fill", lambda: B.guarded(B.preview_fill)(1, "x")),
+                      ("preview press", lambda: B.guarded(B.preview_press)(4)),
+                      ("preview follow", lambda: B.guarded(B.preview_follow)(1))):
+        r = res(fn())
+        check(f"cross: a {label} on the browser after a read in cog is refused (NO_SUCH_ITEM)",
+              r.get("code") == "NO_SUCH_ITEM", r)
+    check("cross: nothing numbered reached the browser's page",
+          len(env.fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press"))) == before)
+    r = res(B.read())
+    check("cross: read in the browser again", r.get("ok"), r)
+    env.setting(False)
+    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview press", lambda: B.guarded(B.preview_press)(4))):
+        r = res(fn())
+        check(f"cross: a {label} on cog after a read in the browser is refused (NO_SUCH_ITEM)",
+              r.get("code") == "NO_SUCH_ITEM", r)
+    env.setting(True)
+    env.stop_fox()
 
 
 # --- 6. the setting off, or no host: as before ---------------------------------------------------------------------
@@ -1267,11 +1198,8 @@ def unchanged_cases(env):
         out.append(res(mod.bookmark()).get("data", {}).get("url"))
         return out
 
-    for label, setup in (("the setting off, Firefox's host connected and looked at last",
-                          lambda: (env.setting(False), env.look_at("firefox"))),
-                         ("no setting file, Firefox's host connected and looked at last",
-                          lambda: (env.setting(None), env.look_at("firefox"))),
-                         ("the setting on, no host connected", lambda: (env.setting(True), env.stop_fox()))):
+    for label, setup in (("no browser in the image, a host still connected and looked at last",
+                          lambda: (env.setting(False), env.look_at("firefox"))),):
         if env.fox is None and "connected" in label:
             env.start_fox()
             env.fox.add_tab("https://shop.example/")
@@ -1308,7 +1236,7 @@ def asked_cases(env):
 
     env.stop_fox()
     env.close_cog()
-    env.setting(None)
+    env.setting(False)
     B.start_tab("https://shop.example/prefs")
     B.settled(B.current_tab())
     before = host.firefox_pages()[0]
@@ -2413,8 +2341,8 @@ def routing_cases(env):
             launched.clear()
             count, t0 = cogs(), time.monotonic()
             r = res(B.open_("shop.example"))
-            check("routing: running without a host: the Falken browser after a short wait", r["ok"] and not launched
-                  and cogs() == count + 1 and time.monotonic() - t0 < 15, (r, time.monotonic() - t0))
+            check("routing: running without a host: said not open after a short wait, never cog",
+                  r.get("code") == "BROWSER_NOT_OPEN" and not launched and cogs() == count, (r, time.monotonic() - t0))
         finally:
             B.FX_RUNNING_WAIT, B.firefox_running = kept_wait, lambda: env.fox is not None
         env.close_cog()
@@ -2438,7 +2366,7 @@ def routing_cases(env):
         # from a window of the Falken browser, and with Firefox not installed: the Falken browser, as before
         launched.clear()
         env.stop_fox()
-        env.setting(None)
+        env.setting(False)
         os.environ["OSYR_BROWSER_KEEP"] = "cog"
         before = cogs()
         r = res(B.open_("shop.example"))
@@ -2469,7 +2397,6 @@ def main():
     env = None
     try:
         env = Env()
-        setting_cases(env)
         env.setting(True)
         check("a host connects", env.start_fox())
         link_op_cases(env)

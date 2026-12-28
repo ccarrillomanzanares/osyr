@@ -5658,6 +5658,53 @@ fi
 # --- M7-mu end ---
 fi
 
+# --- [browser-grants] Permission each time (FIREFOX-MAIN-PLAN.md stage 3). UNVERIFIED: never run on an image ------------
+bg_app=/usr/lib/falken/apps/browser
+# the image's extension declares no content script
+bg_xpi=$(find /usr/lib/osyr-browser -name 'falken-browser@osyr.org.xpi' 2>/dev/null | head -n 1)
+if [ -n "$bg_xpi" ] && ! unzip -p "$bg_xpi" manifest.json | grep -q content_scripts; then
+    pass grants-no-declared-script
+else
+    fail grants-no-declared-script "xpi '$bg_xpi'"
+fi
+# the person opens a page; the assistant may neither read it nor list the titles
+osyr browser open "http://$HOST:$MOCKPORT/" >/dev/null 2>&1
+sleep 20
+bg_out=$(env FALKEN_ASSISTANT=1 osyr browser read --json 2>&1)
+case $bg_out in *NEEDS_GRANT*) pass grants-assistant-read-refused ;; *) fail grants-assistant-read-refused "$bg_out" ;; esac
+bg_out=$(env FALKEN_ASSISTANT=1 osyr browser tabs --json 2>&1)
+case $bg_out in *'"limited"'*) pass grants-assistant-list-limited ;; *) fail grants-assistant-list-limited "$bg_out" ;; esac
+bg_out=$(env FALKEN_ASSISTANT=1 osyr browser press 1 --json 2>&1)
+case $bg_out in *NEEDS_GRANT*) pass grants-assistant-press-refused ;; *) fail grants-assistant-press-refused "$bg_out" ;; esac
+# nothing but the chat makes a grant
+bg_out=$(python3 -I -c '
+import json, os, socket
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.environ["XDG_RUNTIME_DIR"] + "/falken/browser/control.sock")
+s.sendall(json.dumps({"op": "grant", "request": "0" * 32, "kind": "list"}).encode() + b"\n")
+print(s.recv(4096).decode())' 2>&1)
+case $bg_out in *NOT_GRANTED*) pass grants-only-the-chat ;; *) fail grants-only-the-chat "$bg_out" ;; esac
+# a line never gets the ticket, and never reaches osyr through another door or with the marks cleared
+bg_out=$(python3 -I -c '
+import sys
+sys.path.insert(0, "/usr/lib/osyr")
+import os
+from osyr import shell, shellguard
+os.environ.update(FALKEN_GRANT_FD="9")
+print("ticket" if any(k.startswith("FALKEN_GRANT") for k in shell.line_env({})) else "none")
+for line in ("script -qc \"osyr browser read\" /dev/null", "systemd-run --user osyr browser read",
+             "env -u FALKEN_ASSISTANT osyr browser read", "echo osyr browser read | at now"):
+    print(shellguard.classify(line)["class"])' 2>&1 | tr '\n' ' ')
+[ "$bg_out" = "none block block block block " ] && pass grants-line-guard || fail grants-line-guard "$bg_out"
+# By hand, with the chat and a person at it (not automated):
+#  - asked once, naming the site; no or Esc: nothing read; a no to reading is not asked again for acting
+#  - a redirect, back/forward or a script navigation to another site: asked again
+#  - PDF viewer, about:neterror, about:config: said not readable
+#  - Super+P fills a tab with no grant, and the assistant still cannot read it
+#  - `osyr browser read` typed in the person's terminal: no question
+#  - News open, Maps open, `osyr translate page`: each asks; after the request, log out, a browser restart: nothing left
+#  - the question appears at all: the chat is found in the foreground with readable ancestors (sway, foot, the shell)
+
 # --- [end] Always run
 pkill -CONT -x swayidle
 echo "CHECKS DONE"

@@ -723,8 +723,8 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
 
 **[OSYR Browser](#the-other-browser) is your browser:** "open the browser", Super+O,
 Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system go to
-it. The browser described in this section stays for the pages the assistant opens while the setting described there is off,
-for what you type in its own window or tab bar, and for when OSYR Browser cannot be used.
+it, and it is the one the assistant works in. It asks you before it reads or acts in a page (see
+[The other browser](#the-other-browser)). Parts of this section still describe the earlier browser's window.
 
 The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
 browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
@@ -874,53 +874,35 @@ assistant, or `osyr app run Firefox`, opens this one (it is not installed with a
   notice when you log in and when you open it, and `osyr sys status` says so: an old browser lacks security fixes.
   `osyr update browser status` shows its version and whether it is old.
 - **You use it with the mouse and the keyboard:** its own tabs, address bar, history and downloads (into
-  `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
-  it: it can only open it for you, empty. What you open yourself (Super+O, a link) does go to it, in a new tab when it is
-  already open; an address the assistant opens goes to the browser above.
+  `~/Downloads`). Super+O, a link and an address the assistant opens go to it, in a new tab when it is already open.
 - **Its windows of last time** come back unless you change its own setting (General, "Open previous windows and
   tabs"; it is your choice and OSYR does not change it). Logging out, restarting or turning the computer off with it open
   normally keeps them all, though what you did in the last seconds may be missing; if you close a window and go on
   browsing in another, only what is still open at the end comes back. A page that asks whether to leave it does not
   stop a log-out or a shutdown (what you typed in it may be lost).
-- **Letting the assistant use it (off unless you turn it on).** Ask the assistant to use the other browser: OSYR asks
-  you a yes or no question of its own (what the assistant will be able to do, and that it stays on until you turn it
-  off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.
-  Or, in a terminal (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the
-  pages of the other browser when its window is the one you looked at last, from its next action, and the password
-  vault's Super+P fills its sign-in pages (below): the vault fills the other browser only while this is on. While it
-  is off, OSYR tells you once with a notice: the first time the other browser opens while you have a vault, or when
-  you make or import a vault with the other browser already there, whichever comes first; it does not come again
-  (if your disk is full or read-only it may come once more after you log in again). `osyr passwords status` says it
-  every time while it is off. Only you can turn this on: the assistant cannot answer the
-  question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
-  browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
-  reads, fills in and presses buttons there the way it does in the Falken browser
-  (numbered links and buttons of the page it just read), but it asks you more there, because your accounts are signed
-  in: before every press, tick and choice, and before switching to or closing a tab. Once it has read something there,
-  for the rest of the conversation it asks before using a web address that could carry it away (one with a `?` or a
-  `#`, or of another site) and before remembering something. It works
-  on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
-  moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
-  between the two browsers with a `swaymsg` command asks you first. It opens without its maker's first-run
-  welcome window (OSYR's policy turns it off: while it is open nothing can change tabs, the assistant included, and you
-  are not shown it); the maker's terms of use and privacy notice still apply to the program and are on the maker's site.
-  Switching a tab does not bring the window to the front, and if the browser shows another window of its own, the
-  assistant says a new tab stayed behind.
+- **The assistant asks you first.** Opening an address for you needs no permission. To read a page, to act in it
+  (press, fill, move between pages) or to see the titles and addresses of your tabs, OSYR asks you a yes or no question
+  of its own, naming the site, and only your keyboard answers it (never your voice). A yes counts for that request only,
+  for that tab and that site: it ends when the request ends or the tab goes to another site. There is no "always". With
+  a model that is not on this computer, the question names its provider. Without your yes the assistant knows only how
+  many tabs are open and the site of the one in front. Routines and other unattended work are refused. Private windows
+  are not seen. The PDF viewer, error pages and settings pages cannot be read. There is no setting any more:
+  `osyr browser engine firefox on` or `off` changes nothing. It opens without its maker's first-run welcome window
+  (OSYR's policy turns it off); the maker's terms of use and privacy notice still apply and are on the maker's site.
 - **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
-  type yours, or copy it for a moment with `osyr passwords copy`. With the setting above on, the vault's Super+P
-  also fills the sign-in page you are looking at in the other browser, in the same way as in the Falken browser:
+  type yours, or copy it for a moment with `osyr passwords copy`. The vault's Super+P
+  fills the sign-in page you are looking at, with no question to the assistant and without letting it read the page:
   only a page of exactly the site the password was saved for, never a private window, and nothing if the page or
-  the tab changes before the fill. With the setting off it fills nothing there and tells you the command that turns
-  it on. If the page stops answering during the fill, the vault says the page may have been filled: look at it. If
+  the tab changes before the fill. If the page stops answering during the fill, the vault says the page may have been filled: look at it. If
   the page throws away what the vault wrote (some accept only typing), copy the password with
   `osyr passwords copy` instead. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
   assistant's commands and from the box.
-- **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and does nothing
-  while the setting above is off) and the ad blocker uBlock Origin, fetched from its maker's store the first time
+- **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and touches a page only
+  after your yes, or for your own Super+P) and the ad blocker uBlock Origin, fetched from its maker's store the first time
   the browser opens. You may add others from that store, and only from it: an extension can read the pages you see,
   so add only what you trust. The developer tools (F12) are off.
-- **Sites that ask for your personal digital certificate** stay in the Falken browser: type their address in one of its
-  windows (Ctrl+L there), or ask the assistant to open them while the setting above is off.
+- **Sites that ask for your personal digital certificate:** this browser cannot use the certificate kept in the
+  vault yet.
 - **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
   folders hold programs a browser would run, and the other browser uses only OSYR's own, which is never kept there,
   so something else put it there. If you did not, remove it as the notice says.

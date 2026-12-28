@@ -12,6 +12,7 @@ import collections
 import json
 import os
 import re
+import secrets
 import shlex
 import threading
 import unicodedata
@@ -1134,8 +1135,26 @@ class Context:
 
 # The first words of the shell guard's Firefox hint (shellguard.FIREFOX_HINT), as they are in a tool result
 SHELL_FIREFOX_MARK = shellguard.FIREFOX_HINT[:60]
-OPENED_NOT_FIREFOX = ("This opened in OSYR's own browser, not in Firefox. Say so. Firefox opens with the osyr tool: "
-                      "app run Firefox.")
+# What a page of OSYR Browser needs (browser_app.NEEDS_GRANT), and the capabilities of the browser that show or move a
+# page: for those the question about the tab is the question for a remote provider (ruling 7)
+NEEDS_GRANT = "NEEDS_GRANT"
+PAGE_CAPABILITIES = ("open", "follow", "read", "find", "back", "forward", "reload", "tabs", "fill", "press")
+GRANT_REFUSED = "The user did not allow this. Do not ask again for this request; tell them it was not done."
+PAGE_NOT_READABLE_TEXT = ("This page is the browser's own (a PDF, an error or a settings page): it cannot be read. The person sees "
+                 "it in the window.")
+
+
+def grant_question(kind, origin, count, sess):
+    """The permission question: OSYR's own words, with the tab's real site and nothing of the model's or the page's."""
+    if kind == "list":
+        n = count if isinstance(count, int) and not isinstance(count, bool) else 0
+        what = f"see the title and the address of your {n} open tab{'' if n == 1 else 's'}"
+    else:
+        what = ("read the page" if kind == "read" else "act (press, write, move between pages)") + f" on {origin}"
+    remote = "" if sess.provider["local"] else \
+        f" {sess.provider['name']} is not on this computer: what is read there is sent to it."
+    return f"Let the assistant {what} in OSYR Browser, for this request only?{remote}"
+
 
 
 class Session:
@@ -1490,6 +1509,8 @@ class Agent:
         answered stays out of what is sent (kept_here)."""
         who = sess.provider["name"]
         rule = {"falken": application, "provider": who}
+        if application == "browser" and getattr(sess, "grant_provider", None) == who:
+            return True   # (the yes to the tab question, which named the provider: for this request only)
         allowed = sess.__dict__.setdefault("applications", set())
         withheld = sess.__dict__.setdefault("withheld", set())
         if (application, who) in allowed or rule in self.saved_rules():
@@ -2061,12 +2082,19 @@ class Agent:
         env.pop("FALKEN_STAY", None)
         if getattr(sess, "away", False) is True:
             env["FALKEN_STAY"] = "1"
+        # Whose call this is, and which request: the browser's link gives the assistant only what the person allowed
+        # that request (docs/FIREFOX-MAIN-PLAN.md, stage 3)
+        env["FALKEN_ASSISTANT"] = "1"
+        env.pop("FALKEN_GRANT_FD", None)
+        if getattr(sess, "grant_fd", None) is not None:
+            env["FALKEN_GRANT_FD"] = str(sess.grant_fd)
         return env
 
     def typed_env(self, sess):
         """What an application's preview is given of the person's words: the same FALKEN_TYPED as its command
         (application_env), so that the preview and the command decide the same risk."""
-        return {"FALKEN_TYPED": self.application_env(sess).get("FALKEN_TYPED", "")}
+        env = self.application_env(sess)
+        return {k: env.get(k, "") for k in ("FALKEN_TYPED", "FALKEN_ASSISTANT", "FALKEN_GRANT_FD")}
 
     def risk_now(self, app, capability, args, meta, sess=None, said=None):
         """The risk of this call: the declared one, or for a capability whose risk its preview gives
@@ -2075,7 +2103,7 @@ class Agent:
         the same failure). `said`, a list, gets the preview's own words (what it will do) when there are."""
         if not meta.get("falken/risk_by_preview"):
             return meta.get(RISK, "unknown")
-        data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
+        data, failure = self.granted_preview(app, app_words(app, args), sess)
         self.last_preview = data if failure is None and isinstance(data, dict) else None
         if failure is not None or not data:
             return None
@@ -2224,7 +2252,7 @@ class Agent:
         self.asked_site = None
         if not (capability_meta(app, capability) or {}).get("falken/address"):
             return None
-        data, failure = falkencli.preview(app, app_words(app, args), self.typed_env(sess))
+        data, failure = self.granted_preview(app, app_words(app, args), sess)
         if app == "browser" and capability == "open" and isinstance(data, dict) and isinstance(data.get("site"), str):
             # (the site of the address the model asked to open, from its own words: what a NOT_SENT may name)
             self.asked_site = data["site"].lower() or None
@@ -2433,7 +2461,10 @@ class Agent:
             sess.used_apps = getattr(sess, "used_apps", set()) | {application}  # (hop_refusal: in use)
             sess.ever_used = getattr(sess, "ever_used", set()) | {application}  # (and used in this conversation)
             sess.opened_now = getattr(sess, "opened_now", set()) | {application}
-        if sess and not sess.provider["local"] and not self.application_allowed(application, sess):
+        # (a page of the browser for a provider elsewhere: the question about the tab names the provider and takes the
+        # general question's place, ruling 7; any result sent without that question is still asked about, kept_here)
+        page_call = application == "browser" and (words_of(args)[1:2] or ["help"])[0] in PAGE_CAPABILITIES
+        if sess and not sess.provider["local"] and not page_call and not self.application_allowed(application, sess):
             return {"ok": False, "code": "USER_DECLINED", "data": {},
                     "hint": f"The user did not allow {sess.provider['name']} to use their {application} in this "
                             "conversation. Do not try again; tell them it was not done."}
@@ -2473,13 +2504,15 @@ class Agent:
         for _ in range(2):
             t0 = time.monotonic()
             reached_before = browser_reached()
-            res, ran = self.exec_app(args, sess, shown)
+            res, ran, allowed_no = self.exec_granted(args, sess, shown)
             reached_after = browser_reached()
             self.app_ran = getattr(self, "app_ran", 0.0) + (time.monotonic() - t0)  # (log_app_call: the program's own time)
             if not ran:
                 return res
             if sess:
                 sess.from_app = (application, capability)  # what it answers is the application's (to_model)
+                if allowed_no and application == "browser":
+                    sess.from_app = None  # (nothing of a page is in it: the chat's own answer)
             # The contract asks for a token for sensitive actions: the user already said yes
             # (or is asked now, with what the command explains)
             if res.get("code") == "CONFIRM_REQUIRED" and res.get("confirm"):
@@ -2523,6 +2556,143 @@ class Agent:
         # (asked for a confirmation again after the person gave one: what it carries is for this
         # program, never for the model)
         return confirm_failed()
+
+    # --- The person's yes for a page of the browser (docs/FIREFOX-MAIN-PLAN.md, stage 3) -------------------------------
+
+    def begin_grants(self, sess):
+        """A request starts: its ticket, under which the browser's link keeps what the person allows it. It lives in
+        a file in memory that only the applications the chat starts inherit (application_env, falken/mcp.py
+        grant_fds): never in a variable's value, so no command line of the assistant has it. Returns what was in this
+        process's environment (previews and `osyr translate page` run from it)."""
+        sess.grant_id = secrets.token_hex(16)
+        # (a file in memory, close-on-exec: inherited only where passed. Where the system has none, as Android, which
+        # has no OSYR Browser either: no ticket is handed down, and nothing is read of a browser)
+        in_memory = getattr(os, "memfd_create", None)
+        sess.grant_fd = in_memory("falken-grant") if in_memory else None
+        if sess.grant_fd is not None:
+            os.write(sess.grant_fd, sess.grant_id.encode("ascii"))
+        sess.grant_no = set()   # (where the person said no in this request: not asked again)
+        sess.grant_provider = None
+        saved = {k: os.environ.get(k) for k in ("FALKEN_ASSISTANT", "FALKEN_GRANT_FD")}
+        os.environ["FALKEN_ASSISTANT"] = "1"
+        os.environ.pop("FALKEN_GRANT_FD", None)
+        if sess.grant_fd is not None:
+            os.environ["FALKEN_GRANT_FD"] = str(sess.grant_fd)
+        return saved
+
+    def end_grants(self, sess, saved):
+        """The request ended: everything it was allowed ends with it."""
+        rid, sess.grant_id = getattr(sess, "grant_id", None), None
+        fd, sess.grant_fd = getattr(sess, "grant_fd", None), None
+        sess.grant_provider = None
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        if fd is not None:
+            os.close(fd)
+        if rid and getattr(sess, "granted", False):
+            sess.granted = False
+            self.link_request({"op": "revoke", "request": rid})
+
+    def link_request(self, req):
+        """One request of the chat's own to the browser's link; {} when it cannot be made."""
+        try:
+            return falkencli.browser_module("browser_app").control(req, timeout=15, cut=False)
+        except Exception as e:  # noqa: BLE001 (no link: nothing is granted)
+            self.trace("grant_link", error=type(e).__name__)
+            return {}
+
+    def ask_grant(self, sess, tab, kind):
+        """The question, and the person's yes recorded in the link: True, or the result that says why not. Keyboard
+        only (ui.ask_yes), never "always", never when nobody can answer. The site is the one the link sees the tab
+        on now, never a title or anything the application or the model said."""
+        refused = {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": GRANT_REFUSED}
+        unreadable = {"ok": False, "code": "PAGE_NOT_READABLE", "data": {}, "hint": PAGE_NOT_READABLE_TEXT}
+        if sess is None or not getattr(sess, "grant_id", None) or kind not in ("read", "act", "list") \
+                or not self.ui.interactive():
+            self.trace("grant", kind=str(kind)[:8], answer="nobody")
+            return refused
+        for _ in range(2):   # (asked again, once, when the tab moved while the person answered)
+            info = self.link_request({"op": "tabinfo", **({"tab": tab} if tab else {})})
+            if not info.get("ok"):
+                return {"ok": False, "code": "BROWSER_NOT_OPEN", "data": {},
+                        "hint": "The browser is not open: browser.open opens it."}
+            origin = str(info.get("origin") or "")
+            if kind != "list" and not origin:
+                return unreadable
+            key = origin if kind != "list" else "list"   # (a no is for the site: reading refused, acting too)
+            if key in sess.grant_no:
+                return refused
+            self.ui.say("")
+            if not self.ui.ask_yes(grant_question(kind, origin, info.get("count"), sess)):
+                sess.grant_no.add(key)
+                self.trace("grant", kind=kind, answer="no")
+                return refused
+            sess.granted = True   # (before it is sent: a reply that is lost is still revoked at the request's end)
+            said = self.link_request({"op": "grant", "request": sess.grant_id, "kind": kind,
+                                      **({"tab": info["tab"], "origin": origin} if kind != "list" else {})})
+            if said.get("ok"):
+                if not sess.provider["local"]:
+                    sess.grant_provider = sess.provider["name"]   # (this request only)
+                self.trace("grant", kind=kind, answer="yes")
+                return True
+            if said.get("error") != "ORIGIN_CHANGED":
+                break
+        self.trace("grant", kind=kind, answer="failed")
+        return unreadable if said.get("error") == "PAGE_NOT_READABLE" else refused
+
+    def granted_preview(self, app, words, sess):
+        """falkencli.preview, with the person asked when the preview needs a page it was not allowed."""
+        for _ in range(3):
+            data, failure = falkencli.preview(app, words, self.typed_env(sess))
+            if failure is None or failure.code != NEEDS_GRANT:
+                return data, failure
+            said = self.ask_grant(sess, (failure.data or {}).get("tab"), (failure.data or {}).get("kind"))
+            if said is not True:
+                return None, falkencli.fail(said["code"], said["hint"])
+        return data, failure
+
+    def exec_granted(self, args, sess, shown):
+        """exec_app, with the person's question when the command needs a page of the browser: (result, ran, True when
+        a no, or nobody to ask, kept a page out of it). NEEDS_GRANT: nothing was done; after a yes the same command
+        runs. "grant" in the data: it was done and only the page was not read; after a yes it is read (`browser read`,
+        never the command again, but for the list of tabs, which changes nothing)."""
+        for _ in range(3):
+            res, ran = self.exec_app(args, sess, shown)
+            if not ran or res.get("code") != NEEDS_GRANT:
+                break
+            data = res.get("data") if isinstance(res.get("data"), dict) else {}
+            said = self.ask_grant(sess, data.get("tab"), data.get("kind"))
+            if said is not True:
+                return said, True, True
+        if not ran or res.get("ok") is not True or not isinstance(res.get("data"), dict):
+            if ran and res.get("code") == NEEDS_GRANT:
+                return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": GRANT_REFUSED}, True, True
+            return res, ran, False
+        # (News and Maps put the browser's answer in data.page)
+        where = res["data"]
+        if "grant" not in where and isinstance(where.get("page"), dict):
+            where = where["page"]
+        want = where.pop("grant", None)
+        if not isinstance(want, dict):
+            return res, ran, False
+        said = self.ask_grant(sess, want.get("tab"), want.get("kind"))
+        if said is True:
+            again = args if want.get("kind") == "list" else ["browser", "read"]
+            read, ok_run = self.exec_app(again, sess, " ".join(again))
+            if ok_run and read.get("ok") is True and isinstance(read.get("data"), dict):
+                read["data"].pop("grant", None)
+                if want.get("kind") == "list":
+                    return read, ran, False
+                where.update(read["data"])
+                res["hint"] = read.get("hint")
+            else:
+                res["hint"] = read.get("hint")
+            return res, ran, False
+        res["hint"] = " ".join(filter(None, [res.get("hint"), said.get("hint")]))
+        return res, ran, True
 
     def tab_state(self, sess):
         """The browser's tab on show as the browser application keeps it (`browser tabs`): {"tab", "url", "origin",
@@ -2624,7 +2794,7 @@ class Agent:
         # (the conversation: "undo" takes back only what it did, as on the laptop, whose chat names it)
         if getattr(sess, "name", None):
             env[memory.SESSION_ENV] = os.path.basename(sess.name)
-        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", memory.SESSION_ENV)
+        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT", "FALKEN_GRANT_FD", memory.SESSION_ENV)
         saved = {k: os.environ.get(k) for k in keys}
         try:
             for k in keys:
@@ -2813,7 +2983,6 @@ class Agent:
             if earlier is not None:
                 return earlier
         out = self.hop_notice(call["name"], args, self.give_up_after(call["name"], args, out, sess), sess)
-        out = self.firefox_notice(call["name"], args, out, sess)
         if seen is not None and self.quiet_call(call["name"], args):
             before = getattr(sess, "before", None)
             if before is None:
@@ -2861,30 +3030,6 @@ class Agent:
                            "hint": f"Same as before ({code}): you made this call earlier in this conversation and its "
                                    "result is the same now (it is above). This tool cannot tell you more: say what "
                                    "you know, or use another tool that can."})
-
-    def firefox_notice(self, name, args, out, sess):
-        """A page opened in OSYR's own browser after the person (or the shell guard, or the browser tool) said Firefox:
-        the result of browser_open then carries one more sentence, so that the answer says it was not Firefox
-        (owner's first day on v0.70.0: the model was refused `firefox ...`, called browser_open three times and said
-        nothing of it). Only while the setting browser.engine.firefox is off; one flag per turn, no other change."""
-        if getattr(sess, "fx_redirected", None) is None:
-            return out
-        res = getattr(sess, "result", None)
-        if '"code": "OTHER_BROWSER"' in out[:120]:
-            sess.fx_redirected = True
-            if isinstance(res, dict) and not falkencli.engine_firefox_on() and not getattr(sess, "engine_declined", False):
-                # (how the person lets the assistant work in Firefox: OSYR's own question, then it can)
-                return self.to_model(dict(res, hint=(str(res.get("hint") or "") + " " + falkencli.ENGINE_ASK_HINT).strip()),
-                                     sess)
-            return out
-        if SHELL_FIREFOX_MARK in out:
-            sess.fx_redirected = True
-            return out
-        if (self.call_kind(name, args) != ("browser", "open") or not isinstance(res, dict) or res.get("ok") is not True
-                or not (sess.fx_redirected or sess.fx_named) or falkencli.engine_firefox_on()):
-            return out
-        self.trace("firefox_notice", redirected=bool(sess.fx_redirected))
-        return self.to_model(dict(res, hint=(str(res.get("hint") or "") + " " + OPENED_NOT_FIREFOX).strip()), sess)
 
     def hop_notice(self, name, args, out, sess):
         """A search with nothing in it, the second from a different application in this turn: the result says
@@ -3412,20 +3557,20 @@ class Agent:
         sess.turn_opened, sess.used_apps, sess.hop_refused, sess.model_opens = [], set(), set(), 0
         sess.hop_repeats, sess.chosen = 0, None  # (hop_refusal: the repeats its refusals added; choose_app's pick)
         sess.conversation = messages  # (run_tool: an earlier result still in the conversation, as the model read it)
-        # (firefox_notice: a result of this turn sent the model to the Other browser; the person's own words name Firefox)
-        sess.fx_redirected, sess.fx_named = False, bool(re.search(r"firefox|mozilla", str(text), re.I))
         sess.opened_now = set()  # applications opened in this turn (a use_ tool, a hint, choose): fit() keeps them
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
         sess.read_outside = False   # (front and engine_request: refused once this turn read outside text)
         sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
+        saved_grant = self.begin_grants(sess)
         home = (sess.provider, sess.ctx, sess.tools)
         self.heard = bool(heard)
         self.voice("turn_starts", bool(heard))
         try:
             self._turn(messages, sess, spoken_lang)
         finally:
+            self.end_grants(sess, saved_grant)
             self.heard = False
             self.voice("turn_ends")
             self.report_changes(sess)

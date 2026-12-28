@@ -72,7 +72,7 @@ HINTS = {
     "FRONT_GONE": "The window that was in front has closed.",
     "FRONT_OWN": "A window of OSYR's own that the assistant does not read.",
     "FRONT_MISMATCH": "The browser tab in front is not the one OSYR reads; ask the user to click it and ask again.",
-    "FRONT_NOT_ALLOWED": "Firefox is not open to the assistant; the user can allow it: osyr browser engine",
+    "FRONT_NOT_ALLOWED": "The user did not allow reading this tab",
     "FRONT_TERMINAL": "A terminal: OSYR does not read terminals for you. The user can hear it with Super+R.",
     "FRONT_NO_READER": "OSYR has no reader for this program. If the user wants it looked at, they can type /look.",
 }
@@ -866,8 +866,9 @@ def firefox_front(node, snapshot, run):
         return own_result("FRONT_NOT_ALLOWED", "firefox", "firefox"), "browser.tabs"
     test = node.get("test") is not None
     if data.get("engine") != "firefox" or now is None \
-            or (not test and (data.get("looked_pid") != snapshot.pid or not title_starts(now.get("title"),
-                                                                                         node.get("name")))):
+            or (not test and (data.get("looked_pid") != snapshot.pid
+                              or (not data.get("limited")   # (no yes to see the list: no title to compare here; the
+                                  and not title_starts(now.get("title"), node.get("name"))))):   # read's own is)
         return own_result("FRONT_MISMATCH", "firefox", "firefox"), "browser.tabs"
     res = run(["browser", "read"])
     if not passed_through(res) and isinstance(res, dict) and res.get("ok") and not test:
@@ -901,7 +902,7 @@ LINES = {
     "FRONT_NONE": "no other window was in front", "REPEATED": "already looked in this request",
     "FRONT_LOCKED": "the screen is locked", "FRONT_GUARDED": "something private is on the screen",
     "FRONT_GONE": "the window has closed", "FRONT_MISMATCH": "the browser tab in front is not the one OSYR reads",
-    "FRONT_NOT_ALLOWED": "Firefox is not open to the assistant",
+    "FRONT_NOT_ALLOWED": "The user did not allow reading this tab",
 }
 
 

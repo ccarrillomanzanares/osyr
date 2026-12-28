@@ -1,7 +1,7 @@
 // The other browser's Falken extension: the content script's link to the background (docs/OTHER-BROWSER-PHASE-B.md
 // section 1.1). Firefox runs policy.js, then reader.js (the same file as the Falken browser's, package
 // falken-browser-ext/src/reader.js, copied in when the extension is packed), then this, in the main frame of http(s)
-// pages only (manifest: all_frames false, matches http/https). The page's own scripts see none of it (Xray
+// pages only, in a tab the background injected (docs/FIREFOX-MAIN-PLAN.md, ruling 3). The page's own scripts see none of it (Xray
 // wrappers). It listens to nothing of the page: it answers only the lines its port brings, with reader.js's
 // handleLine, as the Falken browser's web extension does (extension.c answer()). It also follows the browser's own
 // pagehide and pageshow (trusted only) for a page kept for "back": in the VM (21 Dec 2026, ESR 153) such a page kept
@@ -10,6 +10,7 @@
 (function () {
   'use strict';
   if (window.top !== window) return;
+  if (typeof globalThis.__falkenContent === 'function') return;   // (injected twice: the first stays)
   const reader = globalThis.__falken;
   if (!reader || typeof reader.handleLine !== 'function') return;
   const NAME = 'falken-reader';
@@ -54,15 +55,16 @@
 
   let current = null;   // this document's port, while it has one
   let kept = false;     // kept for "back" (pagehide, persisted): no port then
+  let retired = false;  // the background said "bye" (no grant for this tab): no port until it injects again
 
   function again() {
-    if (kept) return;
+    if (kept || retired) return;
     setTimeout(link, wait);
     wait = Math.min(wait * 2, 2000);
   }
 
   function link() {
-    if (kept || current) return;
+    if (kept || retired || current) return;
     let port;
     try {
       port = browser.runtime.connect({name: NAME});
@@ -71,7 +73,15 @@
       return;
     }
     current = port;
-    port.onMessage.addListener(msg => onMessage(port, msg));
+    port.onMessage.addListener(msg => {
+      if (msg && msg.bye === true) {
+        retired = true;
+        if (current === port) current = null;
+        try { port.disconnect(); } catch (e) { /* (gone already) */ }
+        return;
+      }
+      onMessage(port, msg);
+    });
     port.onDisconnect.addListener(() => {
       if (current === port) current = null;
       again();
@@ -91,6 +101,12 @@
     wait = 500;
     link();
   });
+
+  globalThis.__falkenContent = () => {
+    retired = false;
+    wait = 500;
+    link();
+  };
 
   link();
 })();

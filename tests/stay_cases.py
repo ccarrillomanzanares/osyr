@@ -89,6 +89,9 @@ B.fx_control = lambda op, **k: (CALLS.append(("fx_control", op)) or {"active": S
 B.is_fx = lambda t: isinstance(t, str) and t.startswith("fx")
 
 
+B.may = lambda tab, kind: True   # (the person's yes: tests/grant_cases.py)
+
+
 def reset(**state):
     CALLS.clear()
     STATE.update(tabs=["t1"], current="t1", firefox=False, fx_front=True, fx_active=True)

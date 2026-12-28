@@ -35,6 +35,12 @@
   // these keys, all strings (the vault's FIELD_MAX for the user name and the password)
   const FILL_KEYS = ['op', 'ticket', 'origin', 'user', 'password'];
   const FIELD_MAX = 4096;
+  // No content script is declared for any page (docs/FIREFOX-MAIN-PLAN.md, ruling 3): the background injects these,
+  // in this order, into one tab only, after a grant of the browser's link (tab and origin) or for the vault's fill at
+  // the person's own key
+  const INJECT = ['policy.js', 'reader.js', 'content.js'];
+  const FILL_OPS = ['hello', 'login', 'autofill'];   // what a fill's injection alone allows
+  const FILL_MS = 120000;                            // how long it lasts (the vault gives the person 60 s)
   const TICKET = /^[0-9a-f]{32}$/;
 
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -119,6 +125,23 @@
   function checkHostMessage(msg) {
     if (!isObj(msg) || !isInt(msg.id, 0, ID_MAX)) return {error: 'BAD_REQUEST'};
     const id = msg.id;
+    if (own(msg, 'grant')) {
+      const g = msg.grant;
+      if (!keysIn(msg, ['id', 'grant']) || !isObj(g) || !keysIn(g, ['tab', 'origin', 'fill']) ||
+          !isInt(g.tab, 0, INT_MAX) || typeof g.origin !== 'string' || !g.origin || originOf(g.origin) !== g.origin ||
+          typeof g.fill !== 'boolean') return {id, error: 'BAD_REQUEST'};
+      return {kind: 'grant', id, tab: g.tab, origin: g.origin, fill: g.fill};
+    }
+    if (own(msg, 'revoke')) {
+      const g = msg.revoke;
+      if (keysIn(msg, ['id', 'revoke']) && isObj(g) && keysIn(g, ['all']) && g.all === true) {
+        return {kind: 'revoke', id, all: true};
+      }
+      if (!keysIn(msg, ['id', 'revoke']) || !isObj(g) || !keysIn(g, ['tab']) || !isInt(g.tab, 0, INT_MAX)) {
+        return {id, error: 'BAD_REQUEST'};
+      }
+      return {kind: 'revoke', id, tab: g.tab};
+    }
     if (own(msg, 'to')) {
       if (!keysIn(msg, ['id', 'to', 'req', 'timeout'])) return {id, error: 'BAD_REQUEST'};
       const to = msg.to, req = msg.req;
@@ -220,6 +243,25 @@
     return null;
   }
 
+  // What a tab is injected for now: the origin of its grant (a Map tab -> {origin}) or of its fill (a Map tab ->
+  // {origin, until}); '' when neither (then no content script of the tab is listened to)
+  function wantedOrigin(grants, fills, tab, now) {
+    const g = grants.get(tab);
+    if (g) return g.origin;
+    const f = fills.get(tab);
+    return f && now < f.until ? f.origin : '';
+  }
+
+  // Whether an op may go to a tab that shows this origin: a grant of exactly it (every op; the link decides read or
+  // act), or a fill of exactly it (the sign-in form only)
+  function pageAllowed(grants, fills, tab, op, origin, now) {
+    if (!origin) return false;
+    const g = grants.get(tab);
+    if (g && g.origin === origin) return true;
+    const f = fills.get(tab);
+    return !!f && now < f.until && f.origin === origin && FILL_OPS.indexOf(op) >= 0;
+  }
+
   // Whether a request may be sent to a document now: login and autofill only when the parent's origin is the one
   // the vault names (autofill) and the port is the main frame (always, see contentSenderOk); every request only to a
   // tab whose parent address is a web page. null or a refusal code.
@@ -278,7 +320,7 @@
   // Whether a checked request of the host counts in the rate gate: all but a page's hello and the tab list, which
   // the application asks at the start of every tool (bounded by the host's requests in flight instead)
   function rateCounted(m) {
-    return !((m.kind === 'tabs' && m.op === 'list') || (m.kind === 'page' && isObj(m.req) && m.req.op === 'hello'));
+    return !(m.kind === 'grant' || m.kind === 'revoke' || (m.kind === 'tabs' && m.op === 'list') || (m.kind === 'page' && isObj(m.req) && m.req.op === 'hello'));
   }
 
   // A rate gate: at most max events in any second
@@ -296,5 +338,6 @@
     PROTO, PORT_NAME, ANSWER_MAX, PENDING_PER_PORT, RATE_MAX, BAD_PER_PORT, DOCS_MAX,
     webAddress, originOf, contentSenderOk, checkHostMessage, contentAnswer, answerCheck, requestCheck, docsEvent,
     docId, refusal, tabList, rateGate, rateCounted, wellFormed, cut, fillShapeOk, fillCheck, kept, dropSecret,
+    INJECT, FILL_OPS, FILL_MS, wantedOrigin, pageAllowed,
   });
 })(globalThis);

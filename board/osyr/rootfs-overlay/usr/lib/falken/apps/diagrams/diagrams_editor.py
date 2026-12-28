@@ -269,7 +269,7 @@ def installed():
     kind, program = engine()
     # (the browser is only started inside a Landlock domain for TCP: ABI 4)
     if not program or kind == "browser" and landlock_abi() < 4:
-        return "this system has no browser engine to show the editor in"
+        return "the browser that shows the editor could not be started"
     return None
 
 

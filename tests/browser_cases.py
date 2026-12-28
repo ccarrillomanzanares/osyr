@@ -119,6 +119,18 @@ def close_all():
         pass
 
 
+def ungated_link():
+    """The link of this run (tests/doubles/link_ungated.py), started before the application would start its own."""
+    os.makedirs(os.path.join(HOME, "falken"), mode=0o700, exist_ok=True)
+    subprocess.Popen([sys.executable, "-I", "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "doubles",
+                                                               "link_ungated.py")], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    control = os.path.join(HOME, "falken", "browser", "control.sock")
+    deadline = time.monotonic() + 10
+    while not os.path.exists(control) and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
 def end_link():
     try:
         with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
@@ -272,22 +284,17 @@ def addresses(chat):
     r, asked, _ = run(chat, sess, "browser", "open", "file:///etc/shadow")
     check("a local file is refused before anything runs", not asked and r.get("code") == "BAD_ADDRESS", r)
     # A browser's name alone is a request for a program, not a web search (21 Dec 2026: "Abre Firefox" was searched)
-    sent = len(lines(os.environ["FAKE_COG_ARGS"]))
+    sys.path[:0] = [os.path.join(OVERLAY, "lib", "falken"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
+    import browser_app as BA
     for name in ("firefox", "Firefox", "FIREFOX.", "mozilla firefox", "Mozilla", "firefox esr", "the other browser",
-                 "Other browser", "otro navegador", "  Firefox  ", "\"firefox\""):
-        r, asked, _ = run(chat, sess, "browser", "open", name)
-        check(f"{name!r} alone is the Other browser, not a search", not asked and r.get("code") == "OTHER_BROWSER"
-              and "app run OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"]
-              and "only opens it" in r["hint"], r)
-    for name in ("chrome", "Google Chrome", "chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
+                 "Other browser", "otro navegador", "  Firefox  ", "\"firefox\"", "chrome", "Google Chrome"):
+        check(f"{name!r} alone means the browser, not a search", BA.aim(name) == (BA.START, True), BA.aim(name))
+    sent = len(lines(os.environ["FAKE_COG_ARGS"]))
+    for name in ("chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
         r, asked, _ = run(chat, sess, "browser", "open", name)
         check(f"{name!r} alone is said not to be on OSYR", not asked and r.get("code") == "NOT_ON_OSYR"
-              and "OSYR Browser" in r.get("hint", "") and "more words" in r["hint"], r)
+              and "OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"], r)
     check("none of them opened or searched anything", len(lines(os.environ["FAKE_COG_ARGS"])) == sent)
-    r = osyr("browser", "open", "firefox")
-    check("osyr browser open firefox too", r.get("code") == "OTHER_BROWSER", r)
-    r = osyr("browser", "open", "--target=Firefox", "--new-tab")
-    check("and in a new tab", r.get("code") == "OTHER_BROWSER", r)
     # A search with more words, or an address, is still a search or an address
     for words, url in (("firefox download page", "https://duckduckgo.com/?q=firefox+download+page"),
                        ("how to update firefox", "https://duckduckgo.com/?q=how+to+update+firefox"),
@@ -2372,6 +2379,7 @@ def call_deadline_refusals():
     app.control = link
     app.firefox_on = app.firefox_is_browser = app.by_assistant = lambda: True
     app.keep_falken = lambda: False
+    app.may = lambda tab, kind: True   # (this request may act on the tab: tests/grant_cases.py has the refusals)
     app.fx_started = slow_start
     app.settled = lambda tab, before=None, wait=20, keep=5: ("p", page)
     app.read_page = lambda tab=None, more=False: page
@@ -2642,6 +2650,7 @@ def file_pick():
 
 def main():
     try:
+        ungated_link()
         commands()
         by_hand()
         chat = tools()

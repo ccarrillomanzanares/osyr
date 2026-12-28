@@ -182,14 +182,10 @@ def med4_cases(chat):
     chat.ask_yes = lambda q: asked.append(q) or False
     chat.falkencli.engine_firefox_on = lambda: False
     try:
-        sess = types.SimpleNamespace(tainted=True, read_outside=True, provider={"local": True})
-        with contextlib.redirect_stdout(io.StringIO()):
-            res = chat.engine_request(["browser", "engine", "firefox", "on"], sess)
-        check("lowc-engine-refused-heard-outside", res.get("code") == "ENGINE_NOT_FROM_OUTSIDE" and not asked, res)
         sess = types.SimpleNamespace(tainted=True, read_outside=False, provider={"local": True})
         with contextlib.redirect_stdout(io.StringIO()):
             res = chat.engine_request(["browser", "engine", "firefox", "on"], sess)
-        check("lowc-heard-alone-asks", asked and res.get("code") == "USER_DECLINED", res)
+        check("lowc-engine-nothing-asked", not asked and res.get("say") == chat.falkencli.ENGINE_GONE, res)
     finally:
         chat.AGENT.heard = real_heard
         chat.can_ask, chat.ask_yes, chat.falkencli.engine_firefox_on = real
