@@ -59,6 +59,11 @@ static long one(const char *text, size_t len)
         abort();
     walk();
     parse_signature(copy, len, sig, sizeof(sig), &declined);
+    {
+        char nonce[NONCE_MAX + 1];
+        if (parse_hello(copy, len, nonce, sizeof(nonce)) && strlen(nonce) > NONCE_MAX)
+            abort();
+    }
     free(copy);
     return got ? (long)current->count : -1;
 }

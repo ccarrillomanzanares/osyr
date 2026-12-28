@@ -1563,6 +1563,7 @@ ctx.options |= ssl.OP_NO_TICKET; ctx.num_tickets = 0
 class S(http.server.ThreadingHTTPServer):
     daemon_threads = True
     def finish_request(self, request, address):
+        open(log, "a").write(json.dumps({"connected": True}) + "\n")   # (before the handshake: the browser came)
         try:
             request.settimeout(90); tls = ctx.wrap_socket(request, server_side=True)
         except OSError:
@@ -1631,13 +1632,14 @@ echo first > $CB/answer
 cbunlock() { OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"$CB/prompt_fake.py\", \"{sock}\", \"$CB/asked.jsonl\", \"$CB/answer\"]" \
     CBPAIRS="[[\"Master password\", \"$CBM\"]]" cbtty osyr passwords unlock >/dev/null; }
 cbc osyr passwords lock >/dev/null 2>&1; cbunlock; : > $CB/asked.jsonl
-# Another program of the person's: neither the list nor a signature
+# Another program of the person's: neither the list nor a signature, asked the module's way or without its hello
 r=$(python3 -I -c '
 import json, os, socket
-for req in ({"op": "certificate-tokens"}, {"op": "certificate-sign", "id": "0" * 12, "how": "ecdsa", "digest": ""}):
+for req in ({"op": "certificate-hello"}, {"op": "certificate-tokens"},
+            {"op": "certificate-sign", "id": "0" * 12, "how": "ecdsa", "digest": ""}):
     s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/osyr/passwords/vault.sock")
     s.sendall(json.dumps(req).encode() + b"\n"); print(json.loads(s.makefile().readline()).get("code"))' 2>&1 | tr '\n' ' ')
-[ "$r" = "NOT_BROWSER NOT_BROWSER " ] && pass bccb-other-program-not-browser || fail bccb-other-program-not-browser "$r"
+[ "$r" = "NOT_BROWSER NOT_BROWSER NOT_BROWSER " ] && pass bccb-other-program-not-browser || fail bccb-other-program-not-browser "$r"
 # cbyes <path>: opens the page and presses Return on the browser's own dialog until the vault is asked (at most 90 s)
 cbasked() { grep -c '"certificate-sign"' $CB/asked.jsonl 2>/dev/null; }
 cbyes() { n0=$(cbasked); (timeout 120 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/$1" >/dev/null 2>&1 &)
@@ -1645,21 +1647,30 @@ cbyes() { n0=$(cbasked); (timeout 120 /usr/lib/osyr/osyr-other-browser "https://
 cbyes yes
 grep -q '"/yes", "cn": "VM TEST PERSON' $CB/yes.jsonl && pass bccb-yes-sends-certificate \
     || fail bccb-yes-sends-certificate "asked $(cbasked); $(tail -c 200 $CB/yes.jsonl 2>&1) $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
-grep -q '"action": "certificate-sign"' $CB/asked.jsonl && ! grep -q PRIVATE $CB/asked.jsonl && pass bccb-vault-asks || fail bccb-vault-asks "$(tail -c 300 $CB/asked.jsonl)"
+# the question names the imported certificate, its authority and its end, and was asked once for this first visit
+python3 -I -c '
+import json, sys
+q = [json.loads(x) for x in open(sys.argv[1])]
+c = q[0]["certificate"]
+assert len(q) == 1 and q[0]["action"] == "certificate-sign"
+assert c["name"] == "VM TEST PERSON - 99999999R" and c["issuer"] == "OSYR VM Test Authority" and len(c["until"]) == 10
+' $CB/asked.jsonl && pass bccb-vault-asks || fail bccb-vault-asks "$(tail -c 300 $CB/asked.jsonl)"
 kf=$(sed -n 5p $CB/me.key)
 cbwhere="$HOME/.local/state $HOME/.cache $HOME/.local/share/falken $HOME/.osyr-browser $CB/share /run/user/$(id -u)"
 ! grep -rqsF -- "$kf" $cbwhere && pass bccb-key-never-written || fail bccb-key-never-written "$(grep -rlsF -- "$kf" $cbwhere | head -3)"
 # A server whose own certificate is not trusted: no question at all
 n=$(cbasked); (timeout 60 /usr/lib/osyr/osyr-other-browser https://127.0.0.1:8783/self >/dev/null 2>&1 &); sleep 15; timeout 10 wtype -k Return; sleep 5
-[ "$(cbasked)" = "$n" ] && [ ! -s $CB/self.jsonl ] && pass bccb-untrusted-server-not-asked || fail bccb-untrusted-server-not-asked "asked $(cbasked) (was $n)"
+[ "$(cbasked)" = "$n" ] && grep -q '"connected"' $CB/self.jsonl && ! grep -q '"path"' $CB/self.jsonl && pass bccb-untrusted-server-not-asked \
+    || fail bccb-untrusted-server-not-asked "asked $(cbasked) (was $n); $(head -c 200 $CB/self.jsonl 2>&1)"
 # The vault locks: the yes is forgotten, the next site's certificate is asked again
 n=$(cbasked); cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
 cbyes again
 [ "$(cbasked)" -gt "$n" ] && pass bccb-lock-forgets-yes || fail bccb-lock-forgets-yes "asked $(cbasked) (was $n)"
 # Esc at the vault's window: no certificate goes out
 echo no > $CB/answer; cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
-n=$(cbasked); cbyes esc
-[ "$(cbasked)" -gt "$n" ] && ! grep -q '"/esc", "cn": "VM' $CB/yes.jsonl && grep -q '"DECLINED"' $HOME/.local/state/osyr/passwords.log \
+cbdeclined() { grep -c '"DECLINED"' $HOME/.local/state/osyr/passwords.log 2>/dev/null; }
+n=$(cbasked); d=$(cbdeclined); cbyes esc
+[ "$(cbasked)" -gt "$n" ] && ! grep -q '"/esc", "cn": "VM' $CB/yes.jsonl && [ "$(cbdeclined)" -gt "${d:-0}" ] \
     && pass bccb-esc-sends-nothing || fail bccb-esc-sends-nothing "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
 cbc osyr passwords lock >/dev/null 2>&1
 grep -q '"event": "certificate_signed"' $HOME/.local/state/osyr/passwords.log && ! grep -q "VM TEST PERSON\|127.0.0.1" $HOME/.local/state/osyr/passwords.log \

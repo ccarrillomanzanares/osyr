@@ -20,8 +20,10 @@ Every certificate here is made by this test (a test authority, a test person): n
   and hostile answers on the socket.
 """
 import base64
+import contextlib
 import ctypes
 import datetime
+import errno
 import io
 import json
 import os
@@ -163,14 +165,15 @@ def shows_key(blob, names=("RSA", "EC", "P384")):
 # --- The vault, served as its process serves it ----------------------------------------------------------------------
 
 ANSWERS = []
+V_TOKENS = [None]
 V = [None]
 SRV = [None]
 CLOCK = [1000.0]
 _real_answer = daemon.Vault.answer
 
 
-def _spy(self, req, peer=None, early=None):
-    out = _real_answer(self, req, peer, early)
+def _spy(self, req, peer=None, early=None, who=None):
+    out = _real_answer(self, req, peer, early, who)
     ANSWERS.append(json.dumps(out, ensure_ascii=False).encode())
     return out
 
@@ -178,7 +181,7 @@ def _spy(self, req, peer=None, early=None):
 daemon.Vault.answer = _spy
 daemon.lasting = lambda: CLOCK[0]      # (the clock of the yes, the no and the rate: moved by the cases)
 
-PROMPT_FAKE = """import json, os, socket, sys
+PROMPT_FAKE = """import json, os, socket, sys, time
 path, record, answer = sys.argv[1], sys.argv[2], sys.argv[3]
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 s.connect(path)
@@ -189,6 +192,10 @@ q = json.loads(f.readline())
 with open(record, "a") as fh:
     fh.write(json.dumps(q) + "\\n")
 a = open(answer).read().strip()
+end = time.time() + 40
+while a == "hold" and time.time() < end:
+    time.sleep(0.05)
+    a = open(answer).read().strip()
 if a != "close":
     key = q["choices"][0]["key"] if a == "yes" else None
     f.write(json.dumps({"key": key}).encode() + b"\\n")
@@ -279,12 +286,12 @@ def compile_c(out, source, *flags):
 class Standin:
     """A program in the stand-in browser folder, started as the launcher starts the browser; it sends the requests."""
 
-    def __init__(self, folder=FX, extra=(), name="osyr-browser"):
+    def __init__(self, folder=FX, extra=(), name="osyr-browser", env=None):
         rules = daemon.link_rules()
         program = os.path.join(folder, name)
         self.p = subprocess.Popen([program, "--no-remote", "--profile", rules.firefox_profile(), "--name",
                                    "osyr-browser", "--class", "osyr-browser", *extra], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE)
+                                  stdout=subprocess.PIPE, env=launch_env(**(env or {})))
 
     def ask(self, req, wait=20):
         self.p.stdin.write(json.dumps(req).encode() + b"\n")
@@ -301,6 +308,11 @@ class Standin:
             self.p.kill()
             self.p.wait()
         self.p.stdout.close()
+
+
+def launch_env(**extra):
+    """The environment the launcher gives the browser (other_browser.clean_env of this test's), and what is named."""
+    return dict(daemon.link_rules().launcher_module().clean_env(os.environ), **extra)
 
 
 def browser_rules(folder=FX):
@@ -346,6 +358,218 @@ def verified(who, how, signature, digest):
         return False
 
 
+# --- The protocol from this process ----------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def i_am_the_browser():
+    real = daemon.browser_peer
+    daemon.browser_peer = lambda pid: (pid, 1, 1) if pid == os.getpid() else None
+    try:
+        yield
+    finally:
+        daemon.browser_peer = real
+
+
+def connect(wait=20):
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(wait)
+    c.connect(daemon.socket_path())
+    return c
+
+
+def read_answer(c):
+    """The answer's line, as a dict; {} when the connection ended with nothing."""
+    line = b""
+    try:
+        while not line.endswith(b"\n"):
+            got = c.recv(65536)
+            if not got:
+                break
+            line += got
+    except OSError:
+        pass
+    return json.loads(line) if line.endswith(b"\n") else {}
+
+
+def say(c, data):
+    try:
+        c.sendall(data if isinstance(data, bytes) else json.dumps(data).encode() + b"\n")
+    except OSError:
+        pass
+
+
+HELLO = {"op": "certificate-hello"}
+
+
+def hello():
+    c = connect()
+    say(c, HELLO)
+    return c, read_answer(c).get("nonce")
+
+
+def as_browser(req):
+    c, nonce = hello()
+    with c:
+        if nonce is None:
+            return {"ok": False, "code": "NO_NONCE"}
+        say(c, dict(req, nonce=nonce))
+        return read_answer(c)
+
+
+# --- Cases: who may write on the connection (the review's attacks) ---------------------------------------------------
+
+def attack(mode, cid):
+    """The reviewer's program; the vault's gate holds its connection until it has become the browser (mode before)."""
+    result = os.path.join(TMP, "attack-" + mode)
+    for f in (result, result + ".execed"):
+        if os.path.exists(f):
+            os.unlink(f)
+    real = daemon.serve_one
+    if mode == "before":
+        def late(v, conn):
+            wait_for(lambda: os.path.exists(result + ".execed"), 10)
+            real(v, conn)
+        daemon.serve_one = late
+    program = os.path.join(FX, "osyr-browser")
+    rules = daemon.link_rules()
+    p = subprocess.Popen([sys.executable, "-I", "-B", os.path.join(DATA, "certbridge", "attack.py"), mode, result, cid,
+                          program, "--no-remote", "--profile", rules.firefox_profile(), "--name", "osyr-browser",
+                          "--class", "osyr-browser"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, env=launch_env())
+    try:
+        wait_for(lambda: os.path.exists(result), 30)
+        became = os.readlink(f"/proc/{p.pid}/exe") == program and daemon.browser_peer(p.pid) is not None
+        with open(result) as fh:
+            return became, json.load(fh)
+    finally:
+        daemon.serve_one = real
+        p.stdin.close()
+        p.kill()
+        p.wait()
+
+
+def wait_for(what, wait):
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if what():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def writer_cases(ids):
+    browser_rules()
+    lock_vault()
+    unlock_vault()
+    says("yes")
+    rules = daemon.link_rules()
+    check("(the writer rule's cases: the browser is served)", as_browser_standin(sign_req(ids["RSA"])).get("ok"))
+    for mode, what in (("shared", "a connection handed to a child before its maker became the browser"),
+                       ("before", "a request written before the exec")):
+        became, got = attack(mode, ids["RSA"])
+        check(f"{what}: no signature", became and got and not any(g.get("signature") for g in got), (became, got))
+    with i_am_the_browser():
+        def half(cid):
+            c, nonce = hello()
+            line = json.dumps(dict(sign_req(cid), nonce=nonce)).encode() + b"\n"
+            return c, line[:40], line[40:], nonce
+        c, first, rest, _ = half(ids["RSA"])
+        with c:
+            say(c, first)
+            subprocess.run([sys.executable, "-I", "-c", "import os, sys; os.write(int(sys.argv[1]), sys.argv[2].encode())",
+                            str(c.fileno()), rest.decode()], pass_fds=[c.fileno()], timeout=30)
+            got = read_answer(c)
+        check("a piece written by another process in the middle of a line: NOT_BROWSER, no signature",
+              got == {"ok": False, "code": "NOT_BROWSER"}, got)
+        c, nonce = hello()
+        with c:
+            say(c, dict(sign_req(ids["RSA"]), nonce=nonce))
+            got = read_answer(c)
+            say(c, dict(sign_req(ids["RSA"]), nonce=nonce))
+            again = read_answer(c)
+        check("one nonce, one request: the connection says nothing more", got.get("ok") and again == {}, (got, again))
+        c, other = hello()
+        with c:
+            say(c, dict(sign_req(ids["RSA"]), nonce=nonce))
+            got = read_answer(c)
+        check("a nonce replayed on another connection: refused", other != nonce and len(base64.b64decode(other)) == 32
+              and got == {"ok": False, "code": "NOT_BROWSER"}, got)
+        check("... and no nonce at all", as_no_nonce(sign_req(ids["RSA"])) == {"ok": False, "code": "NOT_BROWSER"})
+        c = connect()
+        with c:
+            say(c, sign_req(ids["RSA"]))
+            got = read_answer(c)
+        check("a request with no hello, even from the browser: NOT_BROWSER", got.get("code") == "NOT_BROWSER", got)
+        keep = daemon.HELLO_WAIT
+        daemon.HELLO_WAIT = 1.5
+        try:
+            c, first, rest, _ = half(ids["RSA"])
+            with c:
+                say(c, first)
+                time.sleep(2.5)
+                say(c, rest)
+                got = read_answer(c)
+            check("a request line held open past the deadline: nothing", got == {}, got)
+            c, first, rest, _ = half(ids["RSA"])
+            with c:
+                say(c, first)
+                for i in range(0, len(rest), max(1, len(rest) // 8)):   # (a piece at a time, each in good time)
+                    time.sleep(0.35)
+                    say(c, rest[i:i + max(1, len(rest) // 8)])
+                got = read_answer(c)
+            check("... nor one that comes a little at a time: the deadline is for all of it", got == {}, got)
+            c = connect(6)
+            with c:
+                start = time.monotonic()
+                say(c, b'{"op": "certificate-hel')
+                try:
+                    got = c.recv(100)
+                except OSError:
+                    got = None
+            check("a hello left half said is closed at the deadline", got == b"" and time.monotonic() - start < 5, got)
+        finally:
+            daemon.HELLO_WAIT = keep
+    real = daemon.browser_peer
+    for after, when in ((1, "between the hello and the request"), (2, "while it was being answered")):
+        lock_vault()
+        unlock_vault()                     # (no yes held: a signature would need a window)
+        calls, windows = [], len(asked())
+
+        def changes(pid, after=after):     # the same for the first `after` looks, then another program
+            calls.append(pid)
+            return (pid, 1, 1 if len(calls) <= after else 2)
+        daemon.browser_peer = changes
+        try:
+            got = as_browser(sign_req(ids["RSA"]))
+        finally:
+            daemon.browser_peer = real
+        check(f"a process that changed {when}: no signature is told", "signature" not in got and len(calls) > after,
+              (got, calls))
+        if after == 1:
+            check("... and nothing is asked or signed for it", len(asked()) == windows, len(asked()) - windows)
+    c = connect()
+    with c:
+        say(c, HELLO)
+        got = read_answer(c)
+        rest = c.recv(10)
+    check("a hello from another program: NOT_BROWSER and closed at once", got == {"ok": False, "code": "NOT_BROWSER"}
+          and rest == b"", (got, rest))
+
+
+def as_browser_standin(req):
+    s = Standin()
+    try:
+        return s.ask(req)
+    finally:
+        s.end()
+
+
+def as_no_nonce(req):
+    c, _ = hello()
+    with c:
+        say(c, req)
+        return read_answer(c)
+
+
 # --- Cases: the vault's two requests ---------------------------------------------------------------------------------
 
 def peer_cases(ids):
@@ -355,9 +579,13 @@ def peer_cases(ids):
     for req in ({"op": "certificate-tokens"}, sign_req(ids["RSA"])):
         op = req["op"]
         n = len(asked())
-        out = V[0].answer(req, peer=os.getpid())
+        c = connect()
+        with c:
+            say(c, req)
+            out = read_answer(c)
         check(f"{op}: this test's own process is not the browser", out == {"ok": False, "code": "NOT_BROWSER"}, out)
-        check(f"{op}: ... and no peer at all", V[0].answer(req).get("code") == "NOT_BROWSER")
+        check(f"{op}: the vault answers it to no caller that did not pass the hello",
+              V[0].answer(req, peer=os.getpid()).get("code") == "NOT_BROWSER")
         s = Standin()
         out = s.ask(req)
         check(f"{op}: the browser's main process, as the launcher starts it, is served", out.get("ok") is True, out)
@@ -380,8 +608,20 @@ def peer_cases(ids):
         check(f"{op}: a program others can write: NOT_BROWSER", s.ask(req).get("code") == "NOT_BROWSER")
         s.end()
         os.chmod(os.path.join(FX, "osyr-browser"), 0o755)
+        rules = daemon.link_rules()
+        for var in ("LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT", "GTK_MODULES", "GTK_PATH", "GIO_EXTRA_MODULES",
+                    "GIO_MODULE_DIR", "MOZ_MARIONETTE", "XRE_PROFILE_PATH", "XUL_APP_FILE", "PYTHONPATH", "ANY_OTHER",
+                    *rules.ASSISTANT_MARKS):
+            s = Standin(env={var: ""})
+            out = s.ask(req)
+            check(f"{op}: started with {var}: NOT_BROWSER", out.get("code") == "NOT_BROWSER", out)
+            s.end()
+        s = Standin(env={var: "1" for var in (*rules.BROWSER_RESTART_ENV, "LC_TIME", "MOZ_ENABLE_WAYLAND")})
+        out = s.ask(req)
+        check(f"{op}: the launcher's names and those a restart sets are fine", out.get("ok") is True, out)
+        s.end()
         if op == "certificate-sign":
-            check("... a refused program gets no window", len(asked()) == n + 1, len(asked()) - n)
+            check("... a refused program gets no window", len(asked()) == n + 2, len(asked()) - n)
     with open(daemon.log_path()) as fh:
         check("a refusal is logged", '"why": "NOT_BROWSER"' in fh.read())
 
@@ -461,7 +701,25 @@ def memory_cases(ids):
     lock_vault()
     check("locked: the stand-in finds no vault", s.ask(sign_req(ids["RSA"])).get("code") == "NO_VAULT")
     unlock_vault()
-    check("the lock forgot the yes", s.ask(sign_req(ids["RSA"])).get("ok") and len(asked()) == n + 5)
+    check("unlocked anew, asked again", s.ask(sign_req(ids["RSA"])).get("ok") and len(asked()) == n + 5)
+    held = dict(V[0].cert_yes)
+    V[0].close("asked")     # the same vault, locked and then given its file again: nothing of the yes is left
+    SRV[0].close()
+    time.sleep(0.5)         # (the old serving loop is gone)
+    V[0].session, V[0].closed = vault.open_with(bytearray(MASTER.encode())), False
+    serve()
+    forgot = not V[0].cert_yes
+    out = s.ask(sign_req(ids["RSA"]))
+    check("the lock forgot the yes", held and forgot and out.get("ok") and len(asked()) == n + 6,
+          (held, forgot, out, len(asked()) - n))
+    s.ask(sign_req(ids["RSA"]))
+    check("... the yes holds in that process", len(asked()) == n + 6)
+    s.p.stdin.write(b"exec\n")
+    s.p.stdin.flush()
+    s.p.stdout.readline()
+    out = s.ask(sign_req(ids["RSA"]))
+    check("a program run in its place (exec, the same pid) loses the yes",
+          out.get("ok") and len(asked()) == n + 7, (out, len(asked()) - n))
     s.end()
 
     lock_vault()
@@ -518,7 +776,7 @@ def idle_cases(ids):
     check("... a signature under that yes does not", V[0].used == before)
     s.end()
     V[0].closed = True
-    check("a vault that is locking lists nothing", V[0].answer({"op": "certificate-tokens"}, peer=os.getpid())
+    check("a vault that is locking lists nothing", V[0].answer({"op": "certificate-tokens"}, who=(1, 1, 1))
           .get("code") == "LOCKED")
 
 
@@ -668,7 +926,7 @@ class Module:
 def module_cases(ids, so):
     lock_vault()
     real = daemon.browser_peer
-    daemon.browser_peer = lambda pid: (pid, 1) if pid == os.getpid() else None
+    daemon.browser_peer = lambda pid: (pid, 1, 1) if pid == os.getpid() else None
     try:
         m = Module(so)
         check("C_Initialize", m("Initialize", None) == 0)
@@ -696,6 +954,7 @@ def module_cases(ids, so):
                 rv, sig = m.sign(s, key[0], CKM_ECDSA, digest)
             check(f"{who} {how} through the module: the signature verifies", rv == 0 and verified(who, how, sig, digest),
                   hex(rv))
+        V_TOKENS[0] = V[0].answer({"op": "certificate-tokens"}, who=(1, 1, 1))
         key = m.find(s, cls=CKO_PRIVATE_KEY, cid=ids["RSA"].encode())[0]
         check("PSS with another MGF, another salt length or SHA-1 is refused",
               [m.sign(s, key, CKM_RSA_PKCS_PSS, sha(b"x"), p)[0] for p in
@@ -719,42 +978,89 @@ def module_cases(ids, so):
         check("locked: the token goes and nothing is found", not m.present() and m.find(s, cls=CKO_PRIVATE_KEY) == [])
         rv, _ = m.sign(s, key, CKM_RSA_PKCS_PSS, sha(b"x"), Pss(0x250, 2, 32))
         check("... and an old key handle signs nothing", rv == 0x60, hex(rv))
-        hostile_socket_cases(m, s)
+        hostile_socket_cases(m, s, V_TOKENS[0])
         check("C_Finalize", m("Finalize", None) == 0)
     finally:
         daemon.browser_peer = real
 
 
-def hostile_socket_cases(m, s):
-    """Something else at the vault's socket: the module gives up, in bounded time, and keeps running."""
-    path = daemon.socket_path()
-    for name, say in (("an endless answer with no end of line", b"x" * (4 << 20)), ("half an answer", b'{"ok": tr'),
-                      ("nothing at all", None), ("garbage", b"\x00\xff[[[[\n")):
-        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        srv.bind(path)
-        srv.listen(1)
-        srv.settimeout(10)
+def fake_vault(path, say_hello, say_list, seen):
+    """Something else at the vault's socket: one connection. say_hello, say_list: what it says (None: nothing)."""
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(4)
+    srv.settimeout(15)
 
-        def once(say=say):
-            try:
-                c, _ = srv.accept()
-                c.recv(4096)
-                if say is None:
-                    time.sleep(6)
-                else:
-                    c.sendall(say)
-                c.close()
-            except OSError:
-                pass
-        t = threading.Thread(target=once, daemon=True)
-        time.sleep(1.1)
-        t.start()
-        start = time.monotonic()
-        ok = not m.present() and m.find(s, cls=CKO_PRIVATE_KEY) == []
-        check(f"a socket that answers {name}: no token, in bounded time", ok and time.monotonic() - start < 10,
-              time.monotonic() - start)
+    def once():
+        try:
+            c, _ = srv.accept()
+            seen.append(c.recv(4096))
+            if say_hello is None:
+                time.sleep(6)
+            else:
+                c.sendall(say_hello)
+                if say_hello.endswith(b"\n") and say_list is not None:
+                    seen.append(c.recv(4096))
+                    c.sendall(say_list)
+            c.close()
+        except OSError:
+            pass
+    threading.Thread(target=once, daemon=True).start()
+    return srv
+
+
+GOOD_HELLO = b'{"ok": true, "nonce": "' + b"A" * 43 + b'="}\n'
+
+
+def listed_by_module(m, s, say_hello, say_list, seen):
+    path = daemon.socket_path()
+    time.sleep(1.1)    # (the module believes a list for a second)
+    srv = fake_vault(path, say_hello, say_list, seen)
+    start = time.monotonic()
+    try:
+        return m.present(), m.find(s, cls=CKO_CERTIFICATE), m.find(s, cls=CKO_PRIVATE_KEY), time.monotonic() - start
+    finally:
         srv.close()
         os.unlink(path)
+
+
+def hostile_socket_cases(m, s, tokens):
+    """Something else at the vault's socket: the module takes what is right, gives up on the rest, in bounded time."""
+    good = tokens["certificates"]
+    big = base64.b64encode(b"x" * 9000).decode()
+    one, two = good[0], good[1]
+    items = [dict(one, subject=big), dict(one, id="abcdef000001", certificate=big),
+             dict(one, id="abcdef000002", label="x" * 400), dict(two, chain=two["chain"] + [
+                 dict(two["chain"][0], certificate=big)])]
+    seen = []
+    present, certs, keys, _ = listed_by_module(m, s, GOOD_HELLO, json.dumps(
+        {"ok": True, "certificates": items}).encode() + b"\n", seen)
+    check("an item over a limit is dropped alone: the good certificate and its chain stay",
+          present and len(keys) == 1 and len(certs) == 2 and m.get(s, keys[0], CKA_ID)[1] == two["id"].encode(),
+          (present, len(certs), len(keys)))
+    check("the module says hello, then its request with the nonce", seen[0] == b'{"op": "certificate-hello"}\n'
+          and json.loads(seen[1]) == {"op": "certificate-tokens", "nonce": "A" * 43 + "="}, seen)
+    # the person's own certificate named in another's chain, before and after it
+    named = dict(one, chain=[{k: two[k] for k in ("certificate", "subject", "issuer", "serial")}])
+    for order, items in (("before", [named, two]), ("after", [two, named])):
+        present, certs, keys, _ = listed_by_module(m, s, GOOD_HELLO, json.dumps(
+            {"ok": True, "certificates": items}).encode() + b"\n", [])
+        ids_found = sorted(m.get(s, k, CKA_ID)[1] for k in keys)
+        check(f"a person's certificate named in a chain listed {order} it is still the person's",
+              ids_found == sorted([one["id"].encode(), two["id"].encode()]), (ids_found, len(certs)))
+    for name, hello_, list_ in (("an endless answer with no end of line", b"x" * (4 << 20), None),
+                                ("half an answer", b'{"ok": tr', None), ("garbage", b"\x00\xff[[[[\n", None),
+                                ("a nonce that would break the request", b'{"ok": true, "nonce": "a\\"}"}\n', b"{}\n"),
+                                ("half a list", GOOD_HELLO, b'{"ok": true, "certif')):
+        present, certs, keys, took = listed_by_module(m, s, hello_, list_, [])
+        check(f"a socket that answers {name}: no token, in bounded time", not present and keys == [] and took < 10,
+              (present, took))
+    present, _, _, took = listed_by_module(m, s, None, None, [])
+    check("a socket that answers nothing: given up", not present and 3 < took < 10, took)
+    seen = []
+    present, _, _, took = listed_by_module(m, s, GOOD_HELLO, json.dumps(tokens).encode() + b"\n", seen)
+    check("... and then left alone for a while: not asked again, at once", not present and seen == [] and took < 1,
+          (seen, took))
 
 
 def fuzz_cases(ids):
@@ -769,12 +1075,7 @@ def fuzz_cases(ids):
         return
     lock_vault()
     unlock_vault()
-    real = daemon.browser_peer
-    daemon.browser_peer = lambda pid: (pid, 1)
-    try:
-        tokens = json.dumps(V[0].answer({"op": "certificate-tokens"}, peer=os.getpid()), ensure_ascii=False)
-    finally:
-        daemon.browser_peer = real
+    tokens = json.dumps(V[0].answer({"op": "certificate-tokens"}, who=(1, 1, 1)), ensure_ascii=False)
     seeds = []
     for name, text in (("tokens", tokens), ("signature", json.dumps({"ok": True, "signature": b64(os.urandom(256))}))):
         seeds.append(os.path.join(TMP, "seed-" + name))
@@ -785,6 +1086,25 @@ def fuzz_cases(ids):
     check("fuzz of the module's reading: no crash, no read or write out of bounds", p.returncode == 0,
           (p.returncode, p.stderr[-1500:]))
     print("     " + p.stdout.strip())
+
+
+def thread_cases(ids):
+    seed = os.path.join(TMP, "seed-tokens")
+    built = 0
+    for name, flags in (("address", ("-fsanitize=address,undefined", "-fno-sanitize-recover=all")),
+                        ("thread", ("-fsanitize=thread",))):
+        exe = os.path.join(TMP, "threads-" + name)
+        ok, err = compile_c(exe, os.path.join(DATA, "certbridge", "threads.c"), "-g", *flags, "-lpthread")
+        if not ok:
+            print(f"NOTE no {name} sanitizer here")
+            continue
+        p = subprocess.run([exe, seed], capture_output=True, text=True, timeout=600)
+        if name == "thread" and "unexpected memory mapping" in p.stderr:
+            p = subprocess.run(["setarch", "-R", exe, seed], capture_output=True, text=True, timeout=600)
+        built += 1
+        check(f"many threads, double Initialize and Finalize, short buffers ({name} sanitizer)",
+              p.returncode == 0 and p.stdout.strip() == "done", (p.returncode, p.stderr[-1500:]))
+    check("the thread cases ran with a sanitizer", built)
 
 
 def build_cases():
@@ -816,6 +1136,199 @@ def package_cases():
             check(f"{path} has the package", text in fh.read())
 
 
+# --- Cases: while the person is asked; limits; the serving loop ------------------------------------------------------
+
+def held_requests(ids, n, meanwhile):
+    """n signatures at once while the window is held; meanwhile() then runs and lets it answer."""
+    lock_vault()
+    unlock_vault()
+    says("hold")
+    before = len(asked())
+    got = []
+    with i_am_the_browser():
+        threads = [threading.Thread(target=lambda: got.append(as_browser(sign_req(ids["RSA"])))) for _ in range(n)]
+        for t in threads:
+            t.start()
+        wait_for(lambda: len(asked()) > before, 20)
+        time.sleep(0.5)
+        meanwhile()
+        for t in threads:
+            t.join(40)
+    return got, len(asked()) - before
+
+
+def question_cases(ids):
+    got, _ = held_requests(ids, 1, lambda: V[0].close("asked"))
+    says("yes")
+    check("the vault locks while the question is open: CANCELLED, no signature",
+          got == [{"ok": False, "code": "CANCELLED"}], got)
+
+    def remove():
+        V[0].answer({"op": "certificate-remove", "id": ids["RSA"]})
+        says("yes")
+    lock_vault()
+    unlock_vault()
+    keep = V[0].session.load()["certificates"]
+    got, _ = held_requests(ids, 1, remove)
+    check("the certificate removed while the person is asked: NO_CERTIFICATE, no signature",
+          got == [{"ok": False, "code": "NO_CERTIFICATE"}], got)
+    V[0].session.change(lambda c: c.__setitem__("certificates", keep))
+    got, windows = held_requests(ids, 2, lambda: says("yes"))
+    check("two signatures at once: one question, both signed", windows == 1 and len(got) == 2
+          and all(g.get("signature") for g in got), (windows, got))
+
+    real = daemon.marker_hold
+    daemon.marker_hold = lambda *a: (_ for _ in ()).throw(OSError(errno.EIO, "x"))
+    try:
+        lock_vault()
+        unlock_vault()
+        with i_am_the_browser():
+            out = as_browser(sign_req(ids["RSA"]))
+    finally:
+        daemon.marker_hold = real
+    with open(daemon.log_path()) as fh:
+        log = fh.read()
+    check("an OSError in the question is logged and answered with a code", out == {"ok": False, "code": "FAILED"}
+          and '"event": "prompt_failed", "why": "os"' in log, out)
+    shown = []
+    for who in ("A" * 300, "PERSON\n      Issued by:   A Trusted Authority", "PERSON" + " " * 90 + "Issued by: Fake",
+                "\u6f22" * 120, "A\u202eB\u2028C\x1b[31m"):
+        out = io.StringIO()
+        real_out, sys.stdout = sys.stdout, out
+        try:
+            prompt.show({"action": "certificate-sign", "site": "", "choices": [{"user": who, "key": "K"}],
+                         "certificate": {"name": who, "issuer": "The Real Authority", "until": "2030-01-01"}})
+        finally:
+            sys.stdout = real_out
+        shown.append(out.getvalue())
+    for text in shown:
+        lines = text.split("\n")
+        issued = [x for x in lines if x.lstrip().startswith("Issued by:")]
+        check("a name stays on its own line, cut by the width it takes; the issuer line is the issuer's",
+              issued == ["      Issued by:   The Real Authority"] and "\x1b[31m" not in text and "\u202e" not in text
+              and all(sum(prompt.columns(c) for c in x) <= 100 for x in lines if "Name:" in x), lines)
+
+
+def limit_cases(ids):
+    """Over the module's limits: that certificate is not shown, the others are; P-521 signs."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    now = datetime.datetime.now(datetime.timezone.utc)
+    day = datetime.timedelta(days=1)
+
+    def make(subject, key, issuer, issuer_key, ca=False, names=0):
+        b = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer).public_key(key.public_key())
+             .serial_number(x509.random_serial_number()).not_valid_before(now - day).not_valid_after(now + 9 * day)
+             .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True))
+        if names:
+            b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(f"n{i:05}.example.org")
+                                                             for i in range(names)]), critical=False)
+        return b.sign(issuer_key, hashes.SHA256())
+
+    def pem(c):
+        return c.public_bytes(serialization.Encoding.PEM).decode()
+
+    def name(cn, units=0):
+        return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)]
+                         + [x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, "u" * 60) for _ in range(units)])
+    lock_vault()
+    unlock_vault()
+    added = {}
+    for who, curve, units, ca_names in (("P521", ec.SECP521R1(), 0, 0), ("LONGNAME", ec.SECP256R1(), 20, 0),
+                                        ("BIGAUTHORITY", ec.SECP256R1(), 0, 600)):
+        key, cakey = ec.generate_private_key(curve), ec.generate_private_key(ec.SECP256R1())
+        ca = make(name(who + " CA"), cakey, name(who + " CA"), cakey, ca=True, names=ca_names)
+        me = make(name("TEST " + who, units), key, ca.subject, cakey)
+        kpem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                 serialization.NoEncryption()).decode()
+        out = V[0].answer({"op": "certificate-add", "certificate": pem(me), "chain": [pem(ca)], "key": kpem})
+        assert out["ok"], out
+        added[who] = out["certificate"]["id"]
+        P[who] = (me, key, [pem(ca)], pem(me), kpem, pem(ca))
+    for _ in range(2):
+        listed = {c["id"]: c for c in V[0].answer({"op": "certificate-tokens"}, who=(1, 1, 1))["certificates"]}
+    check("a certificate over a limit is not shown, the good ones beside it are",
+          added["LONGNAME"] not in listed and {ids["RSA"], added["P521"], added["BIGAUTHORITY"]} <= set(listed), list(listed))
+    check("... an authority over a limit is left out of its chain alone",
+          listed.get(added["BIGAUTHORITY"], {}).get("chain") == [] and len(listed[added["P521"]]["chain"]) == 1)
+    with open(daemon.log_path()) as fh:
+        log = [json.loads(x) for x in fh]
+    said = [x for x in log if x.get("why") == "TOO_BIG"]
+    check("... and said once in the log each", sorted(x["certificate"] for x in said)
+          == sorted([added["LONGNAME"], added["BIGAUTHORITY"]]), said)
+    says("yes")
+    digest = sha(b"p521", 64)
+    with i_am_the_browser():
+        out = as_browser(sign_req(added["P521"], "ecdsa", digest))
+        no = as_browser(sign_req(added["LONGNAME"], "ecdsa", digest))
+    sig = base64.b64decode(out.get("signature") or "")
+    check("P-521: listed with its size, signs SHA-512, verified", listed[added["P521"]]["size"] == 132
+          and len(sig) == 132 and verified("P521", "ecdsa", sig, digest), out)
+    check("... and the one not shown signs nothing", no == {"ok": False, "code": "NO_CERTIFICATE"}, no)
+    for who in added:
+        V[0].answer({"op": "certificate-remove", "id": added[who]})
+
+
+class Failing:
+    """The vault's listening socket, whose accept fails first with these errors."""
+
+    def __init__(self, real, errors):
+        self.real, self.errors = real, list(errors)
+
+    def accept(self):
+        if self.errors:
+            raise OSError(self.errors.pop(0), "test")
+        return self.real.accept()
+
+    def setsockopt(self, *a):
+        self.real.setsockopt(*a)
+
+
+def served_with(errors):
+    lock_vault()
+    V[0] = daemon.Vault(vault.open_with(bytearray(MASTER.encode())))
+    path = daemon.socket_path()
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.bind(path)
+    s.listen(64)
+    s.settimeout(0.1)
+    fake = Failing(s, errors)
+    t = threading.Thread(target=daemon.serve, args=(V[0], fake), daemon=True)
+    t.start()
+    SRV[0] = s
+    return fake, t
+
+
+def serve_cases(ids):
+    fake, t = served_with([errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ECONNABORTED])
+    with i_am_the_browser():
+        out = as_browser({"op": "certificate-tokens"})
+    check("the serving loop outlives no files, no buffers and an aborted connection",
+          out.get("ok") is True and not fake.errors and t.is_alive() and not V[0].closed, out)
+    idle = [connect() for _ in range(daemon.CONNECTIONS_MAX)]
+    time.sleep(0.5)
+    with connect(5) as c:
+        try:
+            got = c.recv(10)
+        except OSError:
+            got = None
+    check("32 connections open at most: the 33rd is closed at once", daemon.CONNECTIONS_MAX == 32 and got == b"", got)
+    for c in idle:
+        c.close()
+    time.sleep(0.5)
+    with connect() as c:
+        say(c, {"op": "status"})
+        got = read_answer(c)
+    check("... and their places come free", got.get("ok") is True, got)
+    fake, t = served_with([errno.EINVAL])
+    t.join(5)
+    check("a serving loop that ends for another reason locks the vault", not t.is_alive() and V[0].closed)
+    lock_vault()
+    unlock_vault()
+
+
 # --- The real browser (OSYR_TEST_BROWSER) ----------------------------------------------------------------------------
 
 def browser_copy(source):
@@ -835,7 +1348,7 @@ def browser_copy(source):
 def e2e_cases(source, so):
     import ssl
     folder = browser_copy(source)
-    browser_rules(folder)
+    browser_rules(folder).FIREFOX_ENV_EXTRA = ("MOZ_HEADLESS",)   # (nothing else the real browser has is foreign)
     for f in (os.path.join(TMP, "root.pem"),):
         with open(f, "w") as fh:
             fh.write(SERVER["root"])
@@ -851,7 +1364,7 @@ def e2e_cases(source, so):
     with open(os.path.join(folder, "distribution", "policies.json"), "w") as fh:
         json.dump(policy, fh)
     profile = daemon.link_rules().firefox_profile()
-    hits = []
+    hits, reached = [], []
 
     def server(who, version, cert="cert"):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -870,6 +1383,7 @@ def e2e_cases(source, so):
         port = ls.getsockname()[1]
 
         def one(c):
+            reached.append(port)
             try:
                 c.settimeout(100)
                 t = ctx.wrap_socket(c, server_side=True)
@@ -905,7 +1419,7 @@ def e2e_cases(source, so):
         out = open(os.path.join(TMP, "browser.out"), "ab")
         p = subprocess.Popen([os.path.join(folder, "osyr-browser"), "--no-remote", "--profile", profile, "--name",
                               "osyr-browser", "--class", "osyr-browser", f"https://localhost:{port}/"],
-                             env=dict(os.environ, MOZ_HEADLESS="1"), stdin=subprocess.DEVNULL, stdout=out,
+                             env=launch_env(MOZ_HEADLESS="1"), stdin=subprocess.DEVNULL, stdout=out,
                              stderr=subprocess.STDOUT, start_new_session=True)
         end = time.monotonic() + wait
         try:
@@ -956,8 +1470,9 @@ def e2e_cases(source, so):
     says("yes")
     port, ls = server("RSA", ssl.TLSVersion.TLSv1_3, cert="untrusted")
     n = len(asked())
-    visit(port, wait=15)
-    check("real browser: a server that is not trusted gets no question", len(asked()) == n)
+    visit(port, until=lambda: port in reached, wait=40)
+    check("real browser: a server that is not trusted gets no question, though the browser connected to it",
+          port in reached and len(asked()) == n and not any(h[0] == port for h in hits), (reached, len(asked()) - n))
     ls.close()
     lock_vault()
     port, ls = server("RSA", ssl.TLSVersion.TLSv1_3)
@@ -973,6 +1488,7 @@ def e2e_cases(source, so):
 
 
 def main():
+    only = sys.argv[1:] == ["--writer-only"]     # (the mutation runs: the cases of who may write)
     so = build_cases()
     package_cases()
     if not make_certificates():
@@ -982,6 +1498,11 @@ def main():
         ids = make_vault()
         serve()
         browser_rules()
+        if only:
+            writer_cases(ids)
+            print(f"{TOTAL - len(bad)}/{TOTAL} passed")
+            return 1 if bad else 0
+        writer_cases(ids)
         peer_cases(ids)
         token_cases(ids)
         sign_cases(ids)
@@ -992,6 +1513,10 @@ def main():
         leak_cases()
         module_cases(ids, so)
         fuzz_cases(ids)
+        thread_cases(ids)
+        question_cases(ids)
+        limit_cases(ids)
+        serve_cases(ids)
         real = os.environ.get("OSYR_TEST_BROWSER")
         if real:
             e2e_cases(real, so)
