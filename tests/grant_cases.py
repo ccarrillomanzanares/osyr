@@ -562,6 +562,16 @@ for pid, want, label in ((101, "person", "the person's own `osyr` in a terminal"
 check("requester: another user", L2.requester(101, u + 1) == "assistant")
 check("is_chat: the chat, not one the assistant started, not another program", L2.is_chat(104) and not L2.is_chat(110)
       and not L2.is_chat(101))
+# (the chat and the vault make themselves not dumpable: the kernel hides their program and environment)
+proc(111, ["/usr/bin/osyr-chat"], ppid=100)
+PROCS[111].update(env=None, exe=None)
+proc(112, ["/usr/lib/osyr/osyr-vault"], tty=0)
+PROCS[112].update(env=None, exe=None)
+proc(113, ["/usr/bin/osyr", "browser", "read"], ppid=111)
+L2.environment = lambda pid: list(PROCS[pid]["env"]) if pid in PROCS and PROCS[pid]["env"] is not None else None
+check("not dumpable: the chat is still the chat, the vault the vault", L2.is_chat(111)
+      and L2.requester(112, u) == "vault" and L2.requester(111, u) == "assistant")
+check("not dumpable: what runs under the chat is still the assistant's", L2.requester(113, u) == "assistant")
 check("the marks cover what the app calls the assistant's", set(B.ASSISTANT_ENV) <= set(L2.ASSISTANT_MARKS))
 
 # --- the shell guard: a line that clears or forges the marks stays blocked (ruling 5) ---

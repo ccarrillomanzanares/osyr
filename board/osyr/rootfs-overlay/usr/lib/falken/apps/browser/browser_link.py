@@ -675,16 +675,19 @@ def marked(pid):
 
 
 def is_vault(pid):
-    """The vault's process: the system Python renamed to its own file (osyr/procname.py)."""
+    """The vault's process: the system Python renamed to its own file (osyr/procname.py). It makes itself not
+    dumpable (secure.py), so its program cannot be read, and then its name is all there is."""
     args = cmdline(pid)
-    return bool(args) and args[0] == os.fsencode(VAULT_FILE) and exe(pid) == os.path.realpath(PYTHON)
+    return bool(args) and args[0] == os.fsencode(VAULT_FILE) and exe(pid) in (None, os.path.realpath(PYTHON))
 
 
 def is_chat(pid):
     """The chat's process, the only one that asks the person and so the only one that makes a grant: osyr-chat, and
-    not a program the assistant started."""
-    return program_name(pid) == os.fsencode(CHAT_NAME) and exe(pid) == os.path.realpath(PYTHON) \
-        and marked(pid) is False
+    not a program the assistant started. The chat makes itself not dumpable (osyr/shell.py protect_self), so its
+    program and environment cannot be read from here: what cannot be read is not held against it, a mark that can be
+    read is."""
+    return program_name(pid) == os.fsencode(CHAT_NAME) and exe(pid) in (None, os.path.realpath(PYTHON)) \
+        and marked(pid) is not True
 
 
 def person_command(pid):
@@ -692,8 +695,11 @@ def person_command(pid):
     nor any process above it carries a mark of the assistant or is the chat. Anything unreadable: no."""
     if not tty_of(pid) or program_name(pid) != b"osyr":
         return False
-    for _ in range(DEPTH * 2):
-        if marked(pid) is not False or program_name(pid) == os.fsencode(CHAT_NAME):
+    for step in range(DEPTH * 2):
+        # (the command itself must be readable and clean; a parent whose environment the kernel hides, as a program
+        # with capabilities, is judged by its name alone)
+        m = marked(pid)
+        if m or (m is None and not step) or program_name(pid) == os.fsencode(CHAT_NAME):
             return False
         ps = proc_stat(pid)
         if ps is None:

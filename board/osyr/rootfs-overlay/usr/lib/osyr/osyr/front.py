@@ -866,8 +866,9 @@ def firefox_front(node, snapshot, run):
         return own_result("FRONT_NOT_ALLOWED", "firefox", "firefox"), "browser.tabs"
     test = node.get("test") is not None
     if data.get("engine") != "firefox" or now is None \
-            or (not test and (data.get("looked_pid") != snapshot.pid or not title_starts(now.get("title"),
-                                                                                         node.get("name")))):
+            or (not test and (data.get("looked_pid") != snapshot.pid
+                              or (not data.get("limited")   # (no yes to see the list: no title to compare here; the
+                                  and not title_starts(now.get("title"), node.get("name"))))):   # read's own is)
         return own_result("FRONT_MISMATCH", "firefox", "firefox"), "browser.tabs"
     res = run(["browser", "read"])
     if not passed_through(res) and isinstance(res, dict) and res.get("ok") and not test:
