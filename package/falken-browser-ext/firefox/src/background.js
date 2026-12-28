@@ -335,6 +335,8 @@ function connectHost() {
   port.onMessage.addListener(msg => { onHost(msg); });
   port.onDisconnect.addListener(() => {
     if (native === port) native = null;
+    // (the link's grants went with the host: the pages the reader was put into go too)
+    for (const tabId of new Set([...grants.keys(), ...fills.keys(), ...tabsDocs.keys()])) retire(tabId);
     setTimeout(connectHost, retry);
     retry = Math.min(retry * 2, RETRY_MAX);
   });
