@@ -15,6 +15,8 @@ ConditionPathExists=/etc/osyr/install.conf
 # a start timeout. A failed confirm still leaves the unit failed (the report lists it).
 Type=exec
 ExecStart=/usr/bin/osyr update image confirm
+# Once the check is over: what the previous version still needed goes, if this one is the kept one (the unit looks)
+ExecStopPost=-/usr/bin/systemctl start --no-block osyr-old-firefox.service
 
 [Install]
 WantedBy=multi-user.target

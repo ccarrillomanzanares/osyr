@@ -1,7 +1,7 @@
 # OSYR Browser
 
-OSYR's browser, built by us from the source of Mozilla's Firefox ESR, under our own name. Not a Buildroot package
-yet: this folder is the recipe, and putting the result into the image is a separate step.
+OSYR's browser, built by us from the source of Mozilla's Firefox ESR, under our own name. This folder is the recipe;
+`package/osyr-browser` puts its result (a tarball pinned by hash) into the image.
 
 It is based on Mozilla Firefox ESR source code. It is not associated with or endorsed by Mozilla, and it carries no
 Mozilla name or logo as its own (what is left of them is listed below).
@@ -58,14 +58,13 @@ about a year).
 
 ### The key
 
-`keys/mozilla-release-key.asc` is a copy of the file OSYR's updater of the other browser already ships
-(`board/osyr/rootfs-overlay/usr/share/osyr/firefox/mozilla-release-key.asc`), itself the `KEY` file of
+`keys/mozilla-release-key.asc` is a copy of the `KEY` file of
 <https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/KEY>, downloaded on 20 December 2026. "Mozilla Software
 Releases <release@mozilla.com>", primary key fingerprint
 
     14F2 6682 D091 6CDD 81E3  7B6D 61B7 B526 D98F 0353
 
-pinned in `inside.sh` (the same as `PINNED` in `osyr/firefox_update.py`). The release's own `KEY` is imported on top
+pinned in `inside.sh`. The release's own `KEY` is imported on top
 only to learn new signing subkeys: a signature counts only if the pinned primary key certifies the key that made it.
 A new primary key stops the build.
 

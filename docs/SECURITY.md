@@ -2975,9 +2975,13 @@ started (never by a window rule: any program can take an app id).
 camera through PipeWire (to be measured), web notifications through the desktop's (no libnotify in the image), the
 personal certificates (those sites stay in the Falken browser).
 
-**Left from v0.76.0.** The downloaded copy in `/home/.osyr/firefox` and its account `osyr-firefox` stay: the previous
-system slot needs them if the computer goes back. This system neither reads nor runs that copy, and its updater, timer
-and sudo rule are gone. **Removing the folder is not written yet** (plan 1.6).
+**Left from v0.76.0.** This system neither reads nor runs the downloaded copy in `/home/.osyr/firefox`, and its updater,
+timer and sudo rule are gone. The folder stays while this version is on trial (the previous system slot needs it if the
+computer goes back). Once the version is kept, `osyr-old-firefox.service` (root, started when `osyr-boot-ok` ends; no
+network, `NoNewPrivileges`) removes exactly that folder (`osyr/oldfirefox.py`): every folder on the way opened from the
+one above with no link followed and root's and writable by nobody else, the folder itself a real one of root's or
+`osyr-firefox`'s, nothing mounted on or under it; links inside are removed, never followed. It says in the update log
+what it freed, or why it did not. The account `osyr-firefox` stays.
 
 **Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
 Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser

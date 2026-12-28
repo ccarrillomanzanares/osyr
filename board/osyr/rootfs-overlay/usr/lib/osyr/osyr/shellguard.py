@@ -5580,7 +5580,7 @@ def classify_simple(c, cwd, home):
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()
-    if prog in ("falken-tabs", "falken-tabbar") or TABS_OWN.search(raw):
+    if prog in ("falken-tabs", "falken-tabbar", "osyr-tabkey") or TABS_OWN.search(raw):
         # The browser's tab bar and its strip (pinned tabs, tabs not loaded) are the person's own, their clicks and
         # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9). Its own
         # text: no training example has this command (the sealed test lists it as a deliberate difference)

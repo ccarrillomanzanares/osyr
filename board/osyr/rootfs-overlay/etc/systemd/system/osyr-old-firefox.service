@@ -1,0 +1,18 @@
+[Unit]
+Description=OSYR: remove the old downloaded copy of Firefox, once this version is kept
+Documentation=file:/usr/lib/osyr/osyr/oldfirefox.py
+# Started by osyr-boot-ok.service when its check ends; the program looks for itself whether this version is kept.
+ConditionPathExists=/etc/osyr/install.conf
+ConditionPathIsDirectory=/home/.osyr/firefox
+RequiresMountsFor=/home
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-old-firefox
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

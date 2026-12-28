@@ -6,6 +6,7 @@ outputs of the real readelf on the real tarball (tests/osyr_browser_readelf/). N
 Run: python3 tests/osyr_browser_pkg_cases.py
 """
 import glob
+import hashlib
 import importlib.util
 import json
 import os
@@ -342,7 +343,49 @@ def tree_cases():
     check("no package string has a quote", not bad, bad)
 
 
+def publish_cases():
+    """scripts/publish.sh's browser_publish, its function alone, with a pretend sudo (nothing) and curl (the file)."""
+    text = open(os.path.join(ROOT, "scripts", "publish.sh")).read()
+    fn = re.search(r"^browser_publish\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    img = text[text.index("\nimg)\n"):text.index("\nmanifest)\n")]
+    check("publish: the browser goes up once signed, before the image",
+          img.index("manifest_build") < img.index("browser_publish") < img.index('publish "$upd"'))
+    with tempfile.TemporaryDirectory() as d:
+        root, rel, dl, stubs = (os.path.join(d, x) for x in ("root", "releases", "dl", "stubs"))
+        names = ["osyr-browser-1.2esr-3.tar.xz", "osyr-browser-1.2esr-3.json"]
+        for n in names:
+            write(os.path.join(dl, n), f"contents of {n}")
+        write(f"{root}/package/osyr-browser/osyr-browser.mk",
+              "OSYR_BROWSER_MOZILLA_VERSION = 1.2esr\nOSYR_BROWSER_RELEASE = 3\n")
+        sums = "".join(f"sha256  {hashlib.sha256(open(os.path.join(dl, n), 'rb').read()).hexdigest()}  {n}\n"
+                       for n in names)
+        write(f"{root}/package/osyr-browser/osyr-browser.hash", "# pinned\n" + sums)
+        os.makedirs(rel)
+        write(f"{stubs}/sudo", '#!/bin/sh\nexec "$@"\n', 0o755)
+        write(f"{stubs}/curl", '#!/bin/sh\nfor a; do u=$a; done\ncat "$RELEASES/${u#https://x/}"\n', 0o755)
+
+        def run():
+            return subprocess.run(["sh", "-c", "set -e\n" + fn + "browser_publish\necho END"], capture_output=True,
+                                  text=True, env={"PATH": stubs + ":" + os.environ["PATH"], "ROOT": root,
+                                                  "RELEASES": rel, "URL": "https://x", "OSYR_BROWSER_DL": dl})
+        p = run()
+        check("publish: both files", p.returncode == 0 and sorted(os.listdir(f"{rel}/browser")) == sorted(names),
+              p.stdout + p.stderr)
+        p = run()
+        check("publish: again is fine", p.returncode == 0 and "END" in p.stdout, p.stderr)
+        write(f"{rel}/browser/{names[1]}", "another")
+        p = run()
+        check("publish: a published name never changes", p.returncode != 0 and "another file" in p.stderr
+              and open(f"{rel}/browser/{names[1]}").read() == "another", p.stderr)
+        shutil.rmtree(f"{rel}/browser")
+        write(os.path.join(dl, names[1]), "not the pinned one")
+        p = run()
+        check("publish: only the pinned files, and nothing if one is not", p.returncode != 0
+              and not os.path.exists(f"{rel}/browser"), p.stdout + p.stderr)
+
+
 def main():
+    publish_cases()
     check_cases()
     real_readelf_cases()
     strip_cases()

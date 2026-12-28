@@ -1,0 +1,12 @@
+#!/usr/bin/python3 -I
+"""OSYR — Super+Left and Super+Right (sway config). osyr/tabkey.py says what they do.
+
+    osyr-tabkey left|right
+"""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import tabkey  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(tabkey.main(sys.argv[1:]))

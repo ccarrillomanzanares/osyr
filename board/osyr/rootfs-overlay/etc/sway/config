@@ -94,12 +94,13 @@ bindsym $mod+h focus left
 bindsym $mod+j focus down
 bindsym $mod+k focus up
 bindsym $mod+l focus right
-# On a browser window Super+Left and Super+Right change tab (at the first and the last tab, and on any other window,
-# they move the focus as before); if falken-tabbar is not there or fails, plain focus
-bindsym $mod+Left exec falken-tabbar --send left || swaymsg focus left
+# On a browser window Super+Left and Super+Right change tab (osyr/tabkey.py). OSYR Browser goes round at its first and
+# last tab; on the Falken browser's first and last, and on any other window, they move the focus as before. If the
+# helper cannot run, plain focus
+bindsym $mod+Left exec /usr/lib/osyr/osyr-tabkey left || swaymsg focus left
 bindsym $mod+Down focus down
 bindsym $mod+Up focus up
-bindsym $mod+Right exec falken-tabbar --send right || swaymsg focus right
+bindsym $mod+Right exec /usr/lib/osyr/osyr-tabkey right || swaymsg focus right
 bindsym $mod+Shift+h move left
 bindsym $mod+Shift+j move down
 bindsym $mod+Shift+k move up

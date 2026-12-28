@@ -180,12 +180,14 @@ of it; `tests/vm-checks.sh` is unverified; nothing was tried on a real machine.*
 | 1.4 `release.json`, "old" after 35 days, `osyr update browser status\|notice` | Done in code (the notice says "If OSYR offers a new version...", without looking at the last OSYR check) |
 | 1.5 Settings, extension, languages, no keys | Done in recipe and policy file; in an image **[not confirmed]** |
 | 1.6 Same profile, old extension copy removed, newer-major refusal | Done in code. A profile of Mozilla's build opened by ours was tried by the recipe's `profile_compat.py` (README), not on a device |
-| 1.6 Removing `/home/.osyr/firefox` after the new version is kept | **Not done** |
+| 1.6 Removing `/home/.osyr/firefox` after the new version is kept | Done in code (`osyr-old-firefox.service`); not run on a device |
 | 1.7 Updater, timer, units, sudo rule, `share/osyr/firefox`, `now`/`rollback` retired | Done in code (the account stays, as planned) |
-| 1.8 Upload of the browser's files by `scripts/publish.sh` | **Not done** |
+| 1.8 Upload of the browser's files by `scripts/publish.sh` | Done in code (`browser_publish`); not run |
 | 1.8 VM section `[other-browser]` rewritten | Written, not run |
 
-Of stage 2, only "reopen windows by default" (with `reopens()` turned round) is done. Stages 3 to 6 are not done.
+Of stage 2, "reopen windows by default" (with `reopens()` turned round) and Super+Left/Right (`lib/tabkey.py`; the
+browser goes round at its first and last tab) are done; `PAGE_NOT_READABLE` and Super+P without the switch are not.
+Stages 3 to 6 are not done.
 
 ### Stage 0. Check what already ships, on a real laptop (no code)
 
@@ -607,7 +609,7 @@ The questions as they were put (where the planning pass had a proposal it is wri
   (`ccmai.org/osyr/releases/browser`); without it nobody else can build the image.
 - **MPL source notice:** `SOURCE.txt` names Mozilla's source and our recipe at `recipe_commit`; check that this commit
   is public when the image is published. The help does not name the source yet, though 1.1 says it will.
-- **Removal of `/home/.osyr/firefox`** after the new version is kept (1.6): not written.
+- **Removal of `/home/.osyr/firefox`** after the new version is kept (1.6): written, not tried on a device.
 - **PGO/LTO: not measured** (a whole PGO build has not been run).
 - Later, not in this plan: the assistant's optional container space, the history
   for the assistant (decided, not yet scheduled).

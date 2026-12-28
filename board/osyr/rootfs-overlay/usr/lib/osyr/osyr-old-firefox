@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""OSYR — removes the old downloaded copy of Firefox once the new version is kept (osyr/oldfirefox.py)."""
+import sys
+
+sys.path.insert(0, "/usr/lib/osyr")
+from osyr import oldfirefox  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(oldfirefox.main())

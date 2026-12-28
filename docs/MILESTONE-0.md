@@ -4323,5 +4323,10 @@ booted, `tests/vm-checks.sh` has not been run on it, and nothing was tried on a 
 - **System:** launcher and link trust the one folder of root's; policies in `/etc/osyr-browser/`; the updater, its
   timer, account units and sudo rule are gone; `osyr update browser status|notice`; old after 35 days; same profile.
 - Cases in `tests/otherbrowser_cases.py`, `tests/osyr_browser_pkg_cases.py` and others (stand-ins).
-- **Owed:** the licence file and libonnxruntime's RUNPATH in the recipe; the upload of the browser's files by
-  `publish.sh`; removing `/home/.osyr/firefox`; the Sunday build of the browser; stages 2 to 6 (cog is still in).
+- **Added after (tests with stand-ins only):** Super+Left/Right change tab in OSYR Browser (`osyr/tabkey.py`);
+  `/home/.osyr/firefox` removed once the version is kept (`osyr/oldfirefox.py`); `publish.sh` uploads the browser's
+  pinned files. Tabs not coming back after a power-off in v0.76.0: nothing turned Firefox's "reopen" setting on; the
+  build's default does.
+- **Owed:** the licence file and libonnxruntime's RUNPATH in the recipe; the Sunday build of the browser; the rest of
+  stage 2 and stages 3 to 6 (cog is still in). To try on a laptop: log-out, power-off and restart with two windows and
+  several tabs; Super+Left/Right with Super held.

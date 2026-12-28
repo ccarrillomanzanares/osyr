@@ -314,6 +314,9 @@ def profile_cases(tmp):
         p = tempfile.mkdtemp(dir=tmp)
         open(os.path.join(p, "prefs.js"), "w").write('user_pref("browser.startup.homepage", "x");\n')
         check("reopens-other-prefs", ob.reopens(p))
+        # "no line" means yes only because the build's default is 3
+        brand = os.path.join(ROOT, "browser-build", "branding", "osyr", "pref", "firefox-branding.js")
+        check("reopens-default-is-the-builds", 'pref("browser.startup.page", 3);' in read(brand))
     finally:
         os.environ.pop("XDG_STATE_HOME", None)
 
@@ -708,8 +711,9 @@ esac
         n[0] += 1
         fd = os.path.join(d, f"run{n[0]}")
         os.makedirs(fd)
+        # reopen None: the build's default, which the browser does not write down
         open(os.path.join(profile, "prefs.js"), "w").write(
-            f'user_pref("browser.startup.page", {3 if reopen else 1});\n')
+            "" if reopen is None else f'user_pref("browser.startup.page", {3 if reopen else 1});\n')
         for k in ("FOX_STUCK", "FOX_GONE", "FOX_SAVES", "FOX_SLOW", "FOX_HANGS"):
             os.environ.pop(k, None)
         os.environ.update(env, FOX_DIR=fd)
@@ -741,6 +745,13 @@ esac
         r, rc, left, tr, asked = run("ok", reopen=False, FOX_STUCK="1")
         check("quit-stuck-not-reopening-asked-twice", r["code"] == "TERMINATED" and asked.count("kill") == 2
               and 1.4 <= r["s"] < 3, (r, asked))
+        # by default and when chosen alike: asked once, the save kept for after SIGTERM; turned off: asked twice
+        for label, value in (("default", None), ("chosen", True)):
+            r, rc, left, tr, asked = run("ok", reopen=value, FOX_STUCK="1")
+            check(f"quit-reopens-{label}", tr["reopens"] is True and asked.count("kill") == 1
+                  and tr["saved_age"] is None, (tr, asked))
+        r, rc, left, tr, asked = run("good", reopen=False)
+        check("quit-turned-off-closes-windows", tr["reopens"] is False and r["code"] == "OK", tr)
         # windows that go on closing, slower in all than STUCK, are let work
         r, rc, left, tr, asked = run("slow", FOX_SLOW="1")
         check("quit-slow-not-signalled", r["code"] == "OK" and rc == 0 and "term" not in left and r["s"] > 1.5, (r, rc, left, tr))
@@ -768,6 +779,9 @@ esac
         open(final, "w").close()
         check("put-back-not-over-a-final-state", not ob.put_back(profile, every) and open(sav, "rb").read() != every)
         os.unlink(final)
+        save(every)
+        r, rc, left, tr, asked = run("ok", reopen=None, FOX_STUCK="1", FOX_SAVES=sav)
+        check("quit-default-puts-back", tr["put_back"] is True and open(sav, "rb").read() == every, tr)
         save(b"not a save")
         check("saved-windows-only-its-format", ob.saved_windows(profile) == (None, None))
         os.unlink(sav)

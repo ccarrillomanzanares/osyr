@@ -1116,7 +1116,7 @@ def image():
           "places its engine's window, by pid; the bar starts with the session; the keys", "falken-browser" not in
           "".join(l for l in sway.splitlines(True) if not l.lstrip().startswith("#"))
           and "exec /usr/lib/osyr/osyr-tabbar" in sway
-          and "bindsym $mod+Left exec falken-tabbar --send left || swaymsg focus left" in sway
+          and "bindsym $mod+Left exec /usr/lib/osyr/osyr-tabkey left || swaymsg focus left" in sway
           and "bindsym $mod+Shift+o exec falken-tabbar --send address" in sway
           and "bindsym $mod+Shift+p exec falken-tabbar --send pin" in sway)
     prompt_path = os.path.join(OVERLAY, "bin", "osyr-web-prompt")
