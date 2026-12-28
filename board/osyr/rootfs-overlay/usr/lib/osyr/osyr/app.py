@@ -86,6 +86,7 @@ def binary(app):
 # models who say "Firefox" found nothing: a web search for the word and "is it installed?" through `which firefox`
 # (21 Dec 2026, the first day of v0.69.0). What they say for it, as found by said_other_browser().
 OTHER_BROWSER_ID = "osyr-browser"
+ENDING_WAIT = 15.0   # stop(): the most it waits for the browser to end once its windows are gone
 OTHER_BROWSER_SAID = {"other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
                       "anderer browser", "altro browser", "second browser", "segundo navegador",
                       "osyr browser", "navegador osyr"}
@@ -177,6 +178,14 @@ def pids(app, in_box=None, mine=None):
     name = binary(app)
     if not name:
         return []
+    if app["id"] == OTHER_BROWSER_ID and app["where"] == "system":
+        # (its entry names the launcher, whose process is gone once the browser runs: the launcher says which it is)
+        try:
+            from . import other_browser
+            pid = other_browser.running_pid()
+        except Exception:  # noqa: BLE001 (not known: as when it does not run)
+            pid = None
+        return [pid] if pid else []
     in_box = box_processes() if in_box is None else in_box
     if app["where"] == "box":
         return [pid for pid, comm in in_box if comm == name[:15]]
@@ -1098,6 +1107,11 @@ def stop(args):
         sway(f"[con_id={con}]", "kill")
     if cons:
         time.sleep(1.5)
+        left = pids(app)
+    # the browser, its windows gone, goes on writing what it brings back next time: waited for, never cut short
+    end = time.monotonic() + ENDING_WAIT
+    while cons and left and app["id"] == OTHER_BROWSER_ID and not windows(app) and time.monotonic() < end:
+        time.sleep(0.5)
         left = pids(app)
     if left and (args.force or not cons):
         for pid in left:  # (the box's programs run as the user: they are stopped like any other)
