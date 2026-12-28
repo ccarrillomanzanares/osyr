@@ -3078,7 +3078,8 @@ what it freed, or why it did not. The account `osyr-firefox` stays.
 - **The vault** is the process listening on the vault's own socket. It gets only the tab in front, by its site.
 - **The link refuses** every read, action and tab operation without a grant (`pages`, `ask`, `firefox`; cog's pages too
   where the image has no browser); opening an address needs none. A command the person types in the foreground of a
-  terminal needs none either. The guard blocks lines that run `osyr` under a program outside the fence or a terminal of
+  terminal needs none either: the one that asks is that `osyr` or the application it started for it, every process
+  between them the system's Python running a program of the image, unmarked and in that foreground. The guard blocks lines that run `osyr` under a program outside the fence or a terminal of
   their own, or that set or clear the assistant's marks.
 - **The extension** declares no content script: it injects one into a tab only after a grant, or for the vault's fill;
   a new link makes it drop them all.
