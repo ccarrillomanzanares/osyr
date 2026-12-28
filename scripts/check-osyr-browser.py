@@ -248,9 +248,10 @@ def parts(target):
     for f in ("osyr-browser", "osyr-browser-bin", "libxul.so", "omni.ja", "browser/omni.ja"):
         if not os.path.isfile(os.path.join(target, APP, f)):
             errors.append(f"/{APP}/{f} is missing")
-    link = os.path.join(target, "usr/bin/osyr-browser")
-    if not (os.path.islink(link) and os.readlink(link) == "../lib/osyr-browser/osyr-browser"):
-        errors.append("/usr/bin/osyr-browser is not the link to ../lib/osyr-browser/osyr-browser")
+    if os.path.lexists(os.path.join(target, "usr/bin/osyr-browser")):
+        errors.append("/usr/bin/osyr-browser is there: the browser is started only by its launcher")
+    if os.path.lexists(os.path.join(target, "usr/share/osyr/firefox")):
+        errors.append("/usr/share/osyr/firefox is there: the extension is in the browser's folder only")
 
     release = read_json(target, "usr/share/osyr/browser/release.json", errors)
     app = read_ini(target, f"{APP}/application.ini", "App", errors)

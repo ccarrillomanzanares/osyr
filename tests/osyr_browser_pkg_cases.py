@@ -98,7 +98,6 @@ def rest_of_the_target(t):
     for lib in ("libEGL.so.1", "libpulse.so.0", "libavcodec.so.60"):
         elf(os.path.join(t, "usr/lib", lib))
     os.makedirs(os.path.join(t, "usr/bin"), exist_ok=True)
-    os.symlink("../lib/osyr-browser/osyr-browser", os.path.join(t, "usr/bin/osyr-browser"))
     write(os.path.join(t, "usr/share/osyr/browser/release.json"), json.dumps(RELEASE))
     for rel in ("etc/osyr-browser/policies/policies.json",
                 "usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json",
@@ -203,6 +202,10 @@ def check_cases():
          edit("usr/share/osyr/browser/release.json", "153.9.0esr", "153.8.0esr"), "the program is"),
         ("another build id", edit(f"{APP}/application.ini", "005715", "000000"), "the program is"),
         ("no policy file", remove("etc/osyr-browser/policies/policies.json"), "policies.json"),
+        ("a link in usr/bin", lambda t, *_: os.symlink("../lib/osyr-browser/osyr-browser",
+                                                      os.path.join(t, "usr/bin/osyr-browser")), "only by its launcher"),
+        ("a copy of the XPI for Mozilla's program",
+         lambda t, *_: xpi_at(os.path.join(t, "usr/share/osyr/firefox/falken-browser.xpi")), "folder only"),
         ("developer tools on", edit("etc/osyr-browser/policies/policies.json", '"DisableDeveloperTools": true',
                                     '"DisableDeveloperTools": false'), "DisableDeveloperTools"),
     ]
@@ -308,6 +311,8 @@ def post_build_cases():
         shutil.copy2(readelf, os.path.join(tmp, "host/bin/x86_64-linux-readelf"))
         write(os.path.join(tmp, "config"), "BR2_PACKAGE_OSYR_BROWSER=y\n")
         write(os.path.join(t, APP, "old-version.so"), "left over")
+        os.symlink("../lib/osyr-browser/osyr-browser", os.path.join(t, "usr/bin/osyr-browser"))
+        xpi_at(os.path.join(t, "usr/share/osyr/firefox/falken-browser.xpi"))
         with open(os.path.join(t, APP, "libown.so"), "ab") as fh:
             fh.write(b"rewritten")
         env = {**os.environ, "BR2_CONFIG": os.path.join(tmp, "config"), "BUILD_DIR": build, "TARGET_DIR": t,
@@ -323,13 +328,7 @@ def post_build_cases():
 
 
 def tree_cases():
-    with open(os.path.join(OVERLAY, "etc/firefox/policies/policies.json")) as fh:
-        old = json.load(fh)["policies"]
-    with open(os.path.join(OVERLAY, "etc/osyr-browser/policies/policies.json")) as fh:
-        new = json.load(fh)["policies"]
-    old["ExtensionSettings"].pop(EXT_ID)
-    old["Preferences"].pop("xpinstall.signatures.required")
-    check("the policy file is the old one without our extension and the signature switch", new == old)
+    check("no policy of Mozilla's program is left", not os.path.exists(os.path.join(OVERLAY, "etc/firefox")))
     with open(os.path.join(ROOT, "configs/osyr_x86_64_defconfig")) as fh:
         conf = fh.read()
     check("the defconfig has both packages and keeps cog",

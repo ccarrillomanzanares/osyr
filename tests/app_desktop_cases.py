@@ -323,6 +323,34 @@ def cases_chat_front():
     check("front: OSYR's own window is not moved", not r.ok and r.code == "APP_OWN_WINDOW" and not SWAY.sent, r.as_dict())
 
 
+def cases_image_browser_names():
+    """The name `app list` prints ("OSYR Browser") means the image's browser when the image has it; the Falken words
+    stay OSYR's own."""
+    kept = app.firefox_is_browser
+    try:
+        app.firefox_is_browser = lambda: True
+        for name in ("OSYR Browser", "osyr browser", "the osyr browser", "OSYR's browser"):
+            desk()
+            RUNNING["osyr-browser"] = [FX_PID]
+            SWAY.add(FX_PID, "osyr-browser", "4")
+            r = app.where(A(app=name.split()))
+            check(f"where {name} = the image's browser", r.ok and r.data.get("id") == "osyr-browser"
+                  and r.data.get("desktop") == "4", r.as_dict())
+            r = app.move(A(words=name.split() + ["3"]))
+            check(f"move {name} moves the image's browser", r.ok and r.data.get("id") == "osyr-browser"
+                  and r.data.get("desktop") == "3", r.as_dict())
+        r = app.where(A(app=["falken", "browser"]))
+        check("where falken browser = the Falken browser", r.ok and r.data.get("id") == "browser"
+              and r.data.get("desktop") == "2", r.as_dict())
+        app.firefox_is_browser = lambda: False
+        r = app.where(A(app=["the", "osyr", "browser"]))
+        check("where the osyr browser, image without it = the Falken browser",
+              r.ok and r.data.get("id") == "browser", r.as_dict())
+    finally:
+        app.firefox_is_browser = kept
+        RUNNING.pop("osyr-browser", None)
+
+
 def cases_where():
     desk()
     RUNNING["osyr-browser"] = [FX_PID]
@@ -1040,7 +1068,7 @@ def cases_falken():
 
 def main():
     try:
-        for fn in (cases_target, cases_split, cases_move, cases_stuck, cases_refusals, cases_chat_front, cases_where,
+        for fn in (cases_target, cases_split, cases_move, cases_stuck, cases_refusals, cases_chat_front, cases_where, cases_image_browser_names,
                    cases_run, cases_review_run, cases_review_launcher, cases_review_front, cases_rereview, cases_review_browser,
                    cases_review_said, cases_review_place, cases_trace, cases_double, cases_falken, cases_two_words):
             try:

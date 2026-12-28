@@ -106,7 +106,7 @@ def find(name):
     """The application the person means: by id, by name, or the only one that contains the words. "Firefox" and the
     like mean the Other browser (after an exact id, so that `osyr app run firefox-esr` still opens one of the box)."""
     apps, low = all_apps(), name.strip().lower()
-    if said_other_browser(name) and not any(a["id"].lower() == low for a in apps):
+    if (said_other_browser(name) or said_image_browser(name)) and not any(a["id"].lower() == low for a in apps):
         hit = [a for a in apps if a["id"] == OTHER_BROWSER_ID]
         if hit:
             return hit[0], []
@@ -433,7 +433,7 @@ def name_in_words(args):
     for n in range(len(files), 0, -1):
         name = " ".join([args.app, *files[:n]])
         low = name.strip().lower()
-        if said_browser(name) or said_other_browser(name):
+        if said_browser(name) or said_other_browser(name) or said_image_browser(name):
             hit = True
         else:
             apps = apps if apps is not None else all_apps()
@@ -709,7 +709,9 @@ THIS_WORDS = {"this window", "esta ventana"}
 BROWSER_WORDS = {"browser", "the browser", "web browser", "the web browser", "navegador", "el navegador",
                  "navegador web", "o navegador", "navigateur", "le navigateur", "il browser", "der browser",
                  "den browser", "el navegador web"}
-OWN_BROWSER_WORDS = {"osyr browser", "osyr's browser", "falken browser", "the osyr browser", "the falken browser"}
+# (the name `app list` prints for the image's browser: it means that one whenever the image has it)
+NAMED_BROWSER_WORDS = {"osyr browser", "osyr's browser", "the osyr browser"}
+OWN_BROWSER_WORDS = NAMED_BROWSER_WORDS | {"falken browser", "the falken browser"}
 BROWSER_DESKTOP = "2"      # the Falken browser's tabs and tab bar live there (etc/sway/config, apps/browser)
 FRONT_ENV = "OSYR_FRONT_WINDOW"   # set by osyr-chat for each `osyr app` call: the window frozen when the request began
 
@@ -718,6 +720,11 @@ def said_browser(word):
     """Is this "the browser" (BROWSER_WORDS) and not the id of an installed program?"""
     low = " ".join(str(word or "").split()).lower()
     return low in BROWSER_WORDS and not any(a["id"].lower() == low for a in all_apps())
+
+
+def said_image_browser(word):
+    """Is this the browser of the image by its name (NAMED_BROWSER_WORDS), and the image has it?"""
+    return " ".join(str(word or "").split()).lower() in NAMED_BROWSER_WORDS and firefox_is_browser()
 
 
 def firefox_is_browser():
@@ -844,7 +851,7 @@ def who(view, said):
         else:
             name = info.get("app") or "The window in front"
         return {"id": "front", "name": name, "kind": "front"}, [n]
-    if said_browser(low) and browser_meant(view) == "other":
+    if said_browser(low) and browser_meant(view) == "other" or said_image_browser(low):
         low = word = OTHER_BROWSER_ID
     elif said_browser(low) or low in OWN_BROWSER_WORDS:
         nodes = browser_windows(view)

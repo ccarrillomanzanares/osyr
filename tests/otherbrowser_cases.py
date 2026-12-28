@@ -146,11 +146,15 @@ def condition_cases(tmp):
     try:
         for label, now, want in (("new", signed + day_, "ok"), ("35-days", signed + 35 * day_, "ok"),
                                  ("after-35-days", signed + 35 * day_ + 1, "late"),
-                                 ("clock-behind", signed - 400 * day_, "ok")):
+                                 ("signed-a-day-ahead", signed - day_, "ok")):
             ob.today = lambda now=now: now
             c = ob.condition("153.9.0", info)
             check(f"condition-{label}", c["state"] == want and c.get("why") == ("old-release" if want == "late"
                                                                               else None), c)
+        for label, now in (("signed-after-today", signed - day_ - 1), ("clock-far-behind", signed - 400 * day_)):
+            ob.today = lambda now=now: now
+            c = ob.condition("153.9.0", info)
+            check(f"condition-{label}", c["state"] == "late" and c["why"] == "unknown-age" and c["signed"] is None, c)
         ob.today = lambda: signed + day_
         for label, bad in (("no-file", {}), ("no-date", {"version": "153.9.0esr"}),
                            ("bad-date", dict(info, mozilla_signature_date="yesterday")),
@@ -615,12 +619,10 @@ def zones_cases():
 # --- the policies, the image's files, the docs ----------------------------------------------------------------
 
 def policy_cases():
-    """The browser reads /etc/osyr-browser/policies (another change adds the file)."""
+    """The browser reads /etc/osyr-browser/policies."""
     path = os.path.join(OVERLAY, "etc", "osyr-browser", "policies", "policies.json")
     check("no-mozilla-policies", not os.path.exists(os.path.join(OVERLAY, "etc", "firefox")))
-    if not os.path.exists(path):
-        print("SKIP policy cases: etc/osyr-browser/policies/policies.json is not in this tree yet")
-        return
+    check("policy-file", os.path.isfile(path), path)
     p = json.load(open(path))["policies"]
     for k, v in {"DisableAccounts": True, "PasswordManagerEnabled": False, "OfferToSaveLogins": False,
                  "DisableDeveloperTools": True}.items():
@@ -975,8 +977,18 @@ def browser_cases(tmp):
         os.environ.update(WAYLAND_DISPLAY="wayland-x", XDG_STATE_HOME=state)
         os.environ.pop("OSYR_CHAT_SESSION", None)
 
+        def none_in_image():
+            raise ob.Refused("NOT_INSTALLED", "not in this image")
+        ob.installed, kept_installed = none_in_image, ob.installed
         rc = ob.launch(["--link", "https://example.org/"])
-        check("link-not-installed-nothing", rc == 1 and not said and not started, (rc, said))
+        check("link-not-installed-to-falken", rc == 0 and not said and not started and len(copied) == 1
+              and copied[0][0] == ["osyr", "browser", "open", "--target=https://example.org/", "--new-tab"],
+              (rc, said, copied))
+        check("link-not-installed-bad-address", ob.launch(["--link", "file:///etc/passwd"]) == 1 and len(copied) == 1,
+              copied)
+        ob.installed = kept_installed
+        copied.clear()
+        said.clear()
         world.update(browser="firefox", running=4242)
         rc = ob.launch(["--open", "https://example.org/"])
         check("open-running-not-served", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]

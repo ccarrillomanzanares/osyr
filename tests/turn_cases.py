@@ -1768,7 +1768,7 @@ def model_view_cases(check):
              {"id": "browser", "name": "Browser", "where": "falken", "about": "the web browser " * 8, "desktops": ["2"],
               "screens": ["laptop"]}]
     progs = [{"id": "gimp", "name": "GIMP", "where": "system", "running": False},
-             {"id": "osyr-other-browser", "name": "Other browser", "where": "system", "running": True,
+             {"id": "osyr-browser", "name": "OSYR Browser", "where": "system", "running": True,
               "also_called": "Firefox", "state": "installed", "desktops": ["3"]},
              {"id": "inkscape", "name": "Inkscape", "where": "box", "running": False}]
     res = {"ok": True, "code": "OK", "data": {"built_in": built, "applications": progs}, "hint": "To open a program: ..."}
@@ -1777,7 +1777,7 @@ def model_view_cases(check):
     check("app-list-for-the-model", out["data"]["built_in"] == ["notes", {"id": "browser", "desktops": ["2"],
                                                                          "screens": ["laptop"]}]
           and out["data"]["applications"] == [{"id": "gimp", "name": "GIMP"},
-                                              {"id": "osyr-other-browser", "name": "Other browser", "running": True,
+                                              {"id": "osyr-browser", "name": "OSYR Browser", "running": True,
                                                "also_called": "Firefox", "state": "installed", "desktops": ["3"]},
                                               {"id": "inkscape", "name": "Inkscape", "where": "box"}]
           and out["hint"] == res["hint"] and json.dumps(res) == whole, out)

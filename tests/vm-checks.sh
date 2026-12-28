@@ -4620,143 +4620,78 @@ else
 fi
 # --- M7 end ---
 
-# --- [other-browser] The other browser: its installer, its folder, its launcher (docs/SECURITY.md 17) ------------
-# Without OTHER_BROWSER_NET=1 nothing is downloaded (85 MB from Mozilla): the account, the units, the folder, the sudo
-# rule, the policies and the libraries GTK 3 brings are checked; with it, the real install, the engine's libraries,
-# the start on Wayland, the window's place and what it leaves in the home.
-id -u osyr-firefox 2>/dev/null | grep -qx 971 && [ "$(id -nG osyr-firefox)" = osyr-firefox ] \
-    && pass ob-account || fail ob-account "$(id osyr-firefox 2>&1)"
-[ "$(stat -c '%U:%G %a' /home/.osyr/firefox 2>&1)" = "osyr-firefox:osyr-firefox 755" ] && [ "$(stat -c '%U %a' /home/.osyr)" = "root 755" ] \
-    && pass ob-folder || fail ob-folder "$(stat -c '%n %U:%G %a' /home/.osyr /home/.osyr/firefox 2>&1 | tr '\n' ' ')"
-[ "$(systemctl is-enabled osyr-firefox-update.timer)" = enabled ] && pass ob-timer || fail ob-timer "$(systemctl is-enabled osyr-firefox-update.timer 2>&1)"
-[ "$(systemctl show -p User --value osyr-firefox-update@timer.service)" = osyr-firefox ] && pass ob-unit-user || fail ob-unit-user "$(systemctl show -p User osyr-firefox-update@timer.service)"
-# The unit's confinement as systemd loaded it. The image has no systemd-analyze (its `security` score, <= 2.0, is
-# taken where it exists); without it, the settings the score weighs most, read back from the manager
-if command -v systemd-analyze >/dev/null; then
-    lvl=$(systemd-analyze security osyr-firefox-update@timer.service 2>/dev/null | sed -n 's/.*exposure level for [^:]*: \([0-9.]*\).*/\1/p')
-    python3 -c "import sys; sys.exit(0 if float(sys.argv[1] or 9) <= 2.0 else 1)" "$lvl" 2>/dev/null && pass ob-unit-exposure || fail ob-unit-exposure "level $lvl"
-else
-    obwant="NoNewPrivileges=yes ProtectSystem=strict ProtectHome=tmpfs PrivateTmp=yes PrivateDevices=yes CapabilityBoundingSet=
-AmbientCapabilities= ProtectKernelTunables=yes ProtectKernelModules=yes ProtectKernelLogs=yes ProtectControlGroups=yes
-ProtectClock=yes ProtectHostname=yes ProtectProc=invisible ProcSubset=pid RestrictRealtime=yes RestrictSUIDSGID=yes
-LockPersonality=yes MemoryDenyWriteExecute=yes SystemCallArchitectures=native User=osyr-firefox"
-    obgot=$(systemctl show osyr-firefox-update@timer.service -p NoNewPrivileges -p ProtectSystem -p ProtectHome -p PrivateTmp \
-        -p PrivateDevices -p CapabilityBoundingSet -p AmbientCapabilities -p ProtectKernelTunables -p ProtectKernelModules \
-        -p ProtectKernelLogs -p ProtectControlGroups -p ProtectClock -p ProtectHostname -p ProtectProc -p ProcSubset \
-        -p RestrictRealtime -p RestrictSUIDSGID -p LockPersonality -p MemoryDenyWriteExecute -p SystemCallArchitectures -p User 2>&1)
-    obmiss=""; for w in $obwant; do echo "$obgot" | grep -qxF "$w" || obmiss="$obmiss $w"; done
-    # (and no namespaces, a system call filter, and only the Internet's address families)
-    obrest=$(systemctl show osyr-firefox-update@timer.service -p RestrictNamespaces -p SystemCallFilter -p RestrictAddressFamilies 2>&1)
-    echo "$obrest" | grep -qx 'RestrictNamespaces=yes' || obmiss="$obmiss $(echo "$obrest" | grep '^RestrictNamespaces=')"
-    echo "$obrest" | grep -q '^SystemCallFilter=.' || obmiss="$obmiss SystemCallFilter(empty)"
-    [ "$(echo "$obrest" | sed -n 's/^RestrictAddressFamilies=//p' | tr ' ' '\n' | sort | tr '\n' ' ')" = "AF_INET AF_INET6 AF_UNIX " ] \
-        || obmiss="$obmiss $(echo "$obrest" | grep '^RestrictAddressFamilies=')"
-    [ -z "$obmiss" ] && pass ob-unit-exposure || fail ob-unit-exposure "no systemd-analyze; not as wanted:$obmiss"
-fi
-python3 -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json"))["policies"]; assert p["DisableAppUpdate"] and not p["PasswordManagerEnabled"]' \
-    && pass ob-policies || fail ob-policies "$(head -c 200 /etc/firefox/policies/policies.json)"
-# the libraries GTK 3 brings, which the engine links (docs: defconfig comment)
+# --- [other-browser] OSYR Browser, part of the image: its folder, its files, its launcher (docs/FIREFOX-MAIN-PLAN.md) --
+# Nothing is downloaded. The launcher starts it with the network off, on a profile seeded with the old copy of the
+# extension, which must go while the rest of the profile stays.
+OB=/usr/lib/osyr-browser
+OBP=$HOME/.local/share/falken/other-browser/profile
+[ -x $OB/osyr-browser ] && [ -x $OB/osyr-browser-bin ] && pass ob-program || fail ob-program "$(ls -l $OB 2>&1 | head -5)"
+bad=$(find $OB \( ! -user root -o -perm /022 \) ! -type l 2>&1 | head -3)
+[ -z "$bad" ] && [ "$(stat -c '%U %a' $OB)" = "root 755" ] && pass ob-root-owned || fail ob-root-owned "$(stat -c '%U %a' $OB 2>&1) $bad"
+[ ! -e /usr/bin/osyr-browser ] && pass ob-no-path-link || fail ob-no-path-link "$(ls -l /usr/bin/osyr-browser 2>&1)"
+python3 -I -c 'import configparser, json
+r = json.load(open("/usr/share/osyr/browser/release.json"))
+a = configparser.ConfigParser(interpolation=None, strict=False); a.read("/usr/lib/osyr-browser/application.ini")
+assert r["version"] == a["App"]["Version"] + "esr" and r["build_id"] == a["App"]["BuildID"]' \
+    && pass ob-version-is-release-json || fail ob-version-is-release-json "$(cat /usr/share/osyr/browser/release.json 2>&1 | tr '\n' ' ')"
+[ "$(stat -c '%U %a' $OB/browser/extensions/falken-browser@osyr.org.xpi 2>&1)" = "root 644" ] \
+    && pass ob-extension-in-app || fail ob-extension-in-app "$(ls -l $OB/browser/extensions 2>&1 | tr '\n' ' ')"
+python3 -I -c 'import json; p=json.load(open("/etc/osyr-browser/policies/policies.json"))["policies"]
+assert p["DisableAppUpdate"] and not p["PasswordManagerEnabled"] and p["DisableDeveloperTools"]
+assert "falken-browser@osyr.org" not in p["ExtensionSettings"]' && pass ob-policies || fail ob-policies "$(head -c 200 /etc/osyr-browser/policies/policies.json 2>&1)"
+left=""
+for f in /etc/systemd/system/osyr-firefox-update.timer /etc/systemd/system/osyr-firefox-update@.service \
+    /etc/tmpfiles.d/osyr-firefox.conf /etc/sudoers.d/zz-osyr-firefox /usr/lib/osyr/osyr-firefox-update \
+    /usr/share/osyr/firefox /etc/firefox/policies; do [ -e "$f" ] && left="$left $f"; done
+[ -z "$left" ] && ! systemctl cat osyr-firefox-update.timer >/dev/null 2>&1 && pass ob-no-updater || fail ob-no-updater "${left:-the timer unit is known}"
 miss=""; for l in libgtk-3.so.0 libgdk-3.so.0 libgdk_pixbuf-2.0.so.0 libatk-1.0.so.0 libXcomposite.so.1 libXcursor.so.1 libXi.so.6; do
     [ -e /usr/lib/$l ] || miss="$miss $l"; done
 [ -z "$miss" ] && pass ob-image-libraries || fail ob-image-libraries "missing:$miss"
-[ -x /usr/bin/gpg ] && gpg --show-keys --with-colons /usr/share/osyr/firefox/mozilla-release-key.asc 2>/dev/null | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:' \
-    && pass ob-pinned-key || fail ob-pinned-key "$(ls -l /usr/bin/gpg /usr/share/osyr/firefox/ 2>&1 | tr '\n' ' ')"
-# a person may start the installer (the one sudo rule), and cannot write its folder
-sudo -k; sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@timer.service 2>/dev/null && fail ob-sudo-only-person "the timer's instance started" || pass ob-sudo-only-person
-touch /home/.osyr/firefox/x 2>/dev/null && { rm -f /home/.osyr/firefox/x; fail ob-folder-not-ours "a person wrote in it"; } || pass ob-folder-not-ours
+code=$(osyr update browser status --json | jcode)
+case "$code" in OK|OTHER_BROWSER_LATE) pass ob-status ;; *) fail ob-status "$code" ;; esac
 code=$(osyr update other-browser status --json | jcode)
-case "$code" in OK|OTHER_BROWSER_*) pass ob-status ;; *) fail ob-status "$code" ;; esac
-# the image's gpg under the unit's own rules: import the image's key and verify a signature in a fresh home (keyboxd
-# must not be needed), and names resolve inside the unit (nss-resolve over its socket while IPAddressDeny=localhost)
-cat > /tmp/ob-gpg.sh <<'OBEOF'
-set -e
-h=$(mktemp -d); printf '# classic\n' > "$h/common.conf"
-echo "OB-STEP import"
-gpg --homedir "$h" --batch --no-autostart --no-tty --no-greeting --no-options --import /usr/share/osyr/firefox/mozilla-release-key.asc 2>&1 | tail -n 2
-echo "OB-STEP list"
-gpg --homedir "$h" --batch --no-autostart --no-tty --no-greeting --no-options --with-colons --list-keys | grep -q '^fpr:::::::::14F26682D0916CDD81E37B6D61B7B526D98F0353:'
-echo "OB-STEP keyring $(ls "$h" | tr '\n' ' ')"
-ls "$h" | grep -q pubring.kbx
-echo "OB-STEP names"
-python3 -c 'import socket; socket.getaddrinfo("archive.mozilla.org", 443)'
-echo OB-UNIT-OK
-OBEOF
-# (as the administrator, the password typed to sudo: sudo -n alone is refused, the person has no rule for this. The
-# script goes as an argument: the unit's /tmp is its own, the file is not there)
-out=$(S systemd-run --wait --pipe --quiet -p User=osyr-firefox -p ProtectSystem=strict -p ProtectHome=tmpfs \
-    -p PrivateTmp=yes -p PrivateDevices=yes -p CapabilityBoundingSet= -p NoNewPrivileges=yes \
-    -p "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX" -p IPAddressDeny=localhost -p IPAddressDeny=link-local \
-    -p IPAddressDeny=multicast \
-    -p "SystemCallFilter=@system-service" -p "SystemCallFilter=~@privileged @mount" -p SystemCallErrorNumber=EPERM \
-    sh -c "$(cat /tmp/ob-gpg.sh)" 2>&1); rm -f /tmp/ob-gpg.sh
-case "$out" in *OB-UNIT-OK*) pass ob-unit-gpg-and-names ;; *) fail ob-unit-gpg-and-names "$(echo "$out" | tail -5 | tr '\n' ' ')" ;; esac
+[ "$code" = COMMAND_MOVED ] && pass ob-old-words || fail ob-old-words "$code"
 # the assistant's guard refuses a second copy with remote control on the person's profile
-for c in "/home/.osyr/firefox/current/firefox/firefox --remote-debugging-port 9222 --profile $HOME/.local/share/falken/other-browser/profile" \
-         "/home/.osyr/firefox/current/firefox/firefox --marionette --profile $HOME/.local/share/falken/other-browser/profile"; do
+for c in "$OB/osyr-browser --remote-debugging-port 9222 --profile $OBP" "$OB/osyr-browser --marionette --profile $OBP"; do
     cls=$(python3 -I -c 'import sys; sys.path.insert(0, "/usr/lib/osyr"); from osyr import shellguard; print(shellguard.classify(sys.argv[1])["class"])' "$c")
     [ "$cls" = block ] && pass ob-guard-remote-control || fail ob-guard-remote-control "$cls: $c"
 done
-if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
-    # (the serial console's login has no session variables: the launcher refuses to start without WAYLAND_DISPLAY)
-    export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
-    sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service && pass ob-install-asked || fail ob-install-asked "sudo refused"
-    i=0; while [ $i -lt 120 ] && [ ! -L /home/.osyr/firefox/current ]; do sleep 5; i=$((i + 1)); done
-    [ -L /home/.osyr/firefox/current ] && pass ob-installed || fail ob-installed "$(cat /home/.osyr/firefox/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
-    FF=/home/.osyr/firefox/current/firefox
-    # (the image has no ldd: the loader lists what a file needs)
-    nf=$(for f in "$FF"/firefox-bin "$FF"/*.so; do LD_LIBRARY_PATH="$FF" /lib/ld-linux-x86-64.so.2 --list "$f" 2>&1 | grep 'not found'; done | sort -u | tr '\n' ' ')
-    [ -z "$nf" ] && pass ob-engine-libraries || fail ob-engine-libraries "$nf"
-    "$FF"/firefox --version 2>&1 | grep -q 'Mozilla Firefox 1[0-9][0-9]\.' && pass ob-engine-runs || fail ob-engine-runs "$("$FF"/firefox --version 2>&1 | tail -1)"
-    # (the switch names are not in ESR 153's libxul.so as plain text: 0 matches there, here and on the owner's laptop
-    # where the launcher works, 21 Dec 2026; so whether the launcher's flags are accepted is judged by the running
-    # program below, ob-engine-knows-flags; this line only records where the names are found)
-    echo "INFO ob-flag-names libxul:$(grep -a -c -- 'no-remote' "$FF"/libxul.so 2>/dev/null) other:$(grep -a -l -- 'no-remote' "$FF"/*.so "$FF"/firefox-bin "$FF"/omni.ja "$FF"/browser/omni.ja 2>/dev/null | tr '\n' ' ')"
-    [ -z "$(find /home/.osyr/firefox -perm /022 ! -type l 2>/dev/null | head -1)" ] && [ -z "$(find /home/.osyr/firefox ! -user osyr-firefox 2>/dev/null | head -1)" ] \
-        && pass ob-files-owned || fail ob-files-owned "$(find /home/.osyr/firefox \( -perm /022 ! -type l \) -o ! -user osyr-firefox | head -3 | tr '\n' ' ')"
-    rm -rf "$HOME/.cache/mozilla" "$HOME/.mozilla"
-    [ -e "$HOME/.cache/mozilla" ] && echo "INFO ob-cache-before present" || echo "INFO ob-cache-before absent"
-    /usr/lib/osyr/osyr-other-browser; echo "INFO ob-launcher exit $?"
-    # (without KVM its first window takes about two minutes)
-    i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
-    tree=$(swaymsg -t get_tree)
-    echo "$tree" | python3 -c '
-import json, sys
-t = json.load(sys.stdin); out = []
-def walk(n, ws=None):
-    if n.get("type") == "workspace": ws = n.get("num")
-    if n.get("app_id") == "osyr-other-browser": out.append(ws)
-    for c in n.get("nodes", []) + n.get("floating_nodes", []): walk(c, ws)
-walk(t); sys.exit(0 if out and all(w and w >= 3 for w in out) else 1)' && pass ob-window-app-id-workspace || fail ob-window-app-id-workspace "$(echo "$tree" | grep -o '"app_id": "[^"]*"' | sort -u | tr '\n' ' ')"
-    # the launcher's flags are accepted: an unknown one would end the program at once (as in ob-window-app-id-workspace
-    # before 9 Dec); its window carries --name/--class, and its main process lives with exactly the launcher's words
-    sleep 10
-    # (the launcher starts versions/<version>/firefox/firefox, never through 'current')
-    fpid=$(pgrep -u "$(id -u)" -o -f "^/home/\.osyr/firefox/versions/[^/]+/firefox/firefox(-bin)? --no-remote --profile" 2>/dev/null)
-    fargs=$(tr '\0' ' ' < /proc/${fpid:-0}/cmdline 2>/dev/null)
-    echo "$fargs" | grep -q -- "--no-remote --profile $HOME/.local/share/falken/other-browser/profile --name osyr-other-browser --class osyr-other-browser" \
-        && swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass ob-engine-knows-flags || fail ob-engine-knows-flags "main: ${fpid:-none} $fargs"
-    # where its cache went (Firefox keeps a folder in $XDG_CACHE_HOME/mozilla; the launcher points it into the hidden place)
-    echo "INFO ob-cache-env $(tr '\0' '\n' < /proc/${fpid:-0}/environ 2>/dev/null | grep '^XDG_CACHE_HOME=')"
-    echo "INFO ob-cache-files $(ls -la --time-style=+%T "$HOME/.cache/mozilla" "$HOME/.cache/mozilla"/* 2>&1 | head -8 | tr '\n' ' ') hidden: $(ls "$HOME/.local/share/falken/other-browser/cache" "$HOME/.local/share/falken/other-browser/cache/mozilla" 2>&1 | tr '\n' ' ')"
-    [ -d "$HOME/.local/share/falken/other-browser/profile" ] && [ "$(stat -c %a "$HOME/.local/share/falken/other-browser")" = 700 ] \
-        && pass ob-profile-hidden-place || fail ob-profile-hidden-place "$(ls -la "$HOME/.local/share/falken" 2>&1 | tr '\n' ' ')"
-    [ ! -e "$HOME/.cache/mozilla" ] && [ ! -e "$HOME/.mozilla/firefox/Crash Reports" ] && pass ob-nothing-outside-profile \
-        || fail ob-nothing-outside-profile "$(ls -d "$HOME/.cache/mozilla" "$HOME/.mozilla"/* 2>&1 | tr '\n' ' ')"
-    ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail ob-no-listening-port "$(ss -ltnpH | grep firefox)" || pass ob-no-listening-port
-    grep -q 'policies' /proc/$(pgrep -u "$(id -u)" -o -f "$FF/firefox" 2>/dev/null || echo 0)/cmdline 2>/dev/null && fail ob-no-policy-override "?" || pass ob-no-policy-override
-    OSYR_CHAT_SESSION=/tmp/x /usr/lib/osyr/osyr-other-browser https://example.org 2>/dev/null && fail ob-no-address-from-assistant "accepted" || pass ob-no-address-from-assistant
-    osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
-    pgrep -u "$(id -u)" -f "$FF/firefox" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
-fi
+# (the serial console's login has no session variables: the launcher refuses to start without WAYLAND_DISPLAY)
+export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
+mkdir -p "$OBP/extensions"; chmod 700 "$HOME/.local/share/falken" "$HOME/.local/share/falken/other-browser" "$OBP"
+echo seeded > "$OBP/extensions/falken-browser@osyr.org.xpi"; echo kept > "$OBP/ob-marker"
+obnet=$(ip -o link show up | awk -F': ' '$2 != "lo" {print $2}' | cut -d@ -f1)
+for n in $obnet; do S ip link set dev "$n" down; done
+/usr/lib/osyr/osyr-other-browser; echo "INFO ob-launcher exit $?"
+# (without KVM its first window takes about two minutes)
+i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-browser"'; do sleep 3; i=$((i + 1)); done
+tree=$(swaymsg -t get_tree)
+echo "$tree" | grep -q '"app_id": "osyr-browser"' && pass ob-opens-without-network \
+    || fail ob-opens-without-network "$(echo "$tree" | grep -o '"app_id": "[^"]*"' | sort -u | tr '\n' ' ') $(tail -n 3 "$HOME/.local/state/osyr/other-browser.log" | tr '\n' ' ')"
+for n in $obnet; do S ip link set dev "$n" up; done
+i=0; while [ $i -lt 60 ] && ! ip route | grep -q '^default'; do sleep 1; i=$((i + 1)); done
+sleep 10
+fpid=$(pgrep -u "$(id -u)" -o -f "^$OB/osyr-browser(-bin)? --no-remote --profile" 2>/dev/null)
+fargs=$(tr '\0' ' ' < /proc/${fpid:-0}/cmdline 2>/dev/null)
+echo "$fargs" | grep -q -- "--no-remote --profile $OBP --name osyr-browser --class osyr-browser" \
+    && pass ob-launcher-words || fail ob-launcher-words "main: ${fpid:-none} $fargs"
+[ ! -e "$OBP/extensions/falken-browser@osyr.org.xpi" ] && pass ob-old-extension-removed || fail ob-old-extension-removed "still there"
+[ "$(cat "$OBP/ob-marker" 2>/dev/null)" = kept ] && pass ob-profile-kept || fail ob-profile-kept "the seeded file is gone"
+[ "$(stat -c %a "$HOME/.local/share/falken/other-browser")" = 700 ] && pass ob-profile-hidden-place || fail ob-profile-hidden-place "$(ls -la "$HOME/.local/share/falken" 2>&1 | tr '\n' ' ')"
+ss -ltnpH 2>/dev/null | grep -q '"osyr-browser' && fail ob-no-listening-port "$(ss -ltnpH | grep osyr-browser)" || pass ob-no-listening-port
+OSYR_CHAT_SESSION=/tmp/x /usr/lib/osyr/osyr-other-browser https://example.org 2>/dev/null && fail ob-no-address-from-assistant "accepted" || pass ob-no-address-from-assistant
+osyr app stop "OSYR Browser" --force >/dev/null 2>&1; sleep 3
+pgrep -u "$(id -u)" -f "$OB/osyr-browser" >/dev/null && fail ob-app-stop "still running" || pass ob-app-stop
+rm -f "$OBP/ob-marker"
 
 # --- [fx-restore] The other browser's windows come back after an orderly end (osyr/other_browser.py quit_in_order) -------
-# (needs the browser that [other-browser] installs; the person's setting is written in its profile while it is closed)
+# (the person's setting is written in its profile while it is closed)
 [ "$(systemctl is-active "osyr-other-browser-quit@$(id -u).service")" = active ] && pass fxr-unit \
     || fail fxr-unit "$(systemctl status "osyr-other-browser-quit@$(id -u).service" 2>&1 | head -5 | tr '\n' ' ')"
 fxs=$(systemctl list-units --type=scope --no-legend 'session-*.scope' | awk '{print $1; exit}')
 systemctl show -p Before --value "$fxs" | grep -q osyr-session-end.target && pass fxr-scope-order \
     || fail fxr-scope-order "$fxs: $(systemctl show -p Before --value "$fxs" 2>&1)"
-if [ -L /home/.osyr/firefox/current ] && [ -n "$SWAYSOCK" ]; then
+if [ -x /usr/lib/osyr-browser/osyr-browser ] && [ -n "$SWAYSOCK" ]; then
     fxp=$HOME/.local/share/falken/other-browser/profile
     fxwins() { swaymsg -r -t get_tree | python3 -c '
 import json, sys
@@ -4765,16 +4700,16 @@ while stack:
     n, ws = stack.pop()
     ws = n["name"] if n.get("type") == "workspace" else ws
     stack += [(c, ws) for c in n.get("nodes", []) + n.get("floating_nodes", [])]
-    if n.get("app_id") == "osyr-other-browser": out.append(ws)
+    if n.get("app_id") == "osyr-browser": out.append(ws)
 print(len(out), len(set(out)))'; }
     fxwait() { i=0; while [ $i -lt 60 ] && [ "$(fxwins | cut -d' ' -f1)" != "$1" ]; do sleep 2; i=$((i + 1)); done; }
     /usr/lib/osyr/osyr-other-browser --quit
     mkdir -p "$fxp"; echo 'user_pref("browser.startup.page", 3);' >> "$fxp/prefs.js"
     /usr/lib/osyr/osyr-other-browser; fxwait 1; sleep 5
-    swaymsg '[app_id="osyr-other-browser"] focus' >/dev/null; wtype -M ctrl -k n -m ctrl; fxwait 2; sleep 20
+    swaymsg '[app_id="osyr-browser"] focus' >/dev/null; wtype -M ctrl -k n -m ctrl; fxwait 2; sleep 20
     # (an empty window is not kept: each shows a page)
-    for fxc in $(swaymsg -r -t get_tree | grep -B40 '"app_id": "osyr-other-browser"' | sed -n 's/^ *"id": \([0-9]*\),$/\1/p' | sort -u); do
-        swaymsg "[con_id=$fxc app_id=osyr-other-browser] focus" >/dev/null 2>&1 || continue
+    for fxc in $(swaymsg -r -t get_tree | grep -B40 '"app_id": "osyr-browser"' | sed -n 's/^ *"id": \([0-9]*\),$/\1/p' | sort -u); do
+        swaymsg "[con_id=$fxc app_id=osyr-browser] focus" >/dev/null 2>&1 || continue
         sleep 1; wtype -M ctrl -k l -m ctrl; wtype 'about:license'; wtype -k Return; sleep 4
     done
     sleep 16
@@ -4787,17 +4722,15 @@ print(len(out), len(set(out)))'; }
 fi
 
 # --- [other-browser-b] The other browser, phase B (B1 + B5): the real Firefox, our extension, its host, the link, the tools
-# (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)" and section 10). Only with OTHER_BROWSER_NET=1 (the real
-# Firefox ESR is downloaded by OSYR's own updater when [other-browser] has not done it). The image's own policy
-# force-installs the image's unsigned XPI (signatures not required, ESR only); the person's setting
-# browser.engine.firefox (~/.local/share/falken/browser/engine.conf) is off first, then on, then off again. The tools
-# are the real ones (osyr browser ...); which browser they act on follows sway's focus ("looked at last"). At the end,
-# two variants of the policy (bind-mounted by root over the image's file, gone at the next boot): without the
-# signature preference, and with it in the profile's user.js only. Many INFO lines: process tree, arguments, logs.
+# (docs/OTHER-BROWSER-PHASE-B.md, "To verify in the VM (B1)" and section 10). Only with OTHER_BROWSER_NET=1 (long, and
+# uBlock comes from addons.mozilla.org); the browser and our extension, in its own folder, are the image's. The person's
+# setting browser.engine.firefox (~/.local/share/falken/browser/engine.conf) is off first, then on, then off again. The
+# tools are the real ones (osyr browser ...); which browser they act on follows sway's focus ("looked at last"). Many
+# INFO lines: process tree, arguments, logs.
 if [ "${OTHER_BROWSER_NET:-0}" = 1 ]; then
 export SWAYSOCK=$(ls /run/user/$(id -u)/sway-ipc.*.sock 2>/dev/null | head -1) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-1}
 OBB=/tmp/obb; rm -rf $OBB; mkdir -p $OBB/www
-FFB=/home/.osyr/firefox
+FFB=/usr/lib/osyr-browser
 PROF=$HOME/.local/share/falken/other-browser/profile
 LINKLOG=$HOME/.local/state/falken/browser-link.log
 HOSTLOG=$HOME/.local/state/falken/browser-host.log
@@ -4845,7 +4778,7 @@ def mine():
 
 
 def firefoxes():
-    return [d for d in mine() if d["exe"].startswith("/home/.osyr/firefox/")]
+    return [d for d in mine() if d["exe"].startswith("/usr/lib/osyr-browser/")]
 
 
 def res(name, ok, detail=""):
@@ -5029,7 +4962,7 @@ def cmd_main(prog, profile):
         res("obb-main-cmdline-unchanged", False, f"{len(mains)} main processes")
         return 1
     m = mains[0]
-    want = [prog, "--no-remote", "--profile", profile, "--name", "osyr-other-browser", "--class", "osyr-other-browser"]
+    want = [prog, "--no-remote", "--profile", profile, "--name", "osyr-browser", "--class", "osyr-browser"]
     res("obb-main-cmdline-unchanged", m["argv"][:len(want)] == want and len(m["argv"]) <= len(want) + 1,
         json.dumps(m["argv"])[:400])
     print(f"INFO obb-main-exe {m['exe']} argv0 {m['argv'][0]}")
@@ -5070,7 +5003,7 @@ def cmd_sway(tag):
 
 
 def cmd_swaypid(main):
-    ws = [w for w in sway_windows() if w["app_id"] == "osyr-other-browser"]
+    ws = [w for w in sway_windows() if w["app_id"] == "osyr-browser"]
     print("INFO obb-sway-firefox " + json.dumps(ws))
     res("obb-sway-pid-is-main", bool(ws) and all(str(w["pid"]) == main for w in ws), json.dumps(ws))
     return 0
@@ -5119,35 +5052,23 @@ br() { echo "INFO obb-step browser $* $(date +%T)" >&2; bend=$(( $(date +%s) + 6
 brwait() { wend=$(( $(date +%s) + 60 )); while [ "$(date +%s)" -lt $wend ]; do br read > $OBB/read.json
     grep -q -- "$1" $OBB/read.json && return 0; sleep 2; done; return 1; }
 brshort() { tail -c 300 $OBB/read.json | tr '\n' ' '; }
-fxfocus() { swaymsg '[app_id="^osyr-other-browser$"] focus' >/dev/null 2>&1; sleep 2; }
+fxfocus() { swaymsg '[app_id="^osyr-browser$"] focus' >/dev/null 2>&1; sleep 2; }
 cogfocus() { swaymsg '[app_id="^falken-browser\.t[0-9]+$"] focus' >/dev/null 2>&1; sleep 2; }
 # the person's own command, in a terminal (script gives it one); it refuses with --json or with no terminal
 setting() { if command -v script >/dev/null; then timeout -k 5 60 script -qec "osyr browser engine firefox $1" /dev/null > $OBB/engine-$1.txt 2>&1 < /dev/null
     else echo "INFO obb-no-script: the setting's file written by hand"; mkdir -p "$(dirname "$ECONF")"; chmod 700 "$(dirname "$ECONF")"
         printf 'browser.engine.firefox = %s\n' "$1" > "$ECONF"; chmod 600 "$ECONF"; fi; }
 engine_show() { timeout -k 5 180 osyr browser engine --json > $OBB/eng.out 2>&1 < /dev/null; tail -n 1 $OBB/eng.out; }
-ffstop() { osyr app stop "Other browser" --force >/dev/null 2>&1; sleep 3
+ffstop() { osyr app stop "OSYR Browser" --force >/dev/null 2>&1; sleep 3
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do tr '\0' ' ' < /proc/$p/cmdline | grep -q -- '-contentproc' || kill "$p" 2>/dev/null; done
     i=0; while [ $i -lt 30 ] && pgrep -u "$(id -u)" -f "$FFB/" >/dev/null; do sleep 2; i=$((i + 1)); done
     for p in $(pgrep -u "$(id -u)" -f "$FFB/" 2>/dev/null); do echo "INFO obb-left-$1 $(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-120)"; done; }
 echo "INFO obb-lib64 /usr/lib64 -> $(readlink /usr/lib64) /lib64 -> $(readlink /lib64); manifest $(ls -l /usr/lib/mozilla/native-messaging-hosts/ 2>&1 | tail -1)"
-[ -f /usr/share/osyr/firefox/falken-browser.xpi ] && [ "$(stat -c '%U %a' /usr/share/osyr/firefox/falken-browser.xpi)" = "root 644" ] \
-    && pass obb-xpi-in-image || fail obb-xpi-in-image "$(ls -l /usr/share/osyr/firefox/ 2>&1 | tr '\n' ' ')"
-python3 -I -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json"))["policies"]
-assert p["ExtensionSettings"]["falken-browser@osyr.org"]["install_url"] == "file:///usr/share/osyr/firefox/falken-browser.xpi"
-assert p["Preferences"]["xpinstall.signatures.required"] == {"Value": False, "Status": "locked"}' \
-    && pass obb-policy-installs-it || fail obb-policy-installs-it "$(head -c 300 /etc/firefox/policies/policies.json)"
 [ "$(stat -c %a /usr/lib/falken/apps/browser/falken-browser-host)" = 755 ] && pass obb-host-mode || fail obb-host-mode "$(ls -l /usr/lib/falken/apps/browser/falken-browser-host)"
-if [ ! -L $FFB/current ]; then
-    sudo -n /usr/bin/systemctl start --no-block osyr-firefox-update@person.service
-    i=0; while [ $i -lt 360 ] && [ ! -L $FFB/current ]; do sleep 5; i=$((i + 1)); done
-fi
-echo "INFO obb-state $(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-600)"
-if [ -L $FFB/current ]; then
+PROG=$FFB/osyr-browser
+if [ -x $PROG ]; then
 pass obb-engine-installed
-VER=$(readlink $FFB/current); VER=${VER##*/}
-PROG=$FFB/versions/$VER/firefox/firefox
-echo "INFO obb-version $VER $($PROG --version 2>&1 | tail -1)"
+echo "INFO obb-version $($PROG --version 2>&1 | tail -1)"
 ffstop before
 # diagnostics only (the profile's user.js; nothing about extensions' signatures): the browser's console to its output
 mkdir -p "$PROF"; chmod 700 "$HOME/.local/share/falken" "$HOME/.local/share/falken/other-browser" "$PROF"
@@ -5168,12 +5089,12 @@ for n in two three cog; do printf '<!doctype html><html><head><meta charset="utf
 printf '<!doctype html><html><head><meta charset="utf-8"><title>x</title></head><body><p>OBB-SUR-PAGE</p><script>document.title = "A\\uD800B half";</script></body></html>\n' > $OBB/www/sur.html
 python3 -m http.server 8765 --bind 127.0.0.1 --directory $OBB/www >/dev/null 2>&1 &
 WWW=$!
-# --- 1. Setting OFF. The person's way: the launcher, with the page's address. Firefox installs our extension (the
-# image's policy) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
+# --- 1. Setting OFF. The person's way: the launcher, with the page's address. Firefox loads our extension (its own
+# folder) and starts the host; the link refuses it (setting_off); the tools work on cog as before.
 rm -f "$ECONF"
 # what `osyr app list` says of it: installed, not running (the state is the truth, not a guess)
 applist() { t0=$(date +%s); timeout -k 5 180 osyr app list --json > $OBB/apps.out 2> $OBB/apps.err < /dev/null; arc=$?
-    echo "INFO obb-app-list-call exit $arc in $(( $(date +%s) - t0 ))s err: $(tail -c 400 $OBB/apps.err | tr '\n' ' ')" >&2; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-other-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
+    echo "INFO obb-app-list-call exit $arc in $(( $(date +%s) - t0 ))s err: $(tail -c 400 $OBB/apps.err | tr '\n' ' ')" >&2; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
     || echo "no answer: $(tail -c 300 $OBB/apps.out | tr '\n' ' ')"; }
 r=$(applist); echo "INFO obb-app-list-before $r"
 [ "$r" = "installed False Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
@@ -5194,22 +5115,8 @@ for name, f in (("apps", app.all_apps), ("own_processes", app.own_processes), ("
     t = time.time(); r = f(); print(f"INFO obb-app-list-part {name} {time.time() - t:.1f}s", len(r) if hasattr(r, "__len__") else r)
 ' > $OBB/parts.txt 2>&1 < /dev/null; tail -n 6 $OBB/parts.txt
 [ "$r" = "installed True Firefox" ] && pass obb-app-list-running || fail obb-app-list-running "$r"
-if obb wait-ext "$PROF" 120; then pass obb-extension-active-by-policy
-else
-    fail obb-extension-active-by-policy "the image's policy did not install it in 120 s (see INFO obb-ext)"
-    obb ext "$PROF" not-installed
-    # (is it the "*" install_sources? the rest of the run goes on with a policy without it, for this boot only)
-    python3 -I -c 'import json; p=json.load(open("/etc/firefox/policies/policies.json")); p["policies"]["ExtensionSettings"].pop("*"); print(json.dumps(p))' > $OBB/nostar.json
-    S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nostar.json /run/obb-policy/nostar.json \
-        && S mount --bind /run/obb-policy/nostar.json /etc/firefox/policies/policies.json && echo "INFO obb-fallback policy without install_sources"
-    ffstop fallback
-    /usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html
-    obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
-    obb main "$PROG" "$PROF" > $OBB/main.txt 2>&1; grep -v '^MAINPID' $OBB/main.txt
-    MAIN=$(sed -n 's/^MAINPID //p' $OBB/main.txt)
-    obb wait-ext "$PROF" 120 && echo "INFO obb-fallback: active without install_sources" || echo "INFO obb-fallback: still not active"
-    S umount /etc/firefox/policies/policies.json
-fi
+if obb wait-ext "$PROF" 120; then pass obb-extension-active
+else fail obb-extension-active "the extension in the browser's folder is not active in 120 s (see INFO obb-ext)"; obb ext "$PROF" not-installed; fi
 obb wait-ext "$PROF" 60 uBlock0@raymondhill.net && pass obb-ublock-still-installed || fail obb-ublock-still-installed "not active"
 obb ext "$PROF"
 obb procs launcher
@@ -5303,7 +5210,7 @@ echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx
 since $HOSTLOG $H1 | grep -c '"bad_frame"\|"encoding"' | sed 's/^/INFO obb-host-bad-frames-so-far /'
 # (6) tabs switch: does Firefox raise its own window under sway? The focus is put on a window that is no browser
 # first (the person's terminal or chat; "looked at last" stays Firefox)
-swaymsg '[app_id="^(?!osyr-other-browser$|falken-browser).*"] focus' >/dev/null 2>&1; sleep 2
+swaymsg '[app_id="^(?!osyr-browser$|falken-browser).*"] focus' >/dev/null 2>&1; sleep 2
 before=$(obb focused)
 r=$(br tabs --switch 1); after=$(obb focused)
 echo "INFO obb-fx-switch focus before [$before] after [$after]: $(echo "$r" | tail -c 200)"
@@ -5346,7 +5253,7 @@ obb impostor-sock; sleep 1
 since $LINKLOG $L3 | grep -q '"engine_refused"' && pass obb-impostor-sock-refused || fail obb-impostor-sock-refused "$(since $LINKLOG $L3 | tr '\n' ' ')"
 obb pages 10 >/dev/null && pass obb-real-host-kept || fail obb-real-host-kept "the real host's pages are gone"
 since $HOSTLOG $H1 | sort | uniq -c | sed 's/^/INFO obb-host-log-on /' | head -20
-ss -ltnpH 2>/dev/null | grep -q '"firefox' && fail obb-no-listening-port "$(ss -ltnpH | grep firefox)" || pass obb-no-listening-port
+ss -ltnpH 2>/dev/null | grep -q '"osyr-browser' && fail obb-no-listening-port "$(ss -ltnpH | grep osyr-browser)" || pass obb-no-listening-port
 # --- 4. Setting OFF again: the host is let go at once, the tools are cog's again with Firefox in front
 L4=$(lines $LINKLOG)
 setting off; sleep 4
@@ -5361,7 +5268,7 @@ ffstop after-launcher
 L5=$(lines $LINKLOG)
 env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" LANG="${LANG:-C.UTF-8}" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
     WAYLAND_DISPLAY="$WAYLAND_DISPLAY" MOZ_ENABLE_WAYLAND=1 MOZ_CRASHREPORTER_DISABLE=1 \
-    "$PROG" --no-remote --profile "$PROF" --name osyr-other-browser --class osyr-other-browser --marionette >> $OBB/marionette.log 2>&1 &
+    "$PROG" --no-remote --profile "$PROF" --name osyr-browser --class osyr-browser --marionette >> $OBB/marionette.log 2>&1 &
 MPID=$!
 obb watchhost 300 "$MPID" > $OBB/watch3.txt 2>&1; sed 's/^INFO obb-host-seen/INFO obb-host-seen-marionette/' $OBB/watch3.txt
 obb link
@@ -5557,40 +5464,10 @@ echo "INFO obb-b6-profile-files-with-marker $(grep -D skip -rlF -- "$B6M" "$PROF
 kill $B6W1 $B6W2 2>/dev/null
 rm -rf $B6
 ffstop after-b6
-# --- 6. The policy: is the signature preference needed, and is the profile's user.js enough (a per-person way)?
-python3 -I - > $OBB/nopref.json <<'OBBEOF'
-import json
-p = json.load(open("/etc/firefox/policies/policies.json"))
-p["policies"]["Preferences"].pop("xpinstall.signatures.required")
-print(json.dumps(p, indent=1))
-OBBEOF
-S install -d -m 0755 -o root -g root /run/obb-policy && S install -m 0644 -o root -g root $OBB/nopref.json /run/obb-policy/policies.json \
-    && S mount --bind /run/obb-policy/policies.json /etc/firefox/policies/policies.json \
-    && ! grep -q xpinstall /etc/firefox/policies/policies.json && echo "INFO obb-variant policy without the preference in place"
-# (each variant in a new, empty profile: in the one used so far the extension is installed already, and Firefox looks at
-# an installed extension's signature again only when its own version changes; run 6 of 21 Dec measured that one)
-mv "$PROF" "$PROF.obb-keep"
-timeout -k 5 300 osyr app run Firefox --json > $OBB/run.out 2>&1 < /dev/null; r=$(tail -n 1 $OBB/run.out); echo "INFO obb-app-run-firefox $r"
-i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"'; do sleep 3; i=$((i + 1)); done
-swaymsg -t get_tree | grep -q '"app_id": "osyr-other-browser"' && pass obb-app-run-firefox-opens-it || fail obb-app-run-firefox-opens-it "$r"
-sleep 30
-obb ext "$PROF" nopref
-obb procs nopref | grep host
-active_now() { python3 -I -c 'import json,sys; a=json.load(open(sys.argv[1]+"/extensions.json"))["addons"]; sys.exit(0 if any(x["id"]=="falken-browser@osyr.org" and x["active"] for x in a) else 1)' "$PROF"; }
-active_now && echo "INFO obb-variant-nopref: our extension ACTIVE without the preference" || echo "INFO obb-variant-nopref: our extension NOT active without the preference"
-ffstop nopref
-rm -rf "$PROF"; mkdir -m 700 "$PROF"
-echo 'user_pref("xpinstall.signatures.required", false);' >> "$PROF/user.js"
-/usr/lib/osyr/osyr-other-browser; sleep 150
-obb ext "$PROF" userjs
-active_now && echo "INFO obb-variant-userjs: our extension ACTIVE with the preference in user.js only" || echo "INFO obb-variant-userjs: our extension NOT active with the preference in user.js only"
-ffstop userjs
-rm -rf "$PROF"; mv "$PROF.obb-keep" "$PROF"
-S umount /etc/firefox/policies/policies.json && pass obb-policy-variant-removed || fail obb-policy-variant-removed "still mounted"
 kill $WWW 2>/dev/null
 rm -f "$ECONF"
 else
-fail obb-engine-installed "$(cat $FFB/state.json 2>&1 | tr '\n' ' ' | cut -c1-300)"
+fail obb-engine-installed "$(ls -l $PROG 2>&1)"
 fi
 fi
 
@@ -5646,23 +5523,13 @@ else
 fi
 grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q "restore-check\|Restore check" && fail restore-log-clean "a folder or a title in the log" || pass restore-log-clean
 osyr ui restore forget >/dev/null
-# the other browser's kind: accepted in the file; with no copy of it installed nothing is started or asked for
-if [ ! -e /home/.osyr/firefox/current ]; then
-    sr_ob=$HOME/.local/state/osyr/other-browser.log
-    sr_asked=$(grep -c install-asked "$sr_ob" 2>/dev/null)
-    osyr ui restore pause >/dev/null    # (the watcher must not write over the file made here)
-    ( umask 077; printf '%s\n' '{"version": 1, "windows": [{"kind": "browser", "workspace": "3", "open": {}}]}' > "$sr_f" )
-    [ "$(osyr ui restore status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["browser"])')" = 1 ] \
-        && pass restore-browser-kind || fail restore-browser-kind "$(osyr ui restore status --json)"
-    [ "$(osyr ui restore now --json | jcode)" = OK ] && [ "$(grep -c install-asked "$sr_ob" 2>/dev/null)" = "$sr_asked" ] \
-        && ! pgrep -u "$(id -u)" -f '/home/.osyr/firefox/versions/' >/dev/null \
-        && grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | grep -q BROWSER_NOT_INSTALLED \
-        && pass restore-browser-absent || fail restore-browser-absent "$(grep 'ui restore' "$HOME/.local/state/osyr/tools.log" | tail -4 | tr '\n' ' ')"
-    osyr ui restore forget >/dev/null
-    osyr ui restore resume >/dev/null
-else
-    echo "INFO restore-browser: the other browser is installed here; the check without it is skipped"
-fi
+# the other browser's kind: accepted in the file
+osyr ui restore pause >/dev/null    # (the watcher must not write over the file made here)
+( umask 077; printf '%s\n' '{"version": 1, "windows": [{"kind": "browser", "workspace": "3", "open": {}}]}' > "$sr_f" )
+[ "$(osyr ui restore status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["browser"])')" = 1 ] \
+    && pass restore-browser-kind || fail restore-browser-kind "$(osyr ui restore status --json)"
+osyr ui restore forget >/dev/null
+osyr ui restore resume >/dev/null
 rm -rf "$sr_dir"
 
 # --- [multiuser] The installed machine with an encrypted /home and two people (docs/MULTIUSER-PLAN.md) ---------------

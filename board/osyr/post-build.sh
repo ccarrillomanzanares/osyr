@@ -135,6 +135,8 @@ if grep -q '^BR2_PACKAGE_OSYR_BROWSER=y' "$BR2_CONFIG"; then
     fi
     rsync -a --checksum --delete --chmod=u=rwX,go=rX --exclude=/browser/extensions/falken-browser@osyr.org.xpi \
         "$BR_PKG/" "$TARGET_DIR/usr/lib/osyr-browser/"
+    # (left in the target by an earlier build: the link and the copy of the XPI for Mozilla's own Firefox)
+    rm -rf "$TARGET_DIR/usr/bin/osyr-browser" "$TARGET_DIR/usr/share/osyr/firefox"
     BR_READELF=$(ls "$HOST_DIR"/bin/*-linux-readelf 2>/dev/null | head -1)
     if ! python3 -I -B "$ROOT_DIR/scripts/check-osyr-browser.py" "$TARGET_DIR" "${BR_READELF:-readelf}" \
             "$BR_PKG" "$BR_XPI"; then

@@ -902,7 +902,7 @@ def vm():
         s.buf = b""
         # Downloaded to a file and with stdin from /dev/null: with 'curl | sh', a
         # command that reads standard input eats a piece of the script itself
-        # (OTHER_BROWSER_NET=1: [other-browser] and [other-browser-b] download the real browser from its maker)
+        # (OTHER_BROWSER_NET=1: the long [other-browser-b] runs too; uBlock comes from addons.mozilla.org)
         obnet = "1" if os.environ.get("OTHER_BROWSER_NET") == "1" else "0"
         s.send(f"curl -s -o /tmp/vm-checks.sh http://10.0.2.2:{hport}/vm-checks.sh && HOST=10.0.2.2 "
                f"GITPORT={hport} MOCKPORT={mport} PAIRPORT={pport} OTHER_BROWSER_NET={obnet} "

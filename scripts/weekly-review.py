@@ -3,7 +3,7 @@
 
 Lists every package of the image with its version and, where it can be known, the newest version of the same stable
 line and the known CVEs; and what OSYR pins outside Buildroot's own packages: Buildroot's point release on its stable
-branch, the kernel's patch level, the packages in package/, Firefox's floor, the models and Python wheels. It sorts the
+branch, the kernel's patch level, the packages in package/, the browser's version, the models and Python wheels. It sorts the
 updates into SAFE (applied by scripts/weekly-build.py on Sunday night) and NEEDS A PERSON (only reported).
 
 SAFE is only:
@@ -789,7 +789,7 @@ def render_text(r):
         L.append(f"CVEs: NOT CHECKED ({r.get('cve_why') or 'disabled'})")
     ff = r.get("firefox") or {}
     if ff:
-        L.append(f"Firefox ESR (downloaded by the computer, not in the image): floor {ff.get('floor')}, "
+        L.append(f"OSYR Browser (Firefox ESR, our build, package/osyr-browser): {ff.get('ours') or 'unknown'}, "
                  f"current ESR {ff.get('esr') or 'unknown'}")
     L.append(f"Models: {len(r.get('models') or [])} pinned downloads (not checked for updates: models change by a "
              f"person's decision). Python wheels pinned: {len(r.get('wheels') or [])}.")
@@ -914,15 +914,17 @@ def _review(tree, buildroot, state, net, cve, info_file, log):
                 r["not_checked"].append("CVEs: " + r["cve_why"])
 
     # pinned outside Buildroot
-    floor = None
+    ours = None
     try:
-        floor = open(os.path.join(tree, "board/osyr/rootfs-overlay/usr/share/osyr/firefox/min-version")).read().strip()
-    except OSError:
-        pass
+        with open(os.path.join(tree, "package/osyr-browser/osyr-browser.mk")) as fh:
+            var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE) = (\S+)$", fh.read(), re.M))
+        ours = f"{var['MOZILLA_VERSION']}-{var['RELEASE']}"
+    except (OSError, KeyError):
+        r["not_checked"].append("OSYR Browser's version: package/osyr-browser cannot be read")
     ffv = net.json(FIREFOX_VERSIONS)
     esr = ffv.get("FIREFOX_ESR") if isinstance(ffv, dict) and isinstance(ffv.get("FIREFOX_ESR"), str) \
         and RE_VERSION.match(ffv["FIREFOX_ESR"]) else None
-    r["firefox"] = {"floor": floor, "esr": esr}
+    r["firefox"] = {"ours": ours, "esr": esr}
     if esr is None:
         r["not_checked"].append("Firefox ESR's current version: " + ("no network" if net.offline else "no answer"))
     r["models"] = model_pins(tree)

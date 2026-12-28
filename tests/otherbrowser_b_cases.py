@@ -648,8 +648,8 @@ def xpi_cases(tmp):
                                                     and (i.external_attr >> 16) & 0o777 == 0o644 for i in z.infolist()))
     with open(os.path.join(ROOT, "package", "osyr-browser-ext", "osyr-browser-ext.mk")) as fh:
         mk = fh.read()
-    check("xpi: its own package packs it and installs it in the browser's folder and in /usr/share/osyr/firefox",
-          "firefox/pack.py" in mk and "$(TARGET_DIR)/usr/share/osyr/firefox/falken-browser.xpi" in mk
+    check("xpi: its own package packs it and installs it in the browser's folder only",
+          "firefox/pack.py" in mk and "usr/share/osyr/firefox" not in mk
           and f"$(TARGET_DIR)/usr/lib/osyr-browser/browser/extensions/{EXT_ID}.xpi" in mk
           and not any("DEPENDENCIES" in line for line in mk.splitlines() if not line.startswith("#")))
     # It is in the browser's own folder, not installed by a policy: no policy of Mozilla's program is left
@@ -998,7 +998,7 @@ def impostor_cases(world, real):
         x.close()
         x.kill_fox()
         x.kill_host()
-    # the image's browser when its folders are not root's alone (parent_program_replaced can no longer happen: the program
+    # the image's browser when its folders are not root's alone (parent_program_replaced: replaced_program_cases; the program
     # changes only with a restart; a deleted program file fails the check like any other)
     for label, change, undo in (
             ("the folder writable by the group", lambda: os.chmod(world.base, 0o775),
@@ -2795,6 +2795,24 @@ def host_link_log_cases(hm, tmp):
             os.environ["FALKEN_STATE"] = fs
 
 
+def replaced_program_cases(bl):
+    """A host whose parent's program file was replaced while it runs (the kernel says " (deleted)"): refused with its
+    own reason. In the image only root could do that. /proc is stood in for: nothing is started."""
+    saved = (bl.proc_stat, bl.exe, bl.cmdline, bl.proc_uid)
+    want = [os.fsencode(a) for a in (bl.PYTHON, "-IB", bl.HOST_FILE, bl.HOST_MANIFEST, bl.EXT_ID)]
+    try:
+        bl.proc_stat = lambda pid: (2000, "1") if pid == 1000 else (1, "1")
+        bl.exe = lambda pid: (os.path.realpath(bl.PYTHON) if pid == 1000
+                              else os.path.join(bl.FIREFOX_BASE, bl.FIREFOX_BIN) + " (deleted)")
+        bl.cmdline = lambda pid: want
+        bl.proc_uid = lambda pid: os.getuid()
+        got = bl.host_peer(1000, os.getuid())
+        check("a parent whose program was replaced is refused (parent_program_replaced)",
+              got == ("parent_program_replaced", None), got)
+    finally:
+        bl.proc_stat, bl.exe, bl.cmdline, bl.proc_uid = saved
+
+
 def main():
     bl = load("browser_link_b", os.path.join(APP, "browser_link.py"))
     hm = load("falken_browser_host", HOST)
@@ -2803,6 +2821,7 @@ def main():
         host_rule_cases(hm)
         host_link_log_cases(hm, tmp)
         file_cases()
+        replaced_program_cases(bl)
         xpi_cases(tmp)
         world = World(bl)
         link_unchanged_cases(bl)

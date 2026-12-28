@@ -142,7 +142,8 @@ def _trusted(path, uid, kind):
     try:
         st = os.lstat(path)
     except OSError:
-        raise Refused("NOT_INSTALLED", f"{NAME} is not part of this OSYR image")
+        raise Refused("NOT_INSTALLED", f"{NAME} is not part of this OSYR image: it comes with the new one (/update "
+                      "in the chat)")
     ok_type = stat.S_ISREG(st.st_mode) if kind == "file" else stat.S_ISDIR(st.st_mode)
     if not ok_type or st.st_uid != uid or st.st_mode & 0o7022:
         raise Refused("UNSAFE_INSTALL", f"{NAME}'s files can be changed by someone else ({path}): it is not started")
@@ -218,6 +219,8 @@ def condition(version, info=None):
     info = release() if info is None else info
     same = numbers(info.get("version")) is not None and numbers(info.get("version")) == numbers(version)
     signed = signed_time(info) if same else None
+    if signed is not None and signed - today() > 86400:   # (signed after today: the clock or the file is wrong)
+        signed = None
     why = "unknown-age" if signed is None else "old-release" if today() - signed > STALE_DAYS * 86400 else None
     out = {"version": version, "signed": signed, "state": "late" if why else "ok"}
     if why:
@@ -960,8 +963,8 @@ def memory_place():
 def launch(argv):
     """The launcher's work. Exit codes: 0 open (or shown), 1 refused or failed, NOT_HANDED, UNUSABLE.
     --open ADDRESS: the person's address from the Falken browser's entry points (browser_app.open_): NOT_HANDED when
-    the running copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop): nothing at
-    all when the image does not have it.
+    the running copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop): a tab of
+    the Falken browser when the image does not have the browser.
     --quit: closes it in order instead (quit_in_order: osyr-session, osyr-other-browser-quit@.service); 0, or 1 when it
     is still running."""
     if argv == ["--quit"]:
@@ -969,8 +972,6 @@ def launch(argv):
     mode = argv[0] if len(argv) == 2 and argv[0] in ("--open", "--link") else None
     if mode:
         argv = argv[1:]
-    if mode == "--link" and the_browser() != "firefox":
-        return 1
     if len(argv) > 1:
         print("usage: osyr-other-browser [address]", file=sys.stderr)
         return 1
@@ -993,7 +994,8 @@ def launch(argv):
             if quiet:   # (a restore: nothing is said)
                 trace("not-installed-quiet")
                 return 1
-            note(NAME, e.text)
+            if mode != "--link":   # (a link goes to the Falken browser with nothing said)
+                note(NAME, e.text)
             return unusable(mode, url) if mode else 1
         c = condition(version)
         if c["state"] == "late" and not quiet:

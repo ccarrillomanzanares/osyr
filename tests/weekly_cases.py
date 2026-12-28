@@ -317,7 +317,7 @@ def news_since_last_review():
 def review_text():
     r = base_review()
     r.update(date="2026-12-27T23:00", tree_commit="e96a7e5f0000", packages=[], cves=None, cve_why="disabled",
-             not_checked=["CVEs: no network"], firefox={"floor": "153.9.0esr", "esr": None}, models=[], wheels=[])
+             not_checked=["CVEs: no network"], firefox={"ours": "153.9.0esr-3", "esr": None}, models=[], wheels=[])
     r["safe"], r["needs_person"] = rv.classify(r)
     t = rv.render_text(r)
     r2 = dict(r, buildroot={"current": "2026.08.1", "why": "no network"}, kernel={"current": "6.18.10"})

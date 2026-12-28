@@ -29,7 +29,7 @@ KEY_DIRS = (".ssh", ".gnupg", ".password-store", ".local/share/keyrings", "osyr-
 OWN_DIRS = (".config/osyr", ".local/share/osyr", ".local/state/osyr",   # settings, conversations, logs
             ".local/share/falken", ".local/state/falken",              # Falken's log and pending confirmations
             ".cache/falken/browser",                                   # (WebKit's cache, where the Falken browser kept it before 7 Dec)
-            ".osyr-browser",                                           # (the browser's own user folder: only if started without the launcher)
+            ".osyr-browser",                                           # (the browser's own user folder: only if started without the launcher; hidden in boxes made from now on, box.LAYOUT not raised for it)
             ".local/share/containers",                                 # the box itself
             ".config/containers")                                      # podman's settings: the box's next mounts and hooks (osyr/box.py PODMAN_ENV)
 # Where Mozilla's Firefox (the other browser, docs/SECURITY.md 17) looks, per person, for programs and settings it

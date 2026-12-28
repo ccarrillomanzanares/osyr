@@ -31,15 +31,13 @@ define OSYR_BROWSER_BUILD_CMDS
 		$(@D)/osyr-browser $(OSYR_BROWSER_MOZILLA_VERSION) $(OSYR_BROWSER_RELEASE) $(@D)/release.json
 endef
 
-# The link is relative: post-build.sh runs chmod on usr/bin/osyr-*, which follows links, and an absolute one would
-# lead out of the target. Owner root comes from Buildroot's image step. BR2_STRIP_EXCLUDE_DIRS in the defconfig
-# leaves the folder alone, and post-build.sh makes it the unpacked package again (Buildroot's RPATH step runs on it)
-# and checks that.
+# No link in usr/bin: the browser is started only by its launcher (osyr/other_browser.py). Owner root comes from
+# Buildroot's image step. BR2_STRIP_EXCLUDE_DIRS in the defconfig leaves the folder alone, and post-build.sh makes it
+# the unpacked package again (Buildroot's RPATH step runs on it) and checks that.
 define OSYR_BROWSER_INSTALL_TARGET_CMDS
-	mkdir -p $(TARGET_DIR)/usr/lib/osyr-browser $(TARGET_DIR)/usr/bin
+	mkdir -p $(TARGET_DIR)/usr/lib/osyr-browser
 	cp -a $(@D)/osyr-browser/. $(TARGET_DIR)/usr/lib/osyr-browser/
 	chmod -R u=rwX,go=rX $(TARGET_DIR)/usr/lib/osyr-browser
-	ln -sfn ../lib/osyr-browser/osyr-browser $(TARGET_DIR)/usr/bin/osyr-browser
 	$(INSTALL) -D -m 0644 $(@D)/release.json $(TARGET_DIR)/usr/share/osyr/browser/release.json
 	$(INSTALL) -D -m 0644 $(@D)/MPL-2.0.txt $(TARGET_DIR)/usr/share/osyr/browser/LICENSE
 	$(INSTALL) -D -m 0644 $(@D)/SOURCE.txt $(TARGET_DIR)/usr/share/osyr/browser/SOURCE.txt

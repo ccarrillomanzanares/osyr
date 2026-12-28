@@ -64,8 +64,7 @@ HALFWAY_DAYS = 7                    # a publish waiting for its signature longer
 BOOT_ONLY = "firstboot,system,falken"
 DEFCONFIG = "osyr_x86_64_defconfig"
 MARKER = "WEEKLY-BUILD-RUNNING"
-XPIS = ("usr/share/osyr/firefox/falken-browser.xpi",
-        "usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi")
+XPIS = ("usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi",)
 HASH_DIR = "board/osyr/hashes"
 GLOBAL_PATCH_DIR = 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/hashes"'
 
