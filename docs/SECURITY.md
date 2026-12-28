@@ -233,9 +233,13 @@ docstring is the detailed list; two independent reviews on the day of writing, b
   refused by the link (its parent's arguments are not the launcher's). The system's policies apply (no developer
   tools). It is not started without the Landlock domain, nor if somebody else could change its files.
   The screen guard counts it as a browser running (stricter).
+  Its prefs are not locked (accepted): the person can change them, the proxy included; Landlock still limits TCP to
+  the helper's port, UDP would not be limited then. The toolbar is hidden only while the one tab is the editor's.
+  Its file dialog (GTK's, in the browser's process, no file rules) reaches every file the person can; it has a
+  bookmark to their Documents folder.
 - **What is left.** `/proc` has no `hidepid`, so other processes' command lines are visible to every user of the
   system (the one-time address makes that harmless here; `hidepid` stays off, decided 13 Dec 2026: see 12c). The
-  person can reach the browser's own menus and pages with its keys (the toolbar is only hidden). The editor has not
+  person can reach the browser's own menus and pages with its keys. The editor has not
   been tried on the real image yet (MILESTONE-0, "Diagrams: editing by hand in draw.io").
 - **Errors** are on stderr, in Falken's `diagrams-editor.err` and `diagrams-engine.err`, which the problem report
   collects (see [TRACES.md](TRACES.md)).

@@ -33,6 +33,12 @@ the editor shows the diagram. What protects what:
   enable the add-ons of the browser's folder (our extension); were it to run, its host would find no link (no
   runtime folder of the person's) and the link would refuse it (its parent's arguments are not the launcher's).
   Its main barrier is the browser's own sandbox. It is started only inside the Landlock domain: not at all without.
+  The prefs are not locked (accepted): the person, who can reach the browser's menus, can change them, the proxy
+  included; TCP stays limited to this helper's port by Landlock, UDP would then not be.
+  The toolbar is hidden only while the single tab is the editor's: with another tab, a new window or another page it
+  shows, so there is a way back.
+  Its file dialog (draw.io's import) is GTK's, in the browser's process, which has no file rules: it reaches every
+  file the person can, not only Documents. HOME being the run's own, it has a bookmark to their Documents folder.
   cog: its main barrier is WebKit's own sandbox (web processes in bubblewrap); --ignore-host=127.0.0.1:<port>.
 - The helper itself, once the engine has started, confines itself with Landlock (a kernel without it is logged and
   shown in edit's answer as confined: 0): it may read the system's files, draw.io's and its own code, write only in
@@ -68,6 +74,7 @@ import html
 import http.server
 import json
 import os
+import pathlib
 import secrets
 import shutil
 import signal
@@ -89,6 +96,7 @@ FIRST_WORKSPACE = 3        # (1 is the assistant's, 2 the browser's)
 MAX_BODY = (10 << 20) + 4096
 MAX_CONNECTIONS = 24       # at once: draw.io loads a few dozen files at start
 SOCKET_TIMEOUT = 30
+REFUSALS_LOGGED = 20       # distinct refusals logged, of each kind (note_refused)
 BUSY = 3                   # the helper's exit status when another editor is open
 COOKIE = "falken_editor"
 LANGS = {"es": "es", "en": "en", "ca": "ca", "de": "de", "fr": "fr", "it": "it", "pt": "pt"}
@@ -122,6 +130,8 @@ PREFS = {
     "network.proxy.allow_hijacking_localhost": True,
     "network.proxy.failover_direct": False,
     "network.proxy.allow_bypass": False,
+    # few at once: the helper takes MAX_CONNECTIONS and a save that is dropped is not sent again
+    "network.http.max-persistent-connections-per-proxy": 6,
     # no name lookups and nothing over UDP, which the Landlock domain does not limit
     "network.dns.disabled": True,
     "network.trr.mode": 5,
@@ -137,6 +147,7 @@ PREFS = {
     "network.captive-portal-service.enabled": False,
     "network.connectivity-service.enabled": False,
     "network.manage-offline-status": False,
+    # (release builds ignore this one: their Remote Settings requests are refused by the helper, as any other)
     "services.settings.server": "data:,#remote-settings-dummy/v1",
     "app.normandy.enabled": False,
     "datareporting.policy.dataSubmissionEnabled": False,
@@ -167,10 +178,15 @@ PREFS = {
     "termsofuse.bypassNotification": True,
     "browser.shell.checkDefaultBrowser": False,
     "browser.cache.disk.enable": False,
-    # only the editor on the window: no tabs or address bar (chrome/userChrome.css)
+    # chrome/userChrome.css: USER_CHROME
     "toolkit.legacyUserProfileCustomizations.stylesheets": True,
 }
-USER_CHROME = "#navigator-toolbox { visibility: collapse !important; }\n"
+TITLE_SUFFIX = " - Diagrams editor"   # the page's title ends with it (the tab's label, cut at 256 by the browser)
+TITLE_SHOWN = 200
+# No tabs or address bar while the one tab is the editor's. Any other tab, window or page shows them again (Ctrl+T and
+# Ctrl+N cannot be taken from the browser: without them the person would be left on a blank page).
+USER_CHROME = (f':root:has(.tabbrowser-tab[selected][label$="{TITLE_SUFFIX}"])'
+               ':not(:has(.tabbrowser-tab:not([selected]))) #navigator-toolbox { visibility: collapse !important; }\n')
 # What the engine is given of the environment (and its profile's folders). No session bus: the engine gets a runtime
 # folder of its own inside its profile (0700, empty: no bus socket for GLib to find there) and the compositor's socket
 # by its full path, and no DBUS_SESSION_BUS_ADDRESS; cog's GApplication then runs as a non-unique application
@@ -250,7 +266,9 @@ def installed():
     root = drawio_dir()
     if not (os.path.isfile(os.path.join(root, "index.html")) and os.path.isfile(os.path.join(root, "js", "app.min.js"))):
         return "the draw.io editor is not installed on this system"
-    if not engine()[1]:
+    kind, program = engine()
+    # (the browser is only started inside a Landlock domain for TCP: ABI 4)
+    if not program or kind == "browser" and landlock_abi() < 4:
         return "this system has no browser engine to show the editor in"
     return None
 
@@ -769,10 +787,10 @@ BRIDGE_JS = r"""'use strict';
 
 
 def bridge_html(title, lang):
-    t = html.escape(title, quote=True)
+    t = html.escape(title[:TITLE_SHOWN], quote=True)
     src = html.escape(f"drawio/index.html?{PARAMS}&lang={lang}", quote=True)
     return (f'<!DOCTYPE html>\n<html lang="{lang}" data-title="{t}"><head><meta charset="utf-8">'
-            f'<title>{t} - Diagrams editor</title>'
+            f'<title>{t}{TITLE_SUFFIX}</title>'
             '<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}'
             'iframe{border:0;width:100%;height:100%;display:block}'
             '#msg{position:fixed;top:0;left:0;right:0;padding:12px;background:#b00020;color:#fff;'
@@ -810,6 +828,7 @@ class Bridge(http.server.ThreadingHTTPServer):
         self.port = self.server_address[1]
         self.origin = f"http://127.0.0.1:{self.port}"
         self.saves, self.refused, self.errors, self.events = 0, 0, 0, []
+        self.logged = (set(), set())
         self.lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.tcp = TcpTable()
@@ -818,14 +837,17 @@ class Bridge(http.server.ThreadingHTTPServer):
         """The one-time address the engine is started with."""
         return f"{self.origin}/open/{self.boot}"
 
-    def note_refused(self, why):
+    def note_refused(self, why, elsewhere=False):
+        """Counts a refusal and logs each distinct one once: REFUSALS_LOGGED of them, those for another site
+        (elsewhere: the browser's own background requests) counted apart, so they cannot hide the others."""
         with self.lock:
             self.refused += 1
-            n = self.refused
-        if n <= 20:
-            log(f"refused ({why})")
-        elif n == 21:
-            log("refused: more refusals are not logged")
+            seen = self.logged[elsewhere]
+            if why in seen or len(seen) > REFUSALS_LOGGED:
+                return
+            seen.add(why)
+            full = len(seen) > REFUSALS_LOGGED
+        log("refused: more refusals of this kind are not logged" if full else f"refused ({why})")
 
     def verify_request(self, request, client_address):
         """Before a slot, a thread or a byte read: a connection of another user is closed at once."""
@@ -888,8 +910,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:   # (the other end went away: nothing to tell it)
             self.close_connection = True
 
-    def refuse(self, why):
-        self.server.note_refused(f"{str(self.command)[:10]}: {why}")
+    def refuse(self, why, elsewhere=False):
+        self.server.note_refused(f"{str(self.command)[:10]}: {why}", elsewhere)
         self.send(403, b"refused")
 
     def route(self):
@@ -899,7 +921,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if "://" in path:   # through the proxy: only this address itself, as if asked directly
             if not path.startswith(s.origin + "/"):
                 host = urllib.parse.urlsplit(path).hostname
-                self.refuse(f"another site: {str(host)[:80]}")
+                self.refuse(f"another site: {str(host)[:80]}", elsewhere=True)
                 return None
             path = path[len(s.origin):]
         if self.headers.get("Host") != f"127.0.0.1:{s.port}":
@@ -1044,6 +1066,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(code, json.dumps(obj).encode("utf-8"), "application/json")
 
     def _refuse_method(self):
+        if self.command == "CONNECT":   # (another site over TLS: once per host)
+            return self.refuse(f"another site: {self.path.rsplit(':', 1)[0][:80]}", elsewhere=True)
         self.refuse(f"method {str(self.command)[:10]}")
 
     do_CONNECT = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = _refuse_method
@@ -1061,15 +1085,19 @@ def engine_command(kind, program, app_id, origin, profile):
             f"--ignore-host={origin.split('//', 1)[1]}"]
 
 
-def write_profile(profile, port):
-    """The browser's throw-away profile and HOME inside profile (all 0700, new)."""
+def write_profile(profile, port, documents):
+    """The browser's throw-away profile and HOME inside profile (all 0700, new), and the file dialog's bookmark to the
+    person's documents folder."""
     browser = os.path.join(profile, "browser")
     for d in (browser, os.path.join(browser, "chrome"), os.path.join(profile, "home")):
         os.mkdir(d, 0o700)
+    gtk = os.path.join(profile, "config", "gtk-3.0")
+    os.makedirs(gtk, mode=0o700, exist_ok=True)
     prefs = dict(PREFS, **{"network.proxy.http_port": port, "network.proxy.ssl_port": port})
     for path, text in ((os.path.join(browser, "user.js"),
                         "".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items())),
-                       (os.path.join(browser, "chrome", "userChrome.css"), USER_CHROME)):
+                       (os.path.join(browser, "chrome", "userChrome.css"), USER_CHROME),
+                       (os.path.join(gtk, "bookmarks"), pathlib.Path(os.path.abspath(documents)).as_uri() + "\n")):
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
@@ -1245,18 +1273,19 @@ def run(pid, lib):
         os.mkdir(os.path.join(profile, sub), 0o700)
     app_id = f"{APP_ID}.e{secrets.token_hex(4)}"
     kind, program = engine()
+    sway, before, ws = Sway(), None, None
 
     def not_started(why):
+        sway.back(before, ws)
         shutil.rmtree(profile, ignore_errors=True)
         return fail(f"the browser engine did not start ({why})")
     if program is None:   # (changed since installed() looked)
         return not_started("it is not there, or not to be trusted")
     if kind == "browser":
         try:
-            write_profile(profile, srv.port)
+            write_profile(profile, srv.port, D.documents_dir())
         except OSError as e:
             return not_started(e)
-    sway = Sway()
     before, ws = sway.to_free_workspace()
     err = host.error_pipe("diagrams-engine")
     port = srv.port

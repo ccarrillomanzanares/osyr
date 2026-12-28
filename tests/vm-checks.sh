@@ -5481,6 +5481,9 @@ if [ -x /usr/lib/osyr-browser/osyr-browser ] && [ -n "$SWAYSOCK" ]; then
     derun() {   # $1: a tag; opens, checks, changes, saves and closes
         osyr diagrams delete "vm edit $1" --json >/dev/null 2>&1
         osyr diagrams new "VM edit $1" --description "A -> B" --json >/dev/null
+        : > /tmp/diaged-tcp; : > /tmp/diaged-udp
+        ( while :; do ss -Htanp >> /tmp/diaged-tcp; ss -Huanp >> /tmp/diaged-udp; sleep 0.1; done ) 2>/dev/null &
+        sampler=$!
         r=$(osyr diagrams edit "vm edit $1" --json | jcode); [ "$r" = OK ] && dewait open && pass "diaged-$1-shows-the-diagram" \
             || fail "diaged-$1-shows-the-diagram" "$r $(cat "$DES/editor.json" 2>&1 | head -c 200) $(tail -n 3 "$HOME/.local/state/falken/diagrams-engine.err" 2>&1 | head -c 300)"
         app=$(deget app_id); pid=$(deget engine)
@@ -5493,17 +5496,24 @@ while s:
         tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- "--profile $DES/profile-.* --no-remote --new-instance" \
             && [ "$(deget engine_net_confined)" = True ] && pass "diaged-$1-throw-away-and-confined" \
             || fail "diaged-$1-throw-away-and-confined" "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>&1 | head -c 300) net=$(deget engine_net_confined)"
-        kids=$(pgrep -P "$pid"); sb=0
+        # (all descendants: content processes are the fork server's children, not the browser's)
+        detree() { for c in $(pgrep -P "$1"); do echo "$c"; detree "$c"; done; }
+        kids=$(detree "$pid"); sb=0
         for k in $kids; do grep -q '^Seccomp:[[:space:]]*2' "/proc/$k/status" 2>/dev/null \
             && [ "$(readlink "/proc/$k/ns/user")" != "$(readlink /proc/self/ns/user)" ] && sb=$((sb + 1)); done
         [ "$sb" -ge 1 ] && pass "diaged-$1-browser-sandbox-runs" || fail "diaged-$1-browser-sandbox-runs" "children: $(echo $kids), sandboxed: $sb"
         hosts=; pgrep -f falken-browser-host >/dev/null && hosts=$(for h in $(pgrep -f falken-browser-host); do ps -o ppid= -p "$h" | tr -d ' '; done)
-        echo "$hosts" | grep -qx "$pid" && fail "diaged-$1-no-extension-host" "a host of the editor's browser runs" \
+        echo "$hosts" | grep -qxE "$(echo $pid $kids | tr ' ' '|')" && fail "diaged-$1-no-extension-host" "a host of the editor's browser runs" \
             || pass "diaged-$1-no-extension-host"
         port=$(grep -h 'network.proxy.http_port' "$DES"/profile-*/browser/user.js | grep -o '[0-9]*);' | tr -dc 0-9)
-        other=$(ss -Htnp 2>/dev/null | grep -E "pid=($(echo $pid $kids | tr ' ' '|'))," | awk -v p="127.0.0.1:$port" '$5 != p && $4 != p')
-        ulp=$(ss -Hunp 2>/dev/null | grep -E "pid=($(echo $pid $kids | tr ' ' '|')),")
-        [ -z "$other$ulp" ] && pass "diaged-$1-talks-to-the-helper-only" || fail "diaged-$1-talks-to-the-helper-only" "$other $ulp"
+        # (the helper closes each connection after its answer: looked at from the sampler, started before the editor)
+        kill "$sampler" 2>/dev/null; wait "$sampler" 2>/dev/null
+        pids="pid=($(echo $pid $kids | tr ' ' '|')),"
+        mine=$(grep -E "$pids" /tmp/diaged-tcp)
+        [ -s /tmp/diaged-tcp ] && echo "$mine" | awk -v p="127.0.0.1:$port" '$5 == p {ok=1} END {exit !ok}' \
+            && other=$(echo "$mine" | awk -v p="127.0.0.1:$port" '$5 != p') && ulp=$(grep -E "$pids" /tmp/diaged-udp; true) \
+            && [ -z "$other$ulp" ] && pass "diaged-$1-talks-to-the-helper-only" \
+            || fail "diaged-$1-talks-to-the-helper-only" "port $port, lines $(wc -l < /tmp/diaged-tcp): $(echo "$mine" | head -n 5 | tr '\n' ' ') $(grep -E "$pids" /tmp/diaged-udp | head -n 3 | tr '\n' ' ')"
         swaymsg "[app_id=\"$app\"] focus" >/dev/null; sleep 5
         wtype -M ctrl -k a -m ctrl; sleep 1; wtype -k Right -k Right -k Right; sleep 2; wtype -M ctrl -k s -m ctrl; sleep 5
         [ "$(deget saves)" -ge 1 ] 2>/dev/null && pass "diaged-$1-saves" || fail "diaged-$1-saves" "saves=$(deget saves) $(tail -n 3 "$HOME/.local/state/falken/diagrams-editor.err" 2>&1 | head -c 300)"

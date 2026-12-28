@@ -13,8 +13,10 @@ import json
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
+import threading
 import tempfile
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import xml.etree.ElementTree as ET
@@ -316,7 +318,17 @@ def editor_cases():
           ["cog", f"--gapplication-app-id={app_id}", "--proxy=http://127.0.0.1:40000/",
            "--ignore-host=127.0.0.1:40000", url])
 
-    ED.write_profile(profile, 40000)
+    ED.write_profile(profile, 40000, os.path.join(HOME, "My Documents"))
+    with open(os.path.join(profile, "config", "gtk-3.0", "bookmarks")) as fh:
+        marks = fh.read()
+    check("the file dialog has a bookmark to the person's Documents", marks == f"file://{HOME}/My%20Documents\n", marks)
+    with open(os.path.join(profile, "browser", "chrome", "userChrome.css")) as fh:
+        css = fh.read()
+    page = ED.bridge_html("x" * 400, "en").decode()
+    check("the toolbar is hidden only while the one tab is the editor's",
+          css.startswith(':root:has(.tabbrowser-tab[selected][label$=" - Diagrams editor"])')
+          and ":not(:has(.tabbrowser-tab:not([selected]))) #navigator-toolbox" in css
+          and re.search(r"<title>x{200} - Diagrams editor</title>", page), css)
     user_js = os.path.join(profile, "browser", "user.js")
     prefs = dict(re.findall(r'user_pref\("([^"]+)", (.*)\);', open(user_js).read()))
     want = {"network.proxy.type": "1", "network.proxy.http": '"127.0.0.1"', "network.proxy.http_port": "40000",
@@ -332,7 +344,8 @@ def editor_cases():
             "extensions.autoDisableScopes": "15", "browser.startup.page": "0",
             "browser.sessionstore.resume_from_crash": "false",
             "browser.startup.homepage_override.mstone": '"ignore"', "startup.homepage_welcome_url": '""',
-            "browser.aboutwelcome.enabled": "false"}
+            "browser.aboutwelcome.enabled": "false",
+            "network.http.max-persistent-connections-per-proxy": "6"}
     wrong = {k: prefs.get(k) for k, v in want.items() if prefs.get(k) != v}
     check("the profile's prefs: the helper as proxy with no bypass, no lookups, no UDP, no requests, no first run",
           not wrong, wrong)
@@ -348,9 +361,59 @@ def editor_cases():
           and "MOZ_APP_REMOTINGNAME" not in ED.engine_env(profile))
     for k in ("DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK", "MOZ_X", "WAYLAND_DISPLAY"):
         os.environ.pop(k, None)
+    abi, ED.landlock_abi = ED.landlock_abi, lambda: 3
+    check("no Landlock ABI 4: said before anything is opened (the browser)",
+          "no browser engine" in (ED.installed() or ""), ED.installed())
+    ED.landlock_abi = abi
+    log_cases(ED)
     window_cases(app_id, cmd)
     run_cases(ED, top, folder)
     os.environ.pop("FALKEN_DRAWIO_DIR", None)
+
+
+def log_cases(ED):
+    """The browser's background requests cannot use up the log of refusals."""
+    lines = []
+    real, ED.log = ED.log, lambda *w: lines.append(" ".join(w))
+    srv = ED.Bridge("x", "x", HOME, None, None)
+    try:
+        for i in range(100):
+            srv.note_refused("GET: another site: settings.example", elsewhere=True)
+            srv.note_refused(f"GET: another site: h{i}", elsewhere=True)
+        srv.note_refused("GET: no session")
+    finally:
+        srv.server_close()
+        ED.log = real
+    check("refusals: each once, other sites apart from the rest, the total kept",
+          srv.refused == 201 and len(lines) == ED.REFUSALS_LOGGED + 2 and lines[0].count("settings.example") == 1
+          and lines[-1] == "refused (GET: no session)", (srv.refused, len(lines), lines[-3:]))
+
+
+class FakeSway:
+    """sway's IPC, enough for the helper: the workspaces, and the one a command goes to."""
+
+    def __init__(self):
+        self.path, self.on, self.commands = os.path.join(HOME, "sway.sock"), 1, []
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.bind(self.path)
+        self.sock.listen(4)
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def serve(self):
+        while True:
+            try:
+                c = self.sock.accept()[0]
+            except OSError:
+                return
+            with c, c.makefile("rb") as fh:
+                while len(head := fh.read(14)) == 14:
+                    n, kind = struct.unpack("<II", head[6:])
+                    body = fh.read(n).decode()
+                    if kind == 0:
+                        self.commands.append(body)
+                        self.on = int(body.rsplit(" ", 1)[1])
+                    out = json.dumps([{"num": self.on, "focused": True}] if kind == 1 else [{"success": True}]).encode()
+                    c.sendall(b"i3-ipc" + struct.pack("<II", len(out), kind) + out)
 
 
 def window_cases(app_id, cmd):
@@ -385,7 +448,8 @@ def run_cases(ED, top, folder):
             "e.BROWSER_DIR, e.BROWSER_TOP, e.BROWSER_UID = sys.argv[2], sys.argv[3], int(sys.argv[4])\n"
             "sys.exit(e.main(['--diagram', 'edit-me', '--lib', sys.argv[5]]))\n")
     env = dict(os.environ, FALKEN_APPS=APPS)
-    env.pop("SWAYSOCK", None)
+    sway = FakeSway()
+    env["SWAYSOCK"] = sway.path
     p = subprocess.run([sys.executable, "-I", "-B", "-c", code, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
                         os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
     try:
@@ -397,6 +461,8 @@ def run_cases(ED, top, folder):
           (r, p.returncode, p.stderr[-800:]))
     if not got:
         return
+    check("a screen of its own, and back when it closes",
+          sway.commands == ["workspace number 3", "workspace number 1"], sway.commands)
     check("through the proxy: the one-time address, the page, draw.io; another site and CONNECT are refused",
           got["statuses"] == [303, 200, 200, 403, 403] and got["bridge"], got["statuses"])
     abi = ED.landlock_abi()
@@ -409,6 +475,7 @@ def run_cases(ED, top, folder):
           st.get("phase") == "closed" and st.get("app_id") == got["env"].get("MOZ_APP_REMOTINGNAME"), st)
     # without a Landlock domain (an older kernel): the browser is not started at all
     os.unlink(seen)
+    sway.on, sway.commands[:] = 1, []
     none = code.replace("sys.exit(", "e.confine_engine = lambda port: False\nsys.exit(")
     p = subprocess.run([sys.executable, "-I", "-B", "-c", none, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
                         os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
@@ -419,6 +486,15 @@ def run_cases(ED, top, folder):
           p.returncode == 1 and st.get("phase") == "failed" and not os.path.exists(seen)
           and not [n for n in os.listdir(os.path.join(run, "diagrams-editor")) if n.startswith("profile-")],
           (p.returncode, st, p.stderr[-300:]))
+    check("... and the person is taken back to where they were",
+          sway.commands == ["workspace number 3", "workspace number 1"], sway.commands)
+    sway.commands[:] = []
+    old = code.replace("sys.exit(", "e.landlock_abi = lambda: 3\nsys.exit(")
+    p = subprocess.run([sys.executable, "-I", "-B", "-c", old, os.path.dirname(EDITOR), folder, top, str(os.getuid()),
+                        os.path.join(OVERLAY, "lib", "falken")], capture_output=True, text=True, timeout=90, env=env)
+    check("no Landlock ABI 4: no workspace is left", p.returncode == 1 and not sway.commands and not os.path.exists(seen),
+          (p.returncode, sway.commands))
+    sway.sock.close()
 
 
 def main():
