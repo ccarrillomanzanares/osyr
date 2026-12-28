@@ -22,6 +22,7 @@ import termios
 import threading
 import time
 import tty
+import unicodedata
 
 from .. import editkeys
 
@@ -76,14 +77,37 @@ def show_certificate(question):
     sys.stdout.flush()
 
 
+def columns(c):
+    """The columns a character takes in the terminal."""
+    if unicodedata.category(c) in ("Mn", "Me"):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+
+
+def cut(text, room=78):
+    """One line of at most room columns: printable characters only, every kind of space one plain space, cut with a
+    mark. So a name from a certificate cannot break into another line and pose as what follows it."""
+    text = " ".join("".join(c for c in str(text or "") if c.isprintable() or c.isspace()).split())
+    out, used = "", 0
+    for c in text:
+        if used + columns(c) > room:
+            while used > room - 1:
+                used -= columns(out[-1])
+                out = out[:-1]
+            return out + "\u2026"
+        out, used = out + c, used + columns(c)
+    return out
+
+
 def show_certificate_sign(question):
     """OSYR Browser asks to sign in with the person's certificate (its PKCS#11 module; the key never leaves the
     vault). The browser's own window names the site; here the tab in front is only a hint. Default: no (Esc, any other
     key, the window closed, 60 seconds)."""
     site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
     lines = ["", "  OSYR — your digital certificate", "", "  The browser asks to sign in with your certificate:", ""]
-    for c in question.get("choices") or []:
-        lines.append("      " + plain(c['user'], 96))
+    facts = question.get("certificate") or {}
+    lines += ["      Name:        " + cut(facts.get("name")), "      Issued by:   " + cut(facts.get("issuer")),
+              "      Valid until: " + cut(facts.get("until"))]
     lines += ["", "  The browser's own window asked you about the site. Allow it only if you expected this."]
     if site:
         lines += ["", "  A hint, not checked: the tab in front is a page of"] + whole(site, "      ")

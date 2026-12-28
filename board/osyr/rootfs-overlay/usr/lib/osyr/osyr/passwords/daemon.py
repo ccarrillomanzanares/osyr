@@ -49,6 +49,9 @@ the person's own key in the window counts as use.
 """
 import base64
 import collections
+import errno
+import hmac
+import select
 import json
 import os
 import re
@@ -83,6 +86,21 @@ NO_LIFE = 60              # seconds a no holds
 SIGN_RATE, SIGN_WINDOW = 30, 60.0   # signatures taken in any SIGN_WINDOW seconds
 SIGN_HOWS = {"rsa-pkcs1": "rsa", "rsa-pss": "rsa", "ecdsa": "ec"}
 TAB_WAIT = 2              # seconds the link is given to name the tab in front (only a hint in the window)
+# A certificate-sign is answered within this, whatever it waits for (the module waits a little longer): the
+# browser's network thread stands still meanwhile
+CERT_ANSWER = PROMPT_WAIT + 10
+ASK_LEAST = 5             # seconds a window is worth opening for
+HELLO_WAIT = 10.0         # seconds from the connection for certificate-hello and its request to have arrived
+LINE_WAIT = PROMPT_WAIT + 30   # seconds for the line of any other request
+HELLO_START = b'{"op": "certificate-'
+CONNECTIONS_MAX = 32      # open at once; one more is closed at once
+CERT_OPS = ("certificate-tokens", "certificate-sign")
+# The module's limits (package/osyr-vault-pkcs11): what is over one is not shown
+MODULE_LIMITS = {"certificate": 8192, "subject": 1024, "issuer": 1024, "serial": 64, "modulus": 1024, "exponent": 8,
+                 "ec_params": 32, "ec_point": 200}
+MODULE_LABEL = 199        # bytes of a label
+MODULE_CHAIN, MODULE_CHAINS = 10, 64    # authorities of one certificate, and in all
+MODULE_TOTAL = 480 * 1024               # bytes of all of them together
 
 
 def lasting():
@@ -904,17 +922,33 @@ def link_rules():
     return _link_rules[0]
 
 
+def exec_mark(pid):
+    """What the kernel changes when a process runs another program in its place (exec), pid and start time staying:
+    where its stack, arguments and environment begin (/proc/PID/stat, startstack, arg_start, env_start). The kernel
+    places them at random; None when they cannot be read. (With that randomness switched off for a process, the
+    same program with the same arguments would get the same places.)"""
+    try:
+        with open(f"/proc/{int(pid)}/stat") as fh:
+            rest = fh.read().rsplit(")", 1)[1].split()
+        mark = (int(rest[25]), int(rest[45]), int(rest[47]))
+    except (OSError, ValueError, IndexError):
+        return None
+    return mark if all(mark) else None
+
+
 def browser_peer(pid):
-    """(pid, start) when the process at the other end of the socket (SO_PEERCRED, already this user's) is OSYR
-    Browser's main process; None otherwise."""
+    """(pid, start, exec mark) when the process at the other end of the socket (SO_PEERCRED, already this user's) is
+    OSYR Browser's main process; None otherwise."""
     try:
         rules = link_rules()
+        mark = exec_mark(pid)
         why, st = rules.browser_process(pid)
-        if why or rules.proc_stat(pid) != st:   # (read again: still the same process)
+        # (read again: still the same process, still the same program)
+        if why or mark is None or rules.proc_stat(pid) != st or exec_mark(pid) != mark:
             return None
     except Exception:   # noqa: BLE001 (a link that cannot be read: nobody is the browser)
         return None
-    return pid, st[1]
+    return pid, st[1], mark
 
 
 def front_site():
@@ -930,7 +964,22 @@ def front_site():
 def token_entry(c, parts):
     """One certificate of certificate-tokens: DER pieces in base64, never anything of the key."""
     b64 = {k: base64.b64encode(v).decode("ascii") for k, v in parts.items() if isinstance(v, bytes)}
-    return dict(b64, id=c["id"], label=c.get("name", "")[:60], kind=parts["kind"], size=parts["size"])
+    return dict(b64, id=c["id"], label=cert_name(c), kind=parts["kind"], size=parts["size"])
+
+
+def cert_name(c):
+    """The label the browser shows: cut to what the module takes."""
+    return str(c.get("name") or "")[:60].encode("utf-8", "ignore")[:MODULE_LABEL].decode("utf-8", "ignore")
+
+
+def part_bytes(parts):
+    return sum(len(v) for v in parts.values() if isinstance(v, bytes))
+
+
+def module_takes(parts):
+    """Whether the module takes every piece of a certificate."""
+    return all(len(v) <= MODULE_LIMITS[k] for k, v in parts.items() if k in MODULE_LIMITS) \
+        and (parts.get("kind") != "rsa" or parts.get("size", 0) >= 128)
 
 
 # --- The person's key: a window of the vault's own ------------------------------------------------------------
@@ -1019,7 +1068,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
                         continue
                     shown = {"action": question["action"], "site": question["site"],
                              "choices": [{"user": u, "key": k} for u, k in zip(question["choices"], letters)]}
-                    for extra in ("page", "expired", "provider", "via"):
+                    for extra in ("page", "expired", "provider", "via", "certificate"):
                         if extra in question:
                             shown[extra] = question[extra]
                     f.write(json.dumps(shown).encode("utf-8") + b"\n")
@@ -1074,6 +1123,7 @@ class Vault:
         # made and how many each certificate has made. In memory only: gone when the vault locks.
         self.cert_yes, self.cert_no, self.cert_parts, self.cert_count = {}, {}, {}, {}
         self.cert_times = collections.deque()
+        self.cert_skipped = set()          # over the module's limits, said once
         self.signing = threading.Lock()
 
     def seconds_left(self):
@@ -1085,15 +1135,19 @@ class Vault:
                 return
             self.closed = True
             self.session.close()
+            self.cert_yes.clear()
+            self.cert_no.clear()
         note("lock", why)
 
     # --- requests ---
-    def answer(self, req, peer=None, early=None):
-        """The answer to one request; peer: the pid at the other end of the socket (only `certificate` uses it)."""
+    def answer(self, req, peer=None, early=None, who=None):
+        """The answer to one request; peer: the pid at the other end of the socket (only `certificate` uses it).
+        who: browser_peer's answer for a connection that passed certificate_connection; without it, the browser's
+        two requests are refused."""
         op = req.get("op") if isinstance(req, dict) else None
         if self.closed:
             return {"ok": False, "code": "LOCKED"}
-        if op not in ("status", "certificate-tokens", "certificate-sign"):
+        if op not in ("status", "certificate-hello") + CERT_OPS:
             # (the browser asks by itself: it does not keep the vault unlocked; the person's key does, below)
             self.used = time.monotonic()
         try:
@@ -1173,8 +1227,7 @@ class Vault:
                 return {"ok": True, "certificate": vault.public_certificate(gone)}
             if op == "certificate":
                 return self.certificate(req, peer, early)
-            if op in ("certificate-tokens", "certificate-sign"):
-                who = browser_peer(peer)
+            if op in CERT_OPS:
                 if who is None:
                     note("certificate_refused", "NOT_BROWSER")
                     return {"ok": False, "code": "NOT_BROWSER"}
@@ -1186,6 +1239,41 @@ class Vault:
             return {"ok": False, "code": e.code, "hint": e.hint}
         except Refused as e:
             return {"ok": False, "code": e.code, "hint": e.hint, "data": e.data}
+
+    def certificate_connection(self, incoming, pid, end, send):
+        """OSYR Browser's two requests (certificate-tokens, certificate-sign). SO_PEERCRED names the process that
+        connected, not the one that writes (a connection can be handed on, and its maker then become the browser):
+        so the browser is asked who it is first (hello), every piece that comes must be written by that process
+        (SCM_CREDENTIALS), and the request must carry the number the hello's answer told. One request per hello,
+        and the connection ends with it."""
+        def refuse(code):
+            note("certificate_refused", code)
+            send({"ok": False, "code": "NOT_BROWSER"})
+
+        if incoming.foreign:
+            return refuse("NOT_BROWSER")
+        who = browser_peer(pid)
+        if who is None or self.closed:
+            return refuse("LOCKED" if self.closed else "NOT_BROWSER")
+        nonce = base64.b64encode(os.urandom(32)).decode("ascii")
+        send({"ok": True, "nonce": nonce})
+        line = incoming.line(lambda head: end)
+        if incoming.foreign:
+            return refuse("NOT_BROWSER")
+        if line is None:
+            return note("certificate_refused", "LATE")
+        req = parse_request(line)
+        if req is None or req.get("op") not in CERT_OPS:
+            return refuse("BAD_REQUEST")
+        given = req.get("nonce")
+        if not isinstance(given, str) or not given.isascii() or not hmac.compare_digest(given, nonce):
+            return refuse("BAD_NONCE")
+        if browser_peer(pid) != who:
+            return refuse("NOT_BROWSER")
+        out = self.answer(req, peer=pid, who=who)
+        if browser_peer(pid) != who:     # (again, just before anything is told)
+            return note("certificate_refused", "NOT_BROWSER")
+        send(out)
 
     def certificate(self, req, peer, early=None):
         """A site asks the browser for the person's certificate: the person chooses in the vault's window."""
@@ -1258,37 +1346,54 @@ class Vault:
                 except (ossl.BadData, ossl.Unavailable, UnicodeError, ValueError):
                     parts = {"kind": None}
                 self.cert_parts[c.get("sha256")] = parts
-            if parts["kind"]:
+            if parts["kind"] and not module_takes(parts):
+                self.skip_certificate(c)
+            elif parts["kind"]:
                 out.append((c, parts))
         return out[:TOKENS_MAX]
 
+    def skip_certificate(self, c, key=""):
+        """Over the module's limits: not shown, and said once in the log."""
+        if (c.get("id"), key) not in self.cert_skipped:
+            self.cert_skipped.add((c.get("id"), key))
+            note("certificate_refused", "TOO_BIG", facts={"certificate": str(c.get("id"))})
+
     def certificate_tokens(self):
         out = []
-        for c, parts in self.usable_certificates():
+        usable = self.usable_certificates()
+        total, chains = sum(part_bytes(p) + MODULE_LABEL for _, p in usable), 0
+        for c, parts in usable:
             chain = []
-            for pem in (c.get("chain") or [])[:10]:
+            for n, pem in enumerate((c.get("chain") or [])[:MODULE_CHAIN]):
                 try:
                     up = ossl.public_parts(pem)
                 except (ossl.BadData, ossl.Unavailable, UnicodeError, ValueError):
                     continue
-                chain.append({k: base64.b64encode(up[k]).decode("ascii")
-                              for k in ("certificate", "subject", "issuer", "serial")})
+                up = {k: up[k] for k in ("certificate", "subject", "issuer", "serial")}
+                if chains >= MODULE_CHAINS or total + part_bytes(up) > MODULE_TOTAL or not module_takes(up):
+                    self.skip_certificate(c, f"chain{n}")
+                    continue
+                total, chains = total + part_bytes(up), chains + 1
+                chain.append({k: base64.b64encode(v).decode("ascii") for k, v in up.items()})
             out.append(dict(token_entry(c, parts), chain=chain))
         return {"ok": True, "certificates": out}
 
     def certificate_sign(self, req, who):
         try:
-            out = self._certificate_sign(req, who)
+            out = self._certificate_sign(req, who, time.monotonic() + CERT_ANSWER)
         except Refused as e:
             note("certificate_refused", e.code)
             raise
+        except OSError:    # (a window, a socket or a file of the question's: said and answered, never silence)
+            note("prompt_failed", "os")
+            out = {"ok": False, "code": "FAILED"}
         if not out.get("ok"):
             note("certificate_refused", out.get("code"))
         return out
 
     def yes_held(self, cid, who):
         held = self.cert_yes.get(cid)
-        if held is not None and held[:2] == who and lasting() < held[2]:
+        if held is not None and held[:len(who)] == who and lasting() < held[len(who)]:
             return True
         self.cert_yes.pop(cid, None)
         return False
@@ -1299,7 +1404,7 @@ class Vault:
             self.cert_times.popleft()
         return len(self.cert_times) >= SIGN_RATE
 
-    def _certificate_sign(self, req, who):
+    def _certificate_sign(self, req, who, deadline):
         cid, how, digest = req.get("id"), req.get("how"), req.get("digest")
         bad = {"ok": False, "code": "BAD_REQUEST"}
         if not isinstance(cid, str) or not isinstance(how, str) or how not in SIGN_HOWS \
@@ -1320,7 +1425,7 @@ class Vault:
         if self.too_many():
             return {"ok": False, "code": "TOO_MANY"}
         if not self.yes_held(cid, who):
-            refused = self.ask_certificate(cert, who)
+            refused = self.ask_certificate(cert, who, deadline)
             if refused:
                 return {"ok": False, "code": refused}
         with self.signing:
@@ -1343,10 +1448,10 @@ class Vault:
                                               "count": self.cert_count[cid]})
         return {"ok": True, "signature": base64.b64encode(made).decode("ascii")}
 
-    def ask_certificate(self, cert, who):
+    def ask_certificate(self, cert, who, deadline):
         """The person's key for this certificate and this browser process: None when it may sign, else the code."""
         cid = cert["id"]
-        if not self.filling.acquire(timeout=PROMPT_WAIT + 10):
+        if not self.filling.acquire(timeout=max(0.0, deadline - time.monotonic() - ASK_LEAST)):
             return "BUSY"
         try:
             # (another request may have been answered while this one waited)
@@ -1357,8 +1462,11 @@ class Vault:
             if lasting() < self.cert_no.get(cid, 0):
                 return "DECLINED"
             said = []
-            choice = ask_person({"action": "certificate-sign", "site": front_site(), "choices": [cert_label(cert)]},
-                                cancelled=lambda: self.closed, said=said)
+            facts = {"name": str(cert.get("name") or "(no name)"), "issuer": str(cert.get("issuer") or "?"),
+                     "until": str(cert.get("not_after") or "")[:10]}
+            choice = ask_person({"action": "certificate-sign", "site": front_site(), "choices": [cert_label(cert)],
+                                 "certificate": facts},
+                                cancelled=lambda: self.closed or time.monotonic() > deadline, said=said)
         finally:
             self.filling.release()
         if self.closed:
@@ -1603,41 +1711,121 @@ def merge(content, made):
     return added, 0
 
 
-def serve(v, srv):
-    def handle(conn):
-        with conn:
-            try:
-                pid, uid = peer(conn)
-                if uid != os.getuid():
-                    return
-                conn.settimeout(PROMPT_WAIT + 30)
-                f = conn.makefile("rwb")
-                line = f.readline(LINE_MAX + 1)
-                if not line or len(line) > LINE_MAX:
-                    return
-                try:
-                    req = json.loads(line.decode("utf-8"))
-                except (ValueError, UnicodeDecodeError):
-                    req = None
-                def early(d):
-                    f.write(json.dumps(d).encode("utf-8") + b"\n")
-                    f.flush()
-                out = v.answer(req, peer=pid, early=early) if isinstance(req, dict) else {"ok": False, "code": "BAD_REQUEST"}
-                f.write(json.dumps(out, ensure_ascii=False).encode("utf-8") + b"\n")
-                f.flush()
-                if out.get("lock"):
-                    v.close("asked")
-            except OSError:
-                pass
+def parse_request(line):
+    try:
+        req = json.loads(line.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    return req if isinstance(req, dict) else None
 
-    while not v.closed:
+
+class Incoming:
+    """What comes on a connection, piece by piece, each with who wrote it (SO_PASSCRED, SCM_CREDENTIALS). foreign:
+    a piece came from another process than the one that connected, or said nobody."""
+
+    def __init__(self, conn, pid, uid):
+        self.conn, self.want = conn, (pid, uid)
+        self.buf, self.searched, self.foreign = bytearray(), 0, False
+
+    def line(self, deadline):
+        """The next line (at the end of the input, what is left), or None: nothing, too long or not in time.
+        deadline(what has come) is the time.monotonic() by which the line must be whole."""
+        poller = select.poll()
+        poller.register(self.conn, select.POLLIN)
+        while True:
+            at = self.buf.find(b"\n", self.searched)
+            if at >= 0:
+                line = bytes(self.buf[:at + 1])
+                del self.buf[:at + 1]
+                self.searched = 0
+                return line if len(line) <= LINE_MAX and time.monotonic() <= deadline(line) else None
+            self.searched = len(self.buf)
+            left = deadline(self.buf) - time.monotonic()
+            if len(self.buf) > LINE_MAX or left <= 0 or not poller.poll(int(left * 1000) + 1):
+                return None
+            chunk, ancillary, _, _ = self.conn.recvmsg(65536, socket.CMSG_SPACE(struct.calcsize("3i")))
+            writer = None
+            for level, kind, data in ancillary:
+                if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(data) >= 12:
+                    writer = struct.unpack("3i", data[:12])[:2]
+                elif level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:   # (nobody sends us files)
+                    for i in range(0, len(data) - 3, 4):
+                        os.close(struct.unpack("i", data[i:i + 4])[0])
+            if not chunk:
+                return bytes(self.buf) or None
+            if writer != self.want:
+                self.foreign = True
+            self.buf += chunk
+
+
+def serve_one(v, conn):
+    start = time.monotonic()
+    pid, uid = peer(conn)
+    if uid != os.getuid():
+        return
+    conn.settimeout(PROMPT_WAIT + 30)
+
+    def send(d):
+        conn.sendall(json.dumps(d, ensure_ascii=False).encode("utf-8", "replace") + b"\n")
+
+    def first_line(head):
+        head = bytes(head[:len(HELLO_START)])   # (while it can still be the browser's hello: the short time)
+        return start + (HELLO_WAIT if HELLO_START.startswith(head) else LINE_WAIT)
+
+    incoming = Incoming(conn, pid, uid)
+    line = incoming.line(first_line)
+    if line is None:
+        return
+    req = parse_request(line)
+    op = req.get("op") if req is not None else None
+    if op == "certificate-hello":
+        if time.monotonic() - start <= HELLO_WAIT:
+            v.certificate_connection(incoming, pid, start + HELLO_WAIT, send)
+        return
+    out = v.answer(req, peer=pid, early=send) if req is not None else {"ok": False, "code": "BAD_REQUEST"}
+    send(out)
+    if out.get("lock"):
+        v.close("asked")
+
+
+def serve(v, srv):
+    """Takes connections until the vault closes. A vault that can take none any more locks itself."""
+    slots = threading.BoundedSemaphore(CONNECTIONS_MAX)
+
+    def handle(conn):
         try:
-            c, _ = srv.accept()
-        except socket.timeout:
-            continue
+            with conn:
+                serve_one(v, conn)
         except OSError:
-            return
-        threading.Thread(target=handle, args=(c,), daemon=True).start()
+            pass
+        finally:
+            slots.release()
+
+    try:
+        srv.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)   # (accepted connections get it too)
+        while not v.closed:
+            try:
+                c, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError as e:
+                if e.errno not in (errno.EMFILE, errno.ENFILE, errno.ENOBUFS, errno.ENOMEM, errno.ECONNABORTED,
+                                   errno.EINTR):
+                    return
+                time.sleep(0.2)    # (no files or no memory just now: the queue waits)
+                continue
+            if not slots.acquire(blocking=False):
+                c.close()
+                continue
+            try:
+                threading.Thread(target=handle, args=(c,), daemon=True).start()
+            except RuntimeError:   # (no thread just now)
+                c.close()
+                slots.release()
+                time.sleep(0.2)
+    finally:
+        if not v.closed:
+            v.close("serve")
 
 
 def read_key(fd):

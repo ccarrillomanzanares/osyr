@@ -6,8 +6,12 @@
  * a handle for each private key. It holds no key and no secret. Every call that needs something is a line of JSON to
  * the vault's socket ($XDG_RUNTIME_DIR/osyr/passwords/vault.sock):
  *
- *     {"op": "certificate-tokens"}                             the certificates, public parts only
- *     {"op": "certificate-sign", "id", "how", "digest"}        a signature, made inside the vault
+ *     {"op": "certificate-hello"}                              answered with a number for one request (nonce)
+ *     {"nonce", "op": "certificate-tokens"}                    the certificates, public parts only
+ *     {"nonce", "op": "certificate-sign", "id", "how", "digest"}   a signature, made inside the vault
+ *
+ * One connection, one hello, one request. The vault checks that every piece is written by the process that
+ * connected, so a connection handed to another program says nothing for the browser.
  *
  * The vault decides who may ask (the browser's main process) and asks the person in its own window. A locked vault
  * (no socket, or an answer that is not a list) means no token. It runs inside the browser's main process, so it is
@@ -45,8 +49,10 @@
 #define SESSIONS_MAX 64
 #define DEPTH_MAX 8
 #define CACHE_MS 1000         /* how long a list of the vault is believed */
+#define NONCE_MAX 64
 #define LIST_TIMEOUT_MS 4000
-#define SIGN_TIMEOUT_MS 150000 /* the vault may wait for another question, then 60 s for the person */
+#define SIGN_TIMEOUT_MS 75000 /* the vault answers a signature within 70 s (the browser's network waits) */
+#define QUIET_MS 30000        /* after a vault that did not answer in time, it is left alone this long */
 
 #define KIND_NONE 0
 #define KIND_RSA 1
@@ -90,7 +96,7 @@ typedef struct { uint64_t hash; uint32_t len; CK_OBJECT_CLASS cls; CK_OBJECT_HAN
  * vault is asked to sign: the person may take a minute. */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t io_lock = PTHREAD_MUTEX_INITIALIZER;
-static int initialized;
+static _Atomic int initialized;
 static snapshot snaps[2];
 static snapshot *current = &snaps[0];
 static session sessions[SESSIONS_MAX];
@@ -98,7 +104,8 @@ static known registry[REGISTRY_MAX];
 static size_t registry_count;
 static CK_OBJECT_HANDLE next_handle = 1;
 static int64_t refreshed_at;
-static int refreshed;
+static _Atomic int refreshed;
+static _Atomic long long quiet_until;
 static char answer_buf[ANSWER_MAX + 1];
 
 static int64_t now_ms(void)
@@ -107,6 +114,15 @@ static int64_t now_ms(void)
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
         return 0;
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void append(char *out, size_t cap, size_t *n, const char *text)
+{
+    size_t k = strlen(text);
+    if (*n + k < cap) {
+        memcpy(out + *n, text, k);
+        *n += k;
+    }
 }
 
 /* --- The vault's socket ------------------------------------------------------------------------------------- */
@@ -127,19 +143,69 @@ static int wait_fd(int fd, short events, int64_t deadline)
     }
 }
 
-/* Sends one line and reads one line back into out (cap bytes, NUL added): its length, or -1. */
-static long ask_vault(const char *line, size_t len, char *out, size_t cap, int timeout_ms)
+static int parse_hello(const char *text, size_t len, char *nonce, size_t cap);
+
+/* 0, -1 (broken) or -2 (not in time). */
+static int send_all(int fd, const char *line, size_t len, int64_t deadline)
 {
+    size_t sent = 0;
+    while (sent < len) {
+        ssize_t k;
+        if (wait_fd(fd, POLLOUT, deadline) != 0)
+            return -2;
+        k = send(fd, line + sent, len - sent, MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (k < 0 && (errno == EINTR || errno == EAGAIN))
+            continue;
+        if (k <= 0)
+            return -1;
+        sent += (size_t)k;
+    }
+    return 0;
+}
+
+/* One line into out (cap bytes, NUL added): its length, -1 (broken, too long) or -2 (not in time). */
+static long read_line(int fd, char *out, size_t cap, int64_t deadline)
+{
+    size_t got = 0;
+    for (;;) {
+        ssize_t k;
+        char *nl;
+        if (got + 1 >= cap)
+            return -1;
+        if (wait_fd(fd, POLLIN, deadline) != 0)
+            return -2;
+        k = recv(fd, out + got, cap - 1 - got, MSG_DONTWAIT);
+        if (k < 0 && (errno == EINTR || errno == EAGAIN))
+            continue;
+        if (k <= 0)
+            return -1;
+        nl = memchr(out + got, '\n', (size_t)k);
+        got += (size_t)k;
+        if (nl != NULL) {
+            got = (size_t)(nl - out);
+            out[got] = '\0';
+            return (long)got;
+        }
+    }
+}
+
+/* One request: hello, then the request with the nonce. body: the request after its nonce, to the newline. The
+ * answer's line into out: its length, or -1. */
+static long ask_vault(const char *body, size_t len, char *out, size_t cap, int timeout_ms)
+{
+    static const char hello[] = "{\"op\": \"certificate-hello\"}\n";
     struct sockaddr_un addr;
     const char *run = getenv("XDG_RUNTIME_DIR");
     static const char tail[] = "/osyr/passwords/vault.sock";
+    char nonce[NONCE_MAX + 1], start[NONCE_MAX + 32];
     struct ucred cred;
     socklen_t clen = sizeof(cred);
-    int64_t deadline = now_ms() + timeout_ms;
-    size_t n, sent = 0, got = 0;
-    int fd;
+    int64_t begun = now_ms(), deadline = begun + timeout_ms, soon = begun + LIST_TIMEOUT_MS;
+    size_t n, k = 0;
+    long got;
+    int fd, r;
 
-    if (run == NULL || run[0] != '/')
+    if (run == NULL || run[0] != '/' || begun < quiet_until)
         return -1;
     n = strlen(run);
     memset(&addr, 0, sizeof(addr));
@@ -152,49 +218,42 @@ static long ask_vault(const char *line, size_t len, char *out, size_t cap, int t
     fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (fd < 0)
         return -1;
+    got = -1;
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0)
-        goto fail;
+        goto done;
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &clen) != 0 || cred.uid != getuid())
-        goto fail;
-    while (sent < len) {
-        ssize_t k;
-        if (wait_fd(fd, POLLOUT, deadline) != 0)
-            goto fail;
-        k = send(fd, line + sent, len - sent, MSG_NOSIGNAL | MSG_DONTWAIT);
-        if (k < 0 && (errno == EINTR || errno == EAGAIN))
-            continue;
-        if (k <= 0)
-            goto fail;
-        sent += (size_t)k;
+        goto done;
+    if ((r = send_all(fd, hello, sizeof(hello) - 1, soon)) != 0) {
+        got = r;
+        goto done;
     }
-    for (;;) {
-        ssize_t k;
-        char *nl;
-        if (got + 1 >= cap || wait_fd(fd, POLLIN, deadline) != 0)
-            goto fail;
-        k = recv(fd, out + got, cap - 1 - got, MSG_DONTWAIT);
-        if (k < 0 && (errno == EINTR || errno == EAGAIN))
-            continue;
-        if (k <= 0)
-            goto fail;
-        nl = memchr(out + got, '\n', (size_t)k);
-        got += (size_t)k;
-        if (nl != NULL) {
-            got = (size_t)(nl - out);
-            break;
-        }
+    got = read_line(fd, out, cap, soon);
+    if (got < 0)
+        goto done;
+    if (!parse_hello(out, (size_t)got, nonce, sizeof(nonce))) {
+        got = -1;
+        goto done;
     }
+    append(start, sizeof(start), &k, "{\"nonce\": \"");
+    append(start, sizeof(start), &k, nonce);
+    append(start, sizeof(start), &k, "\", ");
+    if ((r = send_all(fd, start, k, deadline)) != 0 || (r = send_all(fd, body, len, deadline)) != 0) {
+        got = r;
+        goto done;
+    }
+    got = read_line(fd, out, cap, deadline);
+done:
     close(fd);
-    out[got] = '\0';
-    return (long)got;
-fail:
-    close(fd);
-    return -1;
+    if (got == -2)
+        quiet_until = now_ms() + QUIET_MS;
+    return got < 0 ? -1 : got;
 }
 
 /* --- JSON, as hostile input --------------------------------------------------------------------------------- */
 
-typedef struct { const char *p, *end; int bad; } json;
+/* bad: not what it should be, the whole answer is refused. over: an item holds something over a limit, and that
+ * item alone is dropped. */
+typedef struct { const char *p, *end; int bad, over; } json;
 
 static void skip_space(json *j)
 {
@@ -415,14 +474,21 @@ static long unbase64(const char *in, size_t len, unsigned char *out, size_t cap)
 static int field(json *j, snapshot *s, size_t max, span *out)
 {
     const char *from;
+    size_t len;
     long n;
     skip_space(j);
     from = j->p + 1;
     if (string(j, NULL, 0) < 0)
         return 0;
+    len = (size_t)(j->p - 1 - from);
+    if (ARENA_MAX - s->used < max)
+        max = ARENA_MAX - s->used;
+    if (len >= 4 && len % 4 == 0 && len / 4 * 3 - (from[len - 1] == '=') - (from[len - 2] == '=') > max) {
+        j->over = 1;
+        return 0;
+    }
     /* (base64 has no escapes: a backslash fails the decoding) */
-    n = unbase64(from, (size_t)(j->p - 1 - from), s->arena + s->used,
-                 ARENA_MAX - s->used < max ? ARENA_MAX - s->used : max);
+    n = unbase64(from, len, s->arena + s->used, max);
     if (n <= 0) {
         j->bad = 1;
         return 0;
@@ -454,10 +520,11 @@ static void chain_item(json *j, snapshot *s, int *chain_count)
 {
     object o;
     char key[24];
-    int first = 1;
-    size_t i;
+    int first = 1, outer = j->over;
+    size_t i, mark = s->used;
     memset(&o, 0, sizeof(o));
     o.cls = CKO_CERTIFICATE;
+    j->over = 0;
     if (!need(j, '{'))
         return;
     while (next_key(j, &first, key, sizeof(key))) {
@@ -472,15 +539,20 @@ static void chain_item(json *j, snapshot *s, int *chain_count)
         else
             skip_value(j, 2);
     }
-    if (j->bad || !o.value.len || !o.subject.len || !o.issuer.len || !o.serial.len)
-        return;
+    if (j->bad || j->over || !o.value.len || !o.subject.len || !o.issuer.len || !o.serial.len)
+        goto drop;
     for (i = 0; i < s->count; i++)
         if (s->obj[i].cls == CKO_CERTIFICATE && same(s, s->obj[i].value, o.value))
-            return;
+            goto drop;
     if (*chain_count >= CHAIN_MAX || s->count >= OBJECTS_MAX || !store(s, "authority", 9, &o.label))
-        return;
+        goto drop;
     (*chain_count)++;
     s->obj[s->count++] = o;
+    j->over = outer;
+    return;
+drop:
+    s->used = mark;
+    j->over = outer;
 }
 
 /* One of the person's certificates, its key and its chain. */
@@ -489,8 +561,9 @@ static void cert_item(json *j, snapshot *s, int *chain_count)
     object c, k;
     char key[24], id[ID_MAX + 2] = "", kind[8] = "", label[LABEL_MAX];
     long size = 0;
-    int first = 1;
-    size_t i, n;
+    int first = 1, mark_chain = *chain_count;
+    size_t i, n, mark = s->used, mark_count = s->count;
+    j->over = 0;
     memset(&c, 0, sizeof(c));
     memset(&k, 0, sizeof(k));
     label[0] = '\0';
@@ -498,19 +571,20 @@ static void cert_item(json *j, snapshot *s, int *chain_count)
         return;
     while (next_key(j, &first, key, sizeof(key))) {
         if (strcmp(key, "id") == 0) {
-            if (string(j, id, sizeof(id)) < 0)
-                j->bad = 1;
+            if (string(j, id, sizeof(id)) < 0 && !j->bad)
+                j->over = 1;
         } else if (strcmp(key, "kind") == 0) {
-            if (string(j, kind, sizeof(kind)) < 0)
-                j->bad = 1;
+            if (string(j, kind, sizeof(kind)) < 0 && !j->bad)
+                j->over = 1;
         } else if (strcmp(key, "label") == 0) {
-            if (string(j, label, sizeof(label)) < 0)
-                j->bad = 1;
+            if (string(j, label, sizeof(label)) < 0 && !j->bad)
+                j->over = 1;
         } else if (strcmp(key, "size") == 0) {
             skip_space(j);
             size = 0;
-            while (j->p < j->end && *j->p >= '0' && *j->p <= '9' && size <= SIG_MAX)
-                size = size * 10 + (*j->p++ - '0');
+            for (; j->p < j->end && *j->p >= '0' && *j->p <= '9'; j->p++)
+                if (size <= SIG_MAX)
+                    size = size * 10 + (*j->p - '0');
         } else if (strcmp(key, "certificate") == 0) {
             field(j, s, DER_MAX, &c.value);
         } else if (strcmp(key, "subject") == 0) {
@@ -544,32 +618,41 @@ static void cert_item(json *j, snapshot *s, int *chain_count)
             skip_value(j, 2);
         }
     }
-    if (j->bad || s->certs >= CERTS_MAX || s->count + 2 > OBJECTS_MAX)
-        return;
+    if (j->bad || j->over || s->certs >= CERTS_MAX || s->count + 2 > OBJECTS_MAX)
+        goto drop;
     n = strlen(id);
     if (n == 0 || n > ID_MAX)
-        return;
+        goto drop;
     for (i = 0; i < n; i++)
         if (strchr("0123456789abcdef", id[i]) == NULL)
-            return;
+            goto drop;
     if (strcmp(kind, "rsa") == 0) {
         k.kind = KIND_RSA;
         if (!k.modulus.len || !k.exponent.len || size != (long)k.modulus.len || size < 128)
-            return;
+            goto drop;
     } else if (strcmp(kind, "ec") == 0) {
         k.kind = KIND_EC;
         if (!k.ec_params.len || !k.ec_point.len || (size != 64 && size != 96 && size != 132))
-            return;
+            goto drop;
     } else {
-        return;
+        goto drop;
     }
     if (!c.value.len || !c.subject.len || !c.issuer.len || !c.serial.len)
-        return;
-    for (i = 0; i < s->count; i++)   /* (an authority already listed that is the person's own certificate) */
-        if (s->obj[i].cls == CKO_CERTIFICATE && same(s, s->obj[i].value, c.value))
-            return;
+        goto drop;
+    for (i = 0; i < s->count; i++)   /* (the same certificate listed twice) */
+        if (s->obj[i].cls == CKO_CERTIFICATE && s->obj[i].id[0] && same(s, s->obj[i].value, c.value))
+            goto drop;
     if (!store(s, label[0] ? label : id, strlen(label[0] ? label : id), &c.label))
-        return;
+        goto drop;
+    /* The person's own certificate also named in a chain: it stays the person's, the authority's copy goes */
+    for (i = 0; i < s->count; i++) {
+        if (s->obj[i].cls == CKO_CERTIFICATE && !s->obj[i].id[0] && same(s, s->obj[i].value, c.value)) {
+            memmove(&s->obj[i], &s->obj[i + 1], (s->count - i - 1) * sizeof(s->obj[0]));
+            s->count--;
+            (*chain_count)--;
+            break;
+        }
+    }
     c.cls = CKO_CERTIFICATE;
     memcpy(c.id, id, n + 1);
     k.cls = CKO_PRIVATE_KEY;
@@ -581,12 +664,17 @@ static void cert_item(json *j, snapshot *s, int *chain_count)
     s->obj[s->count++] = c;
     s->obj[s->count++] = k;
     s->certs++;
+    return;
+drop:                            /* (with its chain: the room it took is given back) */
+    s->used = mark;
+    s->count = mark_count;
+    *chain_count = mark_chain;
 }
 
 /* The answer to certificate-tokens into a snapshot; 0 (and an empty snapshot) for anything that is not one. */
 static int parse_tokens(const char *text, size_t len, snapshot *s)
 {
-    json j = { text, text + len, 0 };
+    json j = { text, text + len, 0, 0 };
     char key[24];
     int first = 1, ok = 0, chain_count = 0;
     s->count = 0;
@@ -622,10 +710,41 @@ no:
     return 0;
 }
 
+/* The answer to certificate-hello: its nonce (base64 letters only, so it goes into a request as it is). */
+static int parse_hello(const char *text, size_t len, char *nonce, size_t cap)
+{
+    json j = { text, text + len, 0, 0 };
+    char key[24];
+    int first = 1, ok = 0;
+    size_t i;
+    nonce[0] = '\0';
+    if (!need(&j, '{'))
+        return 0;
+    while (next_key(&j, &first, key, sizeof(key))) {
+        if (strcmp(key, "ok") == 0) {
+            skip_space(&j);
+            ok = j.end - j.p >= 4 && memcmp(j.p, "true", 4) == 0;
+            skip_value(&j, 1);
+        } else if (strcmp(key, "nonce") == 0) {
+            if (string(&j, nonce, cap) < 0)
+                j.bad = 1;
+        } else {
+            skip_value(&j, 1);
+        }
+    }
+    skip_space(&j);
+    if (j.bad || !ok || j.p != j.end || !nonce[0])
+        return 0;
+    for (i = 0; nonce[i]; i++)
+        if (b64val(nonce[i]) < 0 && nonce[i] != '=')
+            return 0;
+    return 1;
+}
+
 /* The answer to certificate-sign: the signature's length, or -1. declined: the person (or nobody) said no. */
 static long parse_signature(const char *text, size_t len, unsigned char *out, size_t cap, int *declined)
 {
-    json j = { text, text + len, 0 };
+    json j = { text, text + len, 0, 0 };
     char key[24], code[24] = "";
     int first = 1, ok = 0;
     long n = -1;
@@ -685,7 +804,7 @@ static CK_OBJECT_HANDLE handle_of(const snapshot *s, const object *o)
 /* Asks the vault for the list when the one held is older than CACHE_MS. Not to be called with lock held. */
 static void refresh(void)
 {
-    static const char req[] = "{\"op\": \"certificate-tokens\"}\n";
+    static const char req[] = "\"op\": \"certificate-tokens\"}\n";
     snapshot *spare;
     long n;
     size_t i;
@@ -1241,15 +1360,6 @@ static size_t base64(const unsigned char *in, size_t n, char *out)
     return k;
 }
 
-static void append(char *out, size_t cap, size_t *n, const char *text)
-{
-    size_t k = strlen(text);
-    if (*n + k < cap) {
-        memcpy(out + *n, text, k);
-        *n += k;
-    }
-}
-
 static CK_RV m_sign(CK_SESSION_HANDLE h, CK_BYTE *data, CK_ULONG data_len, CK_BYTE *sig, CK_ULONG *sig_len)
 {
     session *s;
@@ -1292,7 +1402,7 @@ static CK_RV m_sign(CK_SESSION_HANDLE h, CK_BYTE *data, CK_ULONG data_len, CK_BY
 ask:
     pthread_mutex_unlock(&lock);
     base64(data, data_len, b64);
-    append(line, sizeof(line), &n, "{\"op\": \"certificate-sign\", \"id\": \"");
+    append(line, sizeof(line), &n, "\"op\": \"certificate-sign\", \"id\": \"");
     append(line, sizeof(line), &n, id);   /* (hex letters only: checked when the list was read) */
     append(line, sizeof(line), &n, "\", \"how\": \"");
     append(line, sizeof(line), &n, how);
