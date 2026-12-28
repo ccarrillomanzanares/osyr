@@ -290,6 +290,8 @@ def check_request(msg):
     if not isinstance(msg, dict) or not is_int(msg.get("id"), 0, ID_MAX):
         return None, "BAD_REQUEST"
     rid = msg["id"]
+    if "grant" in msg or "revoke" in msg:
+        return check_grant(msg)
     if "to" in msg:
         if set(msg) - {"id", "to", "req", "timeout"}:
             return None, "BAD_REQUEST"
@@ -335,9 +337,33 @@ def check_request(msg):
     return None, "UNKNOWN_OP"
 
 
+def check_nav(msg):
+    """A "nav" event (a tab the link granted loaded a page of another origin): rebuilt, or None."""
+    if set(msg) != {"event", "tab", "url"} or msg.get("event") != "nav":
+        return None
+    tab, url = msg.get("tab"), msg.get("url")
+    if not is_int(tab, 0, INT_MAX) or not isinstance(url, str) or len(url) > URL_MAX:
+        return None
+    return {"event": "nav", "tab": tab, "url": url}
+
+
+def check_grant(msg):
+    """The link's {"grant": {tab, origin, fill}} or {"revoke": {tab}} (the background injects or retires the reader),
+    rebuilt; (request, None) or (None, refusal code)."""
+    key = "grant" if "grant" in msg else "revoke"
+    g = msg.get(key)
+    want = {"tab", "origin", "fill"} if key == "grant" else {"tab"}
+    if set(msg) != {"id", key} or not isinstance(g, dict) or set(g) != want or not is_int(g.get("tab"), 0, INT_MAX):
+        return None, "BAD_REQUEST"
+    if key == "grant" and (not isinstance(g["fill"], bool) or not isinstance(g["origin"], str)
+                           or not g["origin"] or origin_of(g["origin"]) != g["origin"]):
+        return None, "BAD_REQUEST"
+    return {"id": msg["id"], key: {k: g[k] for k in sorted(want)}}, None
+
+
 def rate_counted(req):
     """Whether a checked request counts in RATE_MAX: all but a page's hello and the tab list."""
-    return not (req.get("tabs") == "list" or (isinstance(req.get("req"), dict) and req["req"].get("op") == "hello"))
+    return not ("grant" in req or "revoke" in req or req.get("tabs") == "list" or (isinstance(req.get("req"), dict) and req["req"].get("op") == "hello"))
 
 
 def check_reply(msg):
@@ -415,6 +441,10 @@ class Host:
                 else:
                     self.docs.pop(docs["tab"], None)
             self.to_link(docs)
+            return None
+        nav = check_nav(msg) if "event" in msg else None
+        if nav is not None:
+            self.to_link(nav)
             return None
         reply = check_reply(msg)
         if reply is None:

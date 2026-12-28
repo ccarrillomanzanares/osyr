@@ -443,6 +443,9 @@ ENGINE_ASK_HINT = ("If the user wants the assistant itself to work in Firefox, c
                    "say no, it stays off and you do not ask again.")
 
 
+ENGINE_GONE = "Nothing changed."   # (`browser engine firefox on|off`: there is no such setting any more)
+
+
 def browser_module(name):
     """browser_link or browser_app, from the browser application's own folder."""
     import importlib
@@ -458,17 +461,6 @@ def engine_firefox_on():
         return browser_module("browser_link").firefox_on() is True
     except Exception:  # noqa: BLE001 (a setting that cannot be read is off)
         return False
-
-
-def engine_set_firefox(on):
-    """Writes the setting as `osyr browser engine firefox on|off` does, after the person's own yes in the chat's
-    question (or for off, which asks nothing). (The text for the model, or None and the reason.)"""
-    try:
-        app = browser_module("browser_app")
-        app.engine_set(bool(on))
-    except (OSError, ImportError) as e:
-        return None, f"{type(e).__name__}: {e}"[:200]
-    return (app.ENGINE_ON_TEXT if on else app.ENGINE_OFF_TEXT), None
 
 
 def mail_account(manifest, as_json):
@@ -506,10 +498,6 @@ def run(app, words, as_json=False, meta=None):
     if (app, cap) in PERSON_ONLY and (as_json or not (sys.stdin.isatty() and sys.stdout.isatty())):
         # (the assistant's commands come with --json and no terminal: these are the person's alone)
         return fail("USER_ONLY", PERSON_ONLY[(app, cap)])
-    if (app, cap) == ("browser", "engine") and rest and (as_json or not (sys.stdin.isatty() and sys.stdout.isatty())):
-        # Turning the other browser on or off for the assistant is the person's alone; only "show" (no words) is for a
-        # program (docs/OTHER-BROWSER-PHASE-B.md 10.1)
-        return fail("USER_ONLY", ENGINE_USER_ONLY)
     if cap in ("undo", "hide"):
         token = None
         for i, w in enumerate(rest):

@@ -1913,6 +1913,11 @@ FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr
 # a target chosen when the line runs, by a variable, a substitution or another program's output, is refused too)
 VOICE_OWN = re.compile(r"(?<![\w.-])osyr-voice(?![\w.-])|(?<![\w.-])osyr-vo?i?c?e?[*?\[]|(?<![\w.-])osyr-v[\w-]*[*?\[]")
 CHAT_ENV = re.compile(r"(?<![\w-])FALKEN_(FRONT|STAY)(?![\w-])")   # (Chat.application_env's: never a line's)
+# The marks that say a program works for the assistant (browser_app.ASSISTANT_ENV; the browser's link serves such a
+# program only what the person allowed, docs/FIREFOX-MAIN-PLAN.md ruling 5): a line never sets, empties or unsets one
+MARKS = r"(?:OSYR_CHAT_SESSION|OSYR_CHAT_REMOTE|FALKEN_(?:REQUEST|TYPED|GRANT|ASSISTANT|CALLER))(?![\w-])"
+MARK_FORGED = re.compile(r"(?<![\w-])" + MARKS + r"\+?=|(?:(?<![\w-])-u\s*|--unset[=\s]\s*)['\"]?" + MARKS
+                         + r"|(?<![\w-])(?:unset|export\s+-n)(?![\w-])[^;&|\n]*?(?<![\w-])" + MARKS)
 SWAY_EXEC = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(swaymsg|i3-msg|sway)(?![\w.-]).*?(?<![\w-])exec(_always)?(?![\w-])",
                        re.S)
 KILLERS = {"kill", "pkill", "killall", "killall5", "skill", "snice"}
@@ -6633,7 +6638,7 @@ def _classify(command, cwd, home, _root, said):
     for rx, why in RAW_BLOCK:
         if rx.search(command):
             return block(why)
-    if CHAT_ENV.search(command):
+    if CHAT_ENV.search(command) or MARK_FORGED.search(command):
         return block("FALKEN_FRONT and FALKEN_STAY are the chat's own settings for the applications it runs",
                      "USE_OSYR_TOOL", hint="Not run. The applications are used through their tools; the chat sets "
                                            "what they need.")

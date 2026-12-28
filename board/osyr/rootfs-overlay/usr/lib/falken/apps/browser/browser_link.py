@@ -40,30 +40,39 @@ connected one (the extension connected again); a host of another Firefox is refu
 requests (pages, ask) work on them unchanged; every answer is masked (hide_all) as a cog page's. Nothing here is used
 until the extension is installed: with no host connected the link behaves as before.
 
-With the person's setting browser.engine.firefox off the same host is accepted OPEN-ONLY (OpenOnlyHost), for one thing:
-an address the person opens goes to the running Firefox as a new tab. That host is kept apart (Link.opener, never
-Link.host): every op below answers as with no host, nothing it sends is read except the answer to our own create
-(and of that only ok or a code), and it is sent only HOST_LINKED, as every host taken, and those creates. The create is asked for with, in both
-states of the setting, on control.sock:
+Grants (docs/FIREFOX-MAIN-PLAN.md, stage 3): the assistant reads or acts on a page of OSYR Browser only with a
+grant the person gave at the chat's question. A grant is a tab, the origin it showed, the id of the request and a
+kind ("read", or "act" which also reads); "list" (every tab's title and address) is a grant of the request alone. It
+is kept here in memory, never on disk, and ends with the request ("revoke"), when the tab loads another origin (the
+extension's "nav" event, and the origin is asked again before every request), after GRANT_LIFE seconds, when the chat
+that made it ends, and with the host or this link. The requester is told apart by the kernel and /proc (requester):
+the person's own terminal command (a terminal, no mark of the assistant in it or above it) and the vault's process are
+served without a grant, the vault for its fill only; everything else needs the grant it names ("grant": <request id>).
+No page has a content script until the link sends the extension {"grant": {tab, origin, fill}}; {"revoke": {tab}}
+retires it. On control.sock:
+      {"op": "tabinfo"} or (the chat only) {"op": "tabinfo", "tab": "f12"}   the tab in front: its id and origin
+      {"op": "grant", "request": R, "kind": "read"|"act"|"list", "tab": "f12", "origin": O}   (the chat only)
+      {"op": "revoke", "request": R}
       {"op": "firefox", "tabs": "person-open", "url": "https://..."}  -> {"ok": true} or {"ok": false, "error": CODE}
-served only to the other browser's launcher (launcher_peer: the system Python whose command line is
+"person-open" is served only to the other browser's launcher (launcher_peer: the system Python whose command line is
 [/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS] or [/usr/lib/osyr/osyr-other-browser, ADDRESS], ADDRESS
 being url once made ASCII as the launcher makes it, with no OSYR_CHAT_SESSION in its environment): NOT_THE_LAUNCHER
 otherwise. Then TOO_MANY above OPENS_MAX in OPENS_WINDOW seconds (every one that passed that check counts, but not the
 same process asking the same again after HOST_GONE), BAD_ADDRESS for a url the link's own rule refuses, HOST_GONE with
-no host. A program of this user's can make a process that looks like the launcher, or run it: what it gets is an
-address opened, as when Firefox is closed, and nothing of Firefox.
-The setting switched either way drops the connected host, which connects again in the other mode.
+no host. A program of this user's can make a process that looks like the launcher, the chat or the vault: it is outside
+what this protects against (accepted, ruling 5).
 
-The other browser's tabs, for the application's engine layer (step B4; used only with the application's setting
-browser.engine.firefox on), on control.sock with the same peer check:
+The other browser's tabs, for the application's engine layer (step B4), on control.sock with the same peer check.
+Opening ("create") needs no grant; "switch", "close", "go", "back", "forward" and "reload" need an "act" grant of the
+tab they move; "list" without a "list" grant answers with "limited": true, "count" and only the tab in front (its id and
+site, no title) and the tabs the request already has a grant for:
       {"op": "firefox", "tabs": "list"}                           Firefox's tabs, and which browser was looked at last
       {"op": "firefox", "tabs": "switch"|"close", "tab": "f12"}
       {"op": "firefox", "tabs": "create", "url": "https://...", "active": true}
       {"op": "firefox", "tabs": "go", "tab": "f12", "url": "https://..."}
       {"op": "firefox", "tabs": "back"|"forward"|"reload", "tab": "f12"}
   each with an optional "timeout" (seconds, at most 30). The answer is {"ok": true, "answer": {...}} or {"ok": false,
-  "error": CODE}: SETTING_OFF when the person's setting is off (the link reads it itself, firefox_on); HOST_GONE only
+  "error": CODE}: SETTING_OFF when the image has no OSYR Browser (firefox_on); NOT_GRANTED; HOST_GONE only
   when no host is connected (with "last" and "watching", below: the application decides from them whether it may use
   cog); HOST_STALLED when the connected host does not read what is sent to it; TIMEOUT when it does not answer in
   time; BAD_REQUEST, BAD_ADDRESS, BAD_ANSWER, or the host's or the extension's own code. Addresses are http(s) only
@@ -72,8 +81,8 @@ browser.engine.firefox on), on control.sock with the same peer check:
   "window": int, "index": int, "title": str, "url": str, "active": bool, "discarded": bool}], "current": "f12"|null,
   "last": "cog"|"firefox"|null, "watching": bool, "pid": <Firefox's pid>}; an entry of any other shape (a tab of a private window
   the extension should never list carries "incognito") is left out, and titles and addresses are masked (hide_all).
-  "last" is the browser whose window the person focused last, as sway's window focus events say while the setting is
-  on (Link.tend_watch: /usr/bin/swaymsg, started again with a growing wait when it ends): a cog tab's window (app id
+  "last" is the browser whose window the person focused last, as sway's window focus events say while the browser is
+  there (Link.tend_watch: /usr/bin/swaymsg, started again with a growing wait when it ends): a cog tab's window (app id
   falken-browser.tN AND the pid of that tab's engine) or Firefox's (app id osyr-browser AND the pid of the
   connected host's Firefox); null when no such event came since, the window it named closed or is not those
   processes' any more, or no watcher runs ("watching": false; then the application asks sway's tree itself). With no
@@ -105,7 +114,21 @@ DEPTH = 8            # parents walked up from a page's process to its tab's cog
 OWED_MAX = 8         # late answers a page may owe before its link is closed (it links again by itself)
 LOG_MAX = 64 * 1024  # bytes of browser-link.log (then .old)
 EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed", "engine_linked", "engine_refused",
-          "engine_gone", "engine_dropped", "open_refused"}
+          "engine_gone", "engine_dropped", "open_refused", "grant", "grant_refused", "grant_ended"}
+
+# --- Grants (docs/FIREFOX-MAIN-PLAN.md, stage 3) ---
+GRANT_LIFE = 600           # seconds a grant may live even if its request never says it ended
+PERSON_LIFE = 60           # seconds the reader stays in a tab the person's own command read
+GRANTS_MAX = 64
+REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+GRANT_KINDS = ("read", "act", "list")
+READ_OPS = ("hello", "url", "title", "read", "find", "item", "revealed")   # (every other page op acts)
+FILL_OPS = ("hello", "login", "autofill")   # what the vault's process may ask of a page
+VAULT_FILE = "/usr/lib/osyr/osyr-vault"
+CHAT_NAME = "osyr-chat"
+# What marks a process the assistant started (browser_app.ASSISTANT_ENV and the core's own marks; the tests tie them)
+ASSISTANT_MARKS = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT",
+                   "FALKEN_GRANT")
 
 # --- The other browser's host (docs/OTHER-BROWSER-PHASE-B.md 1.3) ---
 PYTHON = "/usr/bin/python3"
@@ -130,8 +153,6 @@ OPEN_WAIT = 5              # seconds the host is waited for a person-open
 # which problem reports send).
 OPEN_CODES = {"BAD_REQUEST", "UNKNOWN_OP", "BAD_ADDRESS", "BUSY", "TOO_BIG", "BAD_ANSWER", "TAB_FAILED",
               "HOST_GONE", "HOST_STALLED", "TIMEOUT"}
-# How the host begins an answer to a request (it writes the id first): an open-only host's other lines are never read
-ANSWER_START = re.compile(rb'\{"id": ?(0|[1-9][0-9]{0,15}),')
 HOST_LINE_MAX = 8 << 20    # bytes of one line from the host (an answer to a read)
 HOST_HELLO_MAX = 1024
 FX_PAGE = re.compile(r"fx\.(0|[1-9][0-9]{0,9})\.([0-9a-f]{32})")   # (ASCII digits, no leading zero: the app's rule)
@@ -159,9 +180,6 @@ WATCH_RETRY_FIRST, WATCH_RETRY_MAX = 1.0, 60.0   # seconds before the watcher is
 HOST_SEND_WAIT = 2   # seconds a request may take to be written to the host (it does not read: HOST_STALLED)
 LONE = re.compile("[\ud800-\udfff]")   # (a lone surrogate: after json.loads a pair is one character)
 ESCAPED_SURROGATE = re.compile(rb"\\[uU][dD][89a-fA-F]")
-ENGINE_CONF = None   # (tests only: another path for the setting's file; None: the account's own, engine_conf_path)
-ENGINE_SETTING = re.compile(r"[ \t]*browser\.engine\.firefox[ \t]*=[ \t]*(on|off)[ \t]*")
-ENGINE_CONF_MAX = 4096
 EXPOSED_WAIT = 1.5   # seconds for each page's hello when the vault asks whether a filled site is on show
 SECRETS_KEPT = 20    # passwords the vault filled, hidden in every answer while the link lives
 HIDDEN_MARK = "[hidden]"
@@ -188,38 +206,11 @@ def json_line(obj):
         return json.dumps(whole(obj), ensure_ascii=False).encode("utf-8") + b"\n"
 
 
-# --- The person's setting browser.engine.firefox (docs/OTHER-BROWSER-PHASE-B.md 10.1) ---------------------------
-
-def engine_conf_path():
-    """~/.local/share/falken/browser/engine.conf, the home being the account's own in the password database (never an
-    environment variable: a program the setting does not trust could point one elsewhere). That folder is the browser's
-    data folder, which the assistant's tools and box never see or write (osyr/zones.py hides ~/.local/share/falken)."""
-    if ENGINE_CONF:
-        return ENGINE_CONF
-    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "share", "falken", "browser", "engine.conf")
-
+# --- The browser in the image (the setting browser.engine.firefox is gone: grants, above, take its place) -----------
 
 def firefox_on():
-    """The setting: on only when the file says `browser.engine.firefox = on` (its last line naming it); off by
-    default, and off when the file is not a plain file of this person's that only they can write, or is longer than
-    ENGINE_CONF_MAX bytes (refused whole, never read in part). Lines end at "\\n" only."""
-    try:
-        fd = os.open(engine_conf_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except (OSError, KeyError):
-        return False
-    with os.fdopen(fd, "rb") as fh:
-        st = os.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
-            return False
-        raw = fh.read(ENGINE_CONF_MAX + 1)
-    if len(raw) > ENGINE_CONF_MAX:
-        return False
-    on = False
-    for line in raw.decode("utf-8", "replace").split("\n"):
-        m = ENGINE_SETTING.fullmatch(line)
-        if m:
-            on = m.group(1) == "on"
-    return on
+    """Whether the image has OSYR Browser: its program, root's and writable by nobody else."""
+    return firefox_program_ok(os.path.join(FIREFOX_BASE, FIREFOX_PROGRAM), firefox_uid())
 
 
 def running(pid):
@@ -660,6 +651,75 @@ def environment(pid):
     return None if len(raw) > ENVIRON_MAX else raw.split(b"\0")
 
 
+def tty_of(pid):
+    """The controlling terminal of a process (0: none, or unknown)."""
+    try:
+        with open(f"/proc/{int(pid)}/stat") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[4])
+    except (OSError, ValueError, IndexError, TypeError):
+        return 0
+
+
+def program_name(pid):
+    args = cmdline(pid)
+    return os.path.basename(args[0]) if args else b""
+
+
+def marked(pid):
+    """Whether a process was started with a mark of the assistant in its environment; None when it cannot be read."""
+    env = environment(pid)
+    if env is None:
+        return None
+    marks = tuple(os.fsencode(m) + b"=" for m in ASSISTANT_MARKS)
+    return any(v.startswith(marks) for v in env)
+
+
+def is_vault(pid):
+    """The vault's process: the system Python renamed to its own file (osyr/procname.py)."""
+    args = cmdline(pid)
+    return bool(args) and args[0] == os.fsencode(VAULT_FILE) and exe(pid) == os.path.realpath(PYTHON)
+
+
+def is_chat(pid):
+    """The chat's process, the only one that asks the person and so the only one that makes a grant: osyr-chat, and
+    not a program the assistant started."""
+    return program_name(pid) == os.fsencode(CHAT_NAME) and exe(pid) == os.path.realpath(PYTHON) \
+        and marked(pid) is False
+
+
+def person_command(pid):
+    """Whether a process is a command the person typed in a terminal (`osyr ...`): it has a controlling terminal, and neither it
+    nor any process above it carries a mark of the assistant or is the chat. Anything unreadable: no."""
+    if not tty_of(pid) or program_name(pid) != b"osyr":
+        return False
+    for _ in range(DEPTH * 2):
+        if marked(pid) is not False or program_name(pid) == os.fsencode(CHAT_NAME):
+            return False
+        ps = proc_stat(pid)
+        if ps is None:
+            return False
+        pid = ps[0]
+        if pid <= 1 or proc_uid(pid) != os.getuid():
+            return True   # (reached the login's root-owned processes)
+    return False
+
+
+def requester(pid, uid):
+    """Who asks on control.sock, from the kernel and /proc, never from what the request says: "vault", "person" or
+    "assistant" (everything else: it needs a grant)."""
+    if uid != os.getuid():
+        return "assistant"
+    ps = proc_stat(pid)
+    if is_vault(pid):
+        who = "vault"
+    elif person_command(pid):
+        who = "person"
+    else:
+        who = "assistant"
+    again = proc_stat(pid)
+    return who if ps and again and again[1] == ps[1] else "assistant"
+
+
 def launcher_peer(pid, uid, url):
     """None when the process asking on control.sock for a person-open of url is the other browser's launcher, started
     by the person with that address; else why (fixed words, for the log). The launcher renames itself (osyr/procname.py
@@ -781,6 +841,7 @@ class FirefoxHost:
         self.next_id = 1
         self.docs = {}      # tab id -> set of doc ids
         self.urls = {}      # tab id -> the parent's URL the background gave (page-derived: data only)
+        self.moved = None   # called with a tab's id when the extension says it loaded another origin ("nav")
         self.closed = False
         self.buf = b""
 
@@ -892,6 +953,14 @@ class FirefoxHost:
         """One message of the host (already checked there; checked again here). False when it is not understood."""
         if not isinstance(msg, dict):
             return False
+        if msg.get("event") == "nav":
+            tab = msg.get("tab")
+            if set(msg) != {"event", "tab", "url"} or not fx_int(tab, 0, FX_INT_MAX) \
+                    or not isinstance(msg.get("url"), str) or len(msg["url"]) > FX_URL_MAX:
+                return False
+            if self.moved:
+                self.moved(tab)   # (in the reader's thread: it asks the host nothing)
+            return True
         if msg.get("event") == "docs":
             tab, docs, url = msg.get("tab"), msg.get("docs"), msg.get("url", "")
             if isinstance(tab, bool) or not isinstance(tab, int) or not 0 <= tab <= FX_INT_MAX \
@@ -935,37 +1004,6 @@ class FirefoxHost:
             return doc in self.docs.get(tab, ())
 
 
-class OpenOnlyHost(FirefoxHost):
-    """The host accepted while the person's setting is off: it is asked to open an address and nothing else, and
-    nothing of Firefox is kept from it. A line that does not begin as the answer to a create still waited for is
-    dropped without being parsed (the extension's "docs" events, with tab ids and addresses)."""
-
-    def request(self, msg, timeout):
-        if set(msg) != {"tabs", "url", "active"} or msg["tabs"] != "create":
-            return {"error": "SETTING_OFF"}
-        return super().request(msg, timeout)
-
-    def line(self, line):
-        m = ANSWER_START.match(line)
-        if not m:
-            return
-        rid = int(m.group(1))
-        with self.lock:
-            if rid not in self.waiting:
-                return
-        msg = self.parse(line)
-        if not isinstance(msg, dict) or msg.get("id") != rid or not (
-                set(msg) == {"id", "answer"} or set(msg) == {"id", "error"}):
-            return
-        kept = open_result(msg)
-        with self.lock:
-            w = self.waiting.pop(rid, None)
-        if w is None:
-            return
-        w[1] = {"answer": {"ok": True}} if kept["ok"] else {"error": kept["error"]}
-        w[0].set()
-
-
 class Link:
     def __init__(self):
         self.pages = {}
@@ -973,8 +1011,11 @@ class Link:
         self.last_busy = time.monotonic()
         self.secrets = []  # the passwords the vault filled (only the vault's autofill gives them)
         self.filled = vault_filled()  # the origins the vault filled into: its list at start, and every fill since
-        self.host = None   # the other browser's host (FirefoxHost), while one is connected with the setting on
-        self.opener = None   # the same host while the setting is off (OpenOnlyHost): only for a person-open
+        self.host = None   # the browser's host (FirefoxHost), while one is connected
+        # The grants (never written anywhere): (request id, tab number) -> {"kind", "origin", "until", "who"}, and
+        # request id -> {"until", "who"} for the list of tabs
+        self.grants = {}
+        self.lists = {}
         self.opening = 0     # person-opens being served (the idle end waits for them)
         self.opens = []      # when the last ones were taken (the rate)
         self.retrying = {}   # (pid, start, url) answered HOST_GONE -> when counted: the launcher asks again
@@ -996,8 +1037,7 @@ class Link:
             note("engine_refused", why)
 
     def engine_came(self, conn):
-        """A process connected to engine.sock: kept as the host if host_peer says it is ours and it says hello; with
-        the person's setting off, open-only (OpenOnlyHost)."""
+        """A process connected to engine.sock: kept as the host if host_peer says it is ours and it says hello."""
         why = "not_user"
         try:
             pid, uid = peer(conn)
@@ -1026,8 +1066,8 @@ class Link:
                 raise OSError("bad hello")
             # (and once more after the hello: the same processes)
             why = "gone"
-            full = firefox_on()
-            host = (FirefoxHost if full else OpenOnlyHost)(conn, pid, info[0], info[1], info[2], said["version"])
+            host = FirefoxHost(conn, pid, info[0], info[1], info[2], said["version"])
+            host.moved = self.tab_moved
             if not host.alive():
                 raise OSError("gone")
             conn.settimeout(None)
@@ -1040,11 +1080,13 @@ class Link:
         # extension connected again. A host of another Firefox while the connected one lives is refused: the
         # connected one stays (a second Firefox on the profile is not the person's own).
         with self.lock:
-            old = self.host or self.opener
+            old = self.host
             if old is not None and old.alive() and (old.ff, old.ff_start) != (host.ff, host.ff_start):
                 old = False
             else:
-                self.host, self.opener = (host, None) if full else (None, host)
+                self.host = host
+                if old is not None:
+                    self.grants.clear()   # (the extension connected again: it retired every tab it had)
         if old is False:
             self.refused("second_browser")
             refuse_word(conn, "second_browser")
@@ -1054,7 +1096,7 @@ class Link:
             old.close()
         with self.lock:
             self.said.clear()
-        note("engine_linked", None if full else "open_only")
+        note("engine_linked")
         try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
             with host.wlock:
                 conn.sendall(HOST_LINKED)
@@ -1067,8 +1109,7 @@ class Link:
         with self.lock:
             if self.host is host:
                 self.host = None
-            if self.opener is host:
-                self.opener = None
+                self.grants.clear()   # (the extension retires every tab it had when its host goes)
         if not host.closed:
             note("engine_gone")
         host.close()
@@ -1079,19 +1120,7 @@ class Link:
             host = self.host
         if host is None:
             return None
-        if not host.alive() or not firefox_on():   # (the setting turned off: the host is let go)
-            self.host_gone(host)
-            return None
-        return host
-
-    def open_only(self):
-        """The host connected with the setting off, if it and its Firefox are still the ones accepted; else None (and
-        it is let go: with the setting on it connects again, in full)."""
-        with self.lock:
-            host = self.opener
-        if host is None:
-            return None
-        if not host.alive() or firefox_on():
+        if not host.alive():
             self.host_gone(host)
             return None
         return host
@@ -1124,7 +1153,7 @@ class Link:
             if not fx_web(url):
                 note("open_refused", "bad_address")
                 return {"ok": False, "error": "BAD_ADDRESS"}
-            host = self.firefox() or self.open_only()
+            host = self.firefox()
             out = {"ok": False, "error": "HOST_GONE"} if host is None else \
                 open_result(host.request({"tabs": "create", "url": url, "active": True}, OPEN_WAIT))
             if out.get("error") == "HOST_GONE":   # (no host yet, or it went: the launcher asks again)
@@ -1145,12 +1174,178 @@ class Link:
             return {"error": "HOST_GONE"}
         return host.request(msg, max(0.1, min(float(timeout or 5), 30)))
 
-    def fx_control(self, req):
+    # --- Grants (docs/FIREFOX-MAIN-PLAN.md, stage 3; the module's docstring) ------------------------------------------
+    def listed_tabs(self, host, timeout=5):
+        """The browser's tabs as the parent process sees them now ({"tabs": [...], "current": ...}), or None."""
+        reply = host.request({"tabs": "list"}, timeout)
+        return fx_tab_list(reply.get("answer")) if "answer" in reply else None
+
+    def tab_origin(self, host, tab, timeout=5):
+        """The origin the tab shows now (tab: its number), or "" (no such tab, not a web page, no answer)."""
+        listed = self.listed_tabs(host, timeout)
+        for t in (listed or {}).get("tabs", ()):
+            if t["tab"] == f"f{tab}":
+                return page_origin({"url": t["url"]}) or ""
+        return ""
+
+    def retire(self, host, tabs_left):
+        """Tells the extension to take its reader out of each of these tabs that no grant holds any more."""
+        with self.lock:
+            tabs_left = {t for t in tabs_left if not any(k[1] == t for k in self.grants)}
+        for tab in tabs_left:
+            if host is not None:
+                host.request({"revoke": {"tab": tab}}, 2)
+
+    def drop_grants(self, why, test):
+        """Ends every grant test(key, grant) says, and says which tabs lost one. why: fixed words for the log."""
+        with self.lock:
+            gone = [k for k, g in self.grants.items() if test(k, g)]
+            for k in gone:
+                del self.grants[k]
+        if gone:
+            note("grant_ended", why)
+        return {k[1] for k in gone}
+
+    def tab_moved(self, tab):
+        """A granted tab loaded another origin (the extension has retired its reader already)."""
+        self.drop_grants("origin", lambda k, g: k[1] == tab)
+
+    def sweep(self):
+        """Ends the grants whose time passed, or whose chat ended (main's tick, and before every use)."""
+        now = time.monotonic()
+
+        def over(g):
+            if now >= g["until"]:
+                return True
+            if g["who"] is None:
+                return False
+            ps = proc_stat(g["who"][0])
+            return ps is None or ps[1] != g["who"][1]
+        with self.lock:
+            for rid in [r for r, g in self.lists.items() if over(g)]:
+                del self.lists[rid]
+            host = self.host
+        self.retire(host, self.drop_grants("expired", lambda k, g: over(g)))
+
+    def allowed(self, host, rid, tab, need):
+        """Whether the request rid may read (need "read") or act (need "act") on tab now: its own grant, of the origin
+        the tab shows now. A grant of another origin ends every grant of that tab."""
+        self.sweep()
+        with self.lock:
+            g = self.grants.get((rid, tab)) if isinstance(rid, str) else None   # ((None, tab): the person's own)
+        if g is None or host is None or (need == "act" and g["kind"] != "act"):
+            return False
+        now = self.tab_origin(host, tab)
+        if now != g["origin"]:
+            if now:
+                self.retire(host, self.drop_grants("origin", lambda k, x: k[1] == tab and x["origin"] != now))
+            return False
+        return True
+
+    def inject(self, host, tab, origin, fill):
+        """The extension's reader into one tab of that origin: None, or why not (fixed words)."""
+        reply = host.request({"grant": {"tab": tab, "origin": origin, "fill": fill}}, 5)
+        a = reply.get("answer")
+        if isinstance(a, dict) and a.get("ok") is True:
+            return None
+        code = a.get("code") if isinstance(a, dict) else reply.get("error")
+        return code if isinstance(code, str) and FX_CODE.fullmatch(code) else "BAD_ANSWER"
+
+    def refuse(self, why):
+        note("grant_refused", why)
+        return {"ok": False, "error": "NOT_GRANTED"}
+
+    def tabinfo(self, req, peer):
+        """The tab in front: its id and origin, never its title or address. The chat may name a tab (the one its
+        question is about). "count": how many tabs are listed."""
+        if set(req) - {"op", "tab"} or ("tab" in req and not (peer and is_chat(peer[0]))):
+            return {"ok": False, "error": "BAD_REQUEST"}
+        host = self.firefox()
+        listed = self.listed_tabs(host) if host else None
+        if listed is None:
+            return {"ok": False, "error": "HOST_GONE"}
+        want = req.get("tab") or listed["current"]
+        for t in listed["tabs"]:
+            if t["tab"] == want:
+                return {"ok": True, "tab": want, "origin": page_origin({"url": t["url"]}) or "",
+                        "count": len(listed["tabs"])}
+        return {"ok": False, "error": "PAGE_GONE"}
+
+    def grant(self, req, peer):
+        """The chat's record of the person's yes: {"request", "kind", and for read and act "tab" and "origin"}. Only
+        from the chat (is_chat); read and act only for the origin the tab shows now, and the reader goes into that tab
+        before the grant counts."""
+        rid, kind = req.get("request"), req.get("kind")
+        if not peer or not is_chat(peer[0]):
+            return self.refuse("not_the_chat")
+        ps = proc_stat(peer[0])
+        if set(req) - {"op", "request", "kind", "tab", "origin"} or kind not in GRANT_KINDS or ps is None \
+                or not isinstance(rid, str) or not REQUEST_ID.fullmatch(rid):
+            return {"ok": False, "error": "BAD_REQUEST"}
+        record = {"until": time.monotonic() + GRANT_LIFE, "who": (peer[0], ps[1])}
+        if kind == "list":
+            with self.lock:
+                if len(self.lists) >= GRANTS_MAX:
+                    return {"ok": False, "error": "TOO_MANY"}
+                self.lists[rid] = record
+            note("grant", kind)
+            return {"ok": True}
+        m = FX_TAB.fullmatch(req["tab"]) if isinstance(req.get("tab"), str) else None
+        origin = req.get("origin")
+        if not m or int(m.group(1)) > FX_INT_MAX or not isinstance(origin, str) or not origin:
+            return {"ok": False, "error": "BAD_REQUEST"}
+        tab = int(m.group(1))
+        host = self.firefox()
+        if host is None:
+            return {"ok": False, "error": "HOST_GONE"}
+        if self.tab_origin(host, tab) != origin:
+            note("grant_refused", "origin")
+            return {"ok": False, "error": "ORIGIN_CHANGED"}
+        why = self.inject(host, tab, origin, False)
+        if why:
+            note("grant_refused", "inject")
+            return {"ok": False, "error": why}
+        with self.lock:
+            if len(self.grants) >= GRANTS_MAX:
+                return {"ok": False, "error": "TOO_MANY"}
+            old = self.grants.get((rid, tab))
+            if old and old["origin"] == origin and old["kind"] == "act":
+                kind = "act"
+            self.grants[(rid, tab)] = dict(record, kind=kind, origin=origin)
+        note("grant", kind)
+        return {"ok": True}
+
+    def revoke(self, req):
+        """The request ended: every grant it had goes."""
+        rid = req.get("request")
+        if set(req) != {"op", "request"} or not isinstance(rid, str) or not REQUEST_ID.fullmatch(rid):
+            return {"ok": False, "error": "BAD_REQUEST"}
+        with self.lock:
+            self.lists.pop(rid, None)
+            host = self.host
+        self.retire(host, self.drop_grants("request", lambda k, g: k[0] == rid))
+        return {"ok": True}
+
+    def limited(self, out, rid):
+        """A tab list for a request with no yes to see it: the count, the tab in front by its site only, and in full
+        only the tabs the request has a grant for."""
+        with self.lock:
+            mine = {f"f{t}": g["origin"] for (r, t), g in self.grants.items() if isinstance(rid, str) and r == rid}
+        kept = []
+        for t in out["tabs"]:
+            if mine.get(t["tab"]) and page_origin({"url": t["url"]}) == mine[t["tab"]]:
+                kept.append(t)
+            elif t["tab"] == out["current"]:
+                origin = page_origin({"url": t["url"]})
+                kept.append(dict(t, title="", url=origin + "/" if origin else ""))
+        return dict(out, tabs=kept, count=len(out["tabs"]), limited=True)
+
+    def fx_control(self, req, who="assistant"):
         """The application's tab request ({"op": "firefox", ...}, the module's docstring): checked here (known
         operations, a tab named "f<id>", http(s) addresses only), sent to the host, and its answer rebuilt."""
         op = req.get("tabs")
         if not isinstance(op, str) or op not in FX_APP_OPS or set(req) - {"op", "tabs", "tab", "url", "active",
-                                                                         "timeout"}:
+                                                                         "timeout", "grant"}:
             return {"ok": False, "error": "BAD_REQUEST"}
         msg = {"tabs": op}
         if op in FX_APP_NEEDS_TAB:
@@ -1175,7 +1370,13 @@ class Link:
             return {"ok": False, "error": "BAD_REQUEST"}
         if not firefox_on():
             return {"ok": False, "error": "SETTING_OFF"}
+        rid = req.get("grant")
+        if who == "vault" and op != "list":
+            return self.refuse("vault")
         host = self.firefox()
+        if host is not None and who == "assistant" and op not in ("list", "create") \
+                and not self.allowed(host, rid, msg["tab"], "act"):
+            return self.refuse("no_grant")
         if host is None:
             # Only here is "no host" said: with which browser was looked at last, so that the application never turns
             # to cog while the person looks at Firefox (between two hosts, or its host crashed)
@@ -1202,6 +1403,11 @@ class Link:
             out["last"] = self.looked_at_last(host)
             out["watching"] = self.watching_now()
             out["pid"] = host.ff
+            self.sweep()
+            with self.lock:
+                every = who != "assistant" or (isinstance(rid, str) and rid in self.lists)
+            if not every:
+                out = self.limited(out, rid)
         return {"ok": True, "answer": out}
 
     # --- Which browser the person looked at last (docs/OTHER-BROWSER-PHASE-B.md 4.3, the owner's decision 9.1) ---
@@ -1256,16 +1462,10 @@ class Link:
         return isinstance(w, subprocess.Popen) and w.poll() is None
 
     def tend_watch(self):
-        """Every second (main) and when a host connects: the watcher runs while the setting is on (started again, after
-        WATCH_RETRY_FIRST seconds doubling up to WATCH_RETRY_MAX, when it ended), and is stopped, with what it saw
-        forgotten, when the setting is off. Nothing without sway (SWAYSOCK). A host connected in the other mode than
-        the setting's is let go first."""
-        on = firefox_on()
-        with self.lock:
-            other = self.opener if on else self.host
-        if other is not None:
-            self.host_gone(other)   # (the setting changed while it was connected: it connects again)
-        if not on:
+        """Every second (main) and when a host connects: the watcher runs while the image has the browser (started again,
+        after WATCH_RETRY_FIRST seconds doubling up to WATCH_RETRY_MAX, when it ended), and is stopped, with what it saw
+        forgotten, when it does not. Nothing without sway (SWAYSOCK)."""
+        if not firefox_on():
             if self.watcher is not None or self.looked is not None:
                 self.stop_watch()
                 with self.lock:
@@ -1331,10 +1531,40 @@ class Link:
             except (OSError, subprocess.TimeoutExpired):
                 pass
 
-    def fx_ask(self, page, inner, timeout):
+    def fx_pages(self, tab, rid, who):
+        """{"op": "pages"} of a tab of the browser ("f12"): its documents, for a request with a grant of it. The
+        person's own command and the vault need none: the reader is put in for them (for the vault, only for its
+        fill), and that is no grant."""
+        number = int(tab[1:])
+        host = self.firefox()
+        if host is None:
+            return {"ok": True, "pages": []}
+        if who == "assistant":
+            if not self.allowed(host, rid, number, "read"):
+                return self.refuse("no_grant")
+        else:
+            origin = self.tab_origin(host, number)
+            if not origin:
+                return {"ok": True, "pages": []}
+            why = self.inject(host, number, origin, who == "vault")
+            if why:
+                return {"ok": False, "error": why}
+            if who == "person":
+                with self.lock:
+                    self.grants[(None, number)] = {"kind": "act", "origin": origin, "who": None,
+                                                       "until": time.monotonic() + PERSON_LIFE}
+        return {"ok": True, "pages": host.pages(number)}
+
+    def fx_ask(self, page, inner, timeout, rid=None, who="assistant"):
         """ask for a Firefox page ("fx.<tab>.<doc>"): the same answers as Page.ask gives the app."""
         m = FX_PAGE.fullmatch(page)
         host = self.firefox()
+        op = inner.get("op")
+        if who == "vault" and op not in FILL_OPS or who == "assistant" and m and host is not None and (
+                op in ("login", "autofill")
+                or not self.allowed(host, rid, int(m.group(1)), "read" if op in READ_OPS else "act")):
+            note("grant_refused", "no_grant")
+            return {"ok": False, "error": "Connection refused: NOT_GRANTED", "code": "NOT_GRANTED"}
         if not m or host is None or not host.has(int(m.group(1)), m.group(2)):
             note("ask_failed", "gone")
             return {"ok": False, "error": "No such file or directory: the page is gone"}
@@ -1365,10 +1595,8 @@ class Link:
         return out
 
     def busy(self):
-        """Whether the link has work: a tab of the app's, a page, the other browser's host connected with the setting
-        on, or a person-open being served. An open-only host does not keep the link alive: with the setting off it ends
-        as with no Firefox (and the passwords the vault filled go with it); the launcher starts it again when it needs
-        it, and the host connects again."""
+        """Whether the link has work: a tab of the app's, a page, the browser's host connected, or a person-open being
+        served."""
         return bool(tabs() or self.pages or self.host is not None or self.opening)
 
     # --- The pages' side ---
@@ -1407,16 +1635,33 @@ class Link:
             old.close()
 
     # --- The application's side ---
-    def answer(self, req):
+    def answer(self, req, peer=None):
+        """One request on control.sock. peer: (pid, uid) of who asks; none, or unknown: the assistant, who needs a
+        grant for everything about a page of the browser."""
         op = req.get("op") if isinstance(req, dict) else None
-        if op == "pages" and isinstance(req.get("tab"), str) and FX_TAB.fullmatch(req["tab"]):
+        who = requester(*peer) if peer else "assistant"
+        if who == "person" and "grant" in req:
+            who = "assistant"   # (it says it works for the assistant: a routine run by hand, a chat in a terminal)
+        if op == "tabinfo":
+            return self.tabinfo(req, peer)
+        if op == "grant":
+            return self.grant(req, peer)
+        if op == "revoke":
+            return self.revoke(req)
+        if op == "may":
+            # (would a request be served? asked by the application before it offers an action)
+            m = FX_TAB.fullmatch(req["tab"]) if isinstance(req.get("tab"), str) else None
             host = self.firefox()
-            return {"ok": True, "pages": host.pages(int(req["tab"][1:])) if host else []}
+            return {"ok": bool(m) and req.get("kind") in ("read", "act") and (
+                who == "person" or host is not None
+                and self.allowed(host, req.get("grant"), int(m.group(1)), req["kind"]))}
+        if op == "pages" and isinstance(req.get("tab"), str) and FX_TAB.fullmatch(req["tab"]):
+            return self.fx_pages(req["tab"], req.get("grant"), who)
         if op == "firefox":
-            return self.fx_control(req)
+            return self.fx_control(req, who)
         if op == "ask" and isinstance(req.get("page"), str) and req["page"].startswith("fx."):
             return self.fx_ask(req["page"], req.get("req") if isinstance(req.get("req"), dict) else {},
-                               req.get("timeout"))
+                               req.get("timeout"), req.get("grant"), who)
         if op == "pages":
             cogs = tabs()
             with self.lock:
@@ -1546,7 +1791,7 @@ class Link:
                         if isinstance(req, dict) and req.get("op") == "firefox" and req.get("tabs") == "person-open":
                             out = self.person_open(req, (pid, uid))
                         else:
-                            out = self.answer(req)
+                            out = self.answer(req, (pid, uid))
                     except (ValueError, UnicodeDecodeError, RecursionError):
                         out = {"ok": False, "error": "bad request"}
                     f.write(json_line(out))
@@ -1636,6 +1881,7 @@ def main():
             link.stop_watch()
             return 0  # the folder went (logged out, or a test ended)
         link.tend_watch()
+        link.sweep()
         if link.busy():
             link.last_busy = time.monotonic()
         elif time.monotonic() - link.last_busy > IDLE_END:

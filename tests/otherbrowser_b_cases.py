@@ -353,6 +353,17 @@ int main(int argc, char **argv) {
 '''
 
 
+def ungate(bl, link):
+    """These suites are about the plumbing between the application, the link, the host and the extension: every request
+    is served as the person's own command is, with no grant asked. The grants are tests/grant_cases.py."""
+    real = link.answer
+    bl.requester = lambda pid, uid: "person"
+    link.tab_origin = lambda host, tab, timeout=5: "https://granted.example"
+    link.inject = lambda host, tab, origin, fill: None
+    link.answer = lambda req, peer=None: real({k: v for k, v in req.items() if k != "grant"} if isinstance(req, dict)
+                                              else req, peer or (os.getpid(), os.getuid()))
+
+
 class World:
     def __init__(self, bl):
         self.bl = bl
@@ -407,6 +418,7 @@ class World:
         bl.ENGINE_CONF = self.engine_conf
         assert bl.private(os.path.join(self.run, "falken")) and bl.private(bl.browser_dir())
         self.link = bl.Link()
+        ungate(bl, self.link)
         self.engine_path = os.path.join(bl.browser_dir(), "engine.sock")
         self.control_path = os.path.join(bl.browser_dir(), "control.sock")
         self.engine_sock = bl.listen(self.engine_path)
@@ -570,23 +582,27 @@ def file_cases():
         em = json.load(fh)
     check("extension: our fixed id", em["browser_specific_settings"]["gecko"]["id"] == EXT_ID)
     check("extension: not allowed in private windows", em.get("incognito") == "not_allowed")
-    check("extension: permissions nativeMessaging, tabs, webNavigation only",
-          sorted(em.get("permissions", [])) == ["nativeMessaging", "tabs", "webNavigation"])
+    check("extension: permissions: nativeMessaging, tabs, webNavigation and web pages, nothing else",
+          em.get("permissions") == ["nativeMessaging", "tabs", "webNavigation", "http://*/*", "https://*/*"])
     check("extension: no storage permission", "storage" not in json.dumps(em))
     # (B1, 21 Dec 2026: Firefox ESR 153 grants a policy-installed Manifest V3 extension none of its host_permissions,
     # so its content script never runs; Manifest V2 with a persistent background, the design's fallback, and no host
     # permission at all: the content script's own matches let it into http(s) pages, and nothing else is asked)
     check("extension: Manifest V2, persistent background", em.get("manifest_version") == 2
           and em.get("background") == {"scripts": ["rules.js", "background.js"], "persistent": True})
-    check("extension: no host permission (the content script's matches only)", "host_permissions" not in em
-          and not any("/" in p or p == "<all_urls>" for p in em.get("permissions", []))
-          and "optional_permissions" not in em)
+    check("extension: host permissions for web pages only, nothing optional", "host_permissions" not in em
+          and [p for p in em.get("permissions", []) if "/" in p] == ["http://*/*", "https://*/*"]
+          and "<all_urls>" not in em.get("permissions", []) and "optional_permissions" not in em)
     check("extension: no externally_connectable", "externally_connectable" not in em)
     check("extension: no web_accessible_resources", "web_accessible_resources" not in em)
-    cs = em.get("content_scripts") or []
-    check("extension: one content script, main frame, http(s) only",
-          len(cs) == 1 and cs[0].get("all_frames") is False and cs[0].get("matches") == ["http://*/*", "https://*/*"]
-          and cs[0].get("js") == ["policy.js", "reader.js", "content.js"] and cs[0].get("run_at") == "document_idle")
+    check("extension: no content script declared for any page", "content_scripts" not in em)
+    with open(os.path.join(FX_SRC, "rules.js")) as fh:
+        rules_src = fh.read()
+    with open(os.path.join(FX_SRC, "pack.py" if os.path.exists(os.path.join(FX_SRC, "pack.py")) else "../pack.py")) as fh:
+        pack_src = fh.read()
+    check("extension: the injected scripts are named the same in rules.js and pack.py",
+          "const INJECT = ['policy.js', 'reader.js', 'content.js'];" in rules_src
+          and 'INJECTED = ("policy.js", "reader.js", "content.js")' in pack_src)
     for f in ("background.js", "content.js", "rules.js", "policy.js"):
         with open(os.path.join(FX_SRC, f)) as fh:
             src = re.sub(r"//[^\n]*", "", fh.read())   # (code only, not the comments that name what is not there)
@@ -604,7 +620,7 @@ def file_cases():
     check("content script: a page kept for back lets go of its port, linked again when shown, trusted events only",
           re.search(r"addEventListener\('pagehide', e => \{\s*if \(!e\.isTrusted \|\| !e\.persisted\) return;\s*kept = true;", src)
           and re.search(r"addEventListener\('pageshow', e => \{\s*if \(!e\.isTrusted \|\| !e\.persisted\) return;\s*kept = false;", src)
-          and "port.disconnect()" in src and "if (kept || current) return;" in src)
+          and "port.disconnect()" in src and "if (kept || retired || current) return;" in src)
     check("content script: no other event of the page listened to",
           sorted(re.findall(r"addEventListener\('([a-z]+)'", src)) == ["pagehide", "pageshow"])
     with open(os.path.join(FX_SRC, "background.js")) as fh:
@@ -636,7 +652,7 @@ def xpi_cases(tmp):
     with open(os.path.join(FX_SRC, "manifest.json")) as fh:
         em = json.load(fh)
     want = ["manifest.json"] + em["background"]["scripts"] + [
-        f for f in em["content_scripts"][0]["js"] if f not in em["background"]["scripts"]]
+        f for f in ("policy.js", "reader.js", "content.js") if f not in em["background"]["scripts"]]
     with zipfile.ZipFile(outs[0]) as z:
         names = z.namelist()
         check("xpi: the manifest and exactly the scripts it names", names == want, names)
@@ -1034,7 +1050,8 @@ def impostor_cases(world, real):
         x.kill_fox()
         x.kill_host()
     stub_pair_cases(world, real)
-    setting_off_cases(world, real)
+    person_open_cases(world, real, "host")
+    said_once_cases(world)
     check("the real host is still the one connected after every impostor", world.host_is(real))
 
 
@@ -1115,126 +1132,12 @@ def stub_pair_cases(world, real):
           ok([os.fsencode(os.path.join(os.path.dirname(world.firefox), ".", "osyr-browser"))], world.firefox_bin) is None)
 
 
-def setting_off_cases(world, real):
-    """The person's setting off (docs/OTHER-BROWSER-PHASE-B.md 10.1): the link lets the connected host go and takes it
-    back open-only, apart from everything that reads Firefox. On again: the host connects again, in full."""
-    link = world.link
-    tab = next(iter(link.firefox().docs), None) if link.firefox() else None
-    k = len(world.events("engine_linked"))
-    r = world.refusals()
-    hk = len(world.host_events())
-    world.setting(False)
-    try:
-        link.tend_watch()
-        check("setting off: the connected host is let go", link.host is None and link.firefox() is None)
-        check("setting off: no Firefox page is listed",
-              tab is None or link.answer({"op": "pages", "tab": f"f{tab}"})["pages"] == [])
-        check("setting off: the real host connects again, open-only",
-              wait_for(lambda: link.opener is not None and link.opener.pid == real.host_pid
-                       and [e.get("why") for e in world.events("engine_linked")[k:]] == ["open_only"], 8)
-              and link.host is None,
-              world.events("engine_linked")[k:])
-        check("setting off: no refusal of the host is logged", not world.events("engine_refused")[r:])
-        kept, h, m = link.opener, len(world.host_events()), len(world.events("engine_linked"))
-        check("setting off: the open-only host is told it is linked",
-              wait_for(lambda: world.host_events()[-1].get("event") == "linked", 5), world.host_events()[hk:])
-        h = len(world.host_events())
-        time.sleep(5)
-        check("setting off: it stays connected: no reconnect, no dropped link in 5 s",
-              link.opener is kept and len(world.events("engine_linked")) == m and not world.host_events()[h:],
-              (world.events("engine_linked")[m:], world.host_events()[h:]))
-        open_only_cases(world, real)
-        person_open_cases(world, real, "opener")
-        open_failure_cases(world)
-        switched_cases(world, real)
-        hev = world.host_events()[hk:]
-        check("setting off: the host's log says no refusal", not [e for e in hev if e.get("event") == "refused"], hev)
-        k = world.refusals()
-        x = Ext(world, args=editor_args(world))
-        check("setting off: the Diagrams editor's copy is refused too, never taken open-only",
-              wait_for(lambda: [e for e in world.events("engine_refused")[k:]
-                                if e.get("why") == "parent_arguments"], 5)
-              and link.opener is not None and link.opener.pid == real.host_pid, world.events("engine_refused")[k:])
-        x.close()
-        x.kill_fox()
-        x.kill_host()
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.connect(world.engine_path)
-        s.settimeout(3)
-        got = b""
-        try:
-            while True:
-                chunk = s.recv(100)
-                if not chunk:
-                    break
-                got += chunk
-        except ConnectionResetError:
-            pass
-        except OSError:
-            got = None
-        s.close()
-        check("setting off: another program connecting to engine.sock is closed with nothing said",
-              got == b"" and link.host is None and link.opener is not None and link.opener.pid == real.host_pid, got)
-    finally:
-        world.setting(True)
-    link.tend_watch()
-    check("setting on again: the open-only host is dropped", link.opener is None)
-    check("setting on again: the real host connects again by itself, in full",
-          wait_for(lambda: world.host_is(real), 8) and link.opener is None)
-    check("fx-fill: setting on again: the host's log says linked again, when it links (not when it goes)",
-          wait_for(lambda: [e for e in world.host_events()[hk:] if e.get("event") == "linked"], 5)
-          and world.host_events()[-1].get("event") == "linked", world.host_events()[hk:])
-    if tab is not None:
-        check("setting on again: its pages are back",
-              wait_for(lambda: link.answer({"op": "pages", "tab": f"f{tab}"})["pages"], 3))
-    person_open_cases(world, real, "host")
-    said_once_cases(world)
-
-
 def log_text(world):
     try:
         with open(os.path.join(world.state, "browser-link.log")) as fh:
             return fh.read()
     except OSError:
         return ""
-
-
-def open_only_cases(world, real):
-    """With the setting off and the host connected open-only, every op answers as with no host, nothing Firefox says
-    is kept or logged, and it is sent nothing."""
-    link = world.link
-    sent, logged = len(real.got), log_text(world)
-    secret = "https://private-tab.example/secret-path"
-    d = doc(0xBEEF)
-    real.docs(77, [d], secret)
-    real.send({"id": 999999, "answer": {"ok": True, "tabs": [{"url": secret}]}})
-    time.sleep(0.5)
-    opener = link.opener
-    check("open-only: a docs event leaves nothing in the link's state",
-          opener is not None and opener.docs == {} and opener.urls == {} and secret not in repr(vars(opener))
-          and secret not in repr(vars(link)) and b"secret-path" not in opener.buf and link.host is None)
-    check("open-only: a docs event and an unasked answer are not logged", log_text(world) == logged,
-          log_text(world)[len(logged):])
-    for req, want in (
-            ({"op": "pages", "tab": "f77"}, {"ok": True, "pages": []}),
-            ({"op": "ask", "page": f"fx.77.{d}", "req": {"op": "hello"}},
-             {"ok": False, "error": "No such file or directory: the page is gone"}),
-            ({"op": "firefox", "tabs": "list"}, {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "firefox", "tabs": "switch", "tab": "f77"}, {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "firefox", "tabs": "close", "tab": "f77"}, {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "firefox", "tabs": "create", "url": "https://a.example/"}, {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "firefox", "tabs": "go", "tab": "f77", "url": "https://a.example/"},
-             {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "firefox", "tabs": "reload", "tab": "f77"}, {"ok": False, "error": "SETTING_OFF"}),
-            ({"op": "exposed", "origins": ["https://private-tab.example"], "browser": "firefox"},
-             {"ok": True, "exposed": None})):
-        out = world.control(req)
-        check(f"open-only: {req['op']} {req.get('tabs', '')} answers as with no host", out == want, out)
-    check("open-only: the focus watcher does not run", link.watcher is None)
-    check("open-only: the host is sent nothing", len(real.got) == sent, real.got[sent:])
-    check("open-only: the link's own tab requests cannot use it",
-          link.firefox_tabs({"tabs": "list"}) == {"error": "HOST_GONE"}
-          and opener.request({"tabs": "list"}, 1) == {"error": "SETTING_OFF"} and len(real.got) == sent)
 
 
 FAKE_LAUNCHER = r"""#!/usr/bin/python3 -I
@@ -1519,51 +1422,6 @@ def open_failure_cases(world):
         theirs.close()
 
 
-def switched_cases(world, real):
-    """A host that never answers, and the setting switched while a create waits (the setting off at the start and at
-    the end)."""
-    bl, link = world.bl, world.link
-    url = "https://a.example/"
-
-    def creates():
-        return real.seen(lambda m: m.get("tabs") == "create")
-    real.answer = False
-    link.opens = []
-    saved, bl.OPEN_WAIT = bl.OPEN_WAIT, 1
-    got = []
-    try:
-        t0 = time.monotonic()
-        t = threading.Thread(target=lambda: got.extend(ask_as(world, ["--open", url], [url])))
-        t.start()
-        wait_for(lambda: link.opening == 1, 5)
-        meanwhile = world.control({"op": "pages", "tab": "f1"}, timeout=2)
-        t.join(20)
-    finally:
-        bl.OPEN_WAIT = saved
-    check("person-open: a host that never answers: TIMEOUT after OPEN_WAIT, others answered meanwhile, nothing stuck",
-          got == [{"ok": False, "error": "TIMEOUT"}] and meanwhile == {"ok": True, "pages": []}
-          and time.monotonic() - t0 < 6 and link.opening == 0 and link.opener is not None and not link.opener.waiting
-          and (bl.tabs() or not link.busy()), (got, meanwhile))
-
-    for on in (True, False):
-        slot = "host" if on else "opener"   # (where the host is after the switch)
-        n, got = len(creates()), []
-        link.opens = []
-        t = threading.Thread(target=lambda: got.extend(ask_as(world, ["--open", url], [url])))
-        t.start()
-        sent = wait_for(lambda: len(creates()) > n, 5)
-        world.setting(on)
-        link.tend_watch()
-        t.join(10)
-        check(f"person-open: the setting switched {'on' if on else 'off'} during a create: HOST_GONE at once",
-              sent and got == [{"ok": False, "error": "HOST_GONE"}] and link.opening == 0, got)
-        check(f"person-open: ... and the host connects again in the other mode ({slot})",
-              wait_for(lambda: getattr(link, slot) is not None and getattr(link, slot).pid == real.host_pid, 8))
-    real.answer = True
-    real.tab_answer = None
-    check("person-open: served again after the switches", ask_as(world, ["--open", url], [url]) == [{"ok": True}])
-
-
 def said_once_cases(world):
     """A host refused again and again is logged once for each reason, until one is accepted."""
     bl, link = world.bl, world.link
@@ -1610,69 +1468,6 @@ bl.firefox_profile = lambda: {profile!r}
 bl.IDLE_END = 2
 sys.exit(bl.main())
 """
-
-
-def idle_end_cases(world):
-    """The setting off, the host connected open-only, no tab and no page: the link ends as with no Firefox; the
-    launcher starts it again, the host connects again, and the address is opened (its own runtime folder)."""
-    run = os.path.join(world.tmp, "run-idle")
-    state = os.path.join(world.tmp, "state-idle")
-    os.mkdir(run, 0o700)
-    kept = {k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "FALKEN_STATE", "SWAYSOCK")}
-    os.environ.update(XDG_RUNTIME_DIR=run, FALKEN_STATE=state)
-    os.environ.pop("SWAYSOCK", None)
-    world.setting(False)
-    ext = None
-    try:
-        wrapper = os.path.join(world.tmp, "link_wrapper.py")
-        launcher = launcher_script(world)
-        with open(wrapper, "w") as fh:
-            fh.write(LINK_WRAPPER.format(link=os.path.join(APP, "browser_link.py"), host=HOST, base=world.base,
-                                         conf=world.engine_conf, launcher=launcher, profile=world.profile, top=world.tmp))
-
-        def events():
-            try:
-                with open(os.path.join(state, "browser-link.log")) as fh:
-                    return [json.loads(x) for x in fh]
-            except OSError:
-                return []
-        os.mkdir(os.path.join(run, "falken"), 0o700)
-        first = subprocess.Popen([PYTHON, "-I", "-B", wrapper])
-        CHILDREN.append(first)
-        wait_for(lambda: os.path.exists(os.path.join(run, "falken", "browser", "link.pid")), 5)
-        ext = Ext(world)
-        linked = wait_for(lambda: [e for e in events() if e.get("event") == "engine_linked"], 8)
-        check("idle: the host connects open-only", linked and linked[0].get("why") == "open_only", events())
-        try:
-            code = first.wait(8)
-        except subprocess.TimeoutExpired:
-            code = None
-        check("idle: with an open-only host, no tab and no page, the link ends", code == 0
-              and events()[-1] == dict(events()[-1], event="end", why="idle"), (code, events()))
-        ext.tab_answer = {"ok": True, "tab": 3}
-        k, t0 = len(events()), time.monotonic()
-        old, world.bl.LAUNCHER_FILE = world.bl.LAUNCHER_FILE, launcher
-        try:
-            out = ask_as(world, ["--open", "https://a.example/"], env={"FAKE_REAL": "1", "FAKE_LINK": wrapper})
-        finally:
-            world.bl.LAUNCHER_FILE = old
-        took = time.monotonic() - t0
-        check("idle: a person-open afterwards starts the link, and is served within HAND_WAIT", out == [True]
-              and took < 8 and [e.get("event") for e in events()[k:]][:2] == ["start", "engine_linked"]
-              and len(ext.seen(lambda m: m.get("tabs") == "create")) == 1, (out, took, events()[k:]))
-        check("idle: the link started by the launcher ends too",
-              wait_for(lambda: [e.get("event") for e in events()[k:]][-1:] == ["end"], 8), events()[k:])
-    finally:
-        if ext:
-            ext.close()
-            ext.kill_fox()
-            ext.kill_host()
-        world.setting(True)
-        for n, v in kept.items():
-            if v is None:
-                os.environ.pop(n, None)
-            else:
-                os.environ[n] = v
 
 
 def opening_busy_cases(world):
@@ -2066,6 +1861,7 @@ def content_js_cases(jsc, tmp):
 FILL_PRE = r"""
 var SCENARIO = %(scenario)s, MARKER = %(marker)s;
 var hostOut = [], nativeListeners = [], queue = [], onConnect = [], delivered = [], contentPorts = [];
+var executed = [], onCommitted = [], onLoaded = [];
 // timers: the short ones (up to 1 s: the content script's wait after a fill) run when nothing else is left, in
 // order; the long ones (a request's life in the background, 5.5 s) never do here
 var timers = [], timerId = 0, clock = 0;
@@ -2112,7 +1908,14 @@ globalThis.browser = {
       queue.push(function () { onConnect.forEach(function (f) { f(b); }); });
       return c;
     }},
-  tabs: {get: function (id) { return TABS[id] ? Promise.resolve(clone(TABS[id])) : Promise.reject(new Error('no tab')); },
+  webNavigation: {onCommitted: {addListener: function (f) { onCommitted.push(f); }},
+                  onDOMContentLoaded: {addListener: function (f) { onLoaded.push(f); }}},
+  tabs: {executeScript: function (id, o) {
+           executed.push(o.file || 'code');
+           if (o.file) return Promise.resolve([undefined]);
+           return Promise.resolve([typeof globalThis.__falkenContent === 'function'
+                                   && (globalThis.__falkenContent(), true)]); },
+         get: function (id) { return TABS[id] ? Promise.resolve(clone(TABS[id])) : Promise.reject(new Error('no tab')); },
          onRemoved: {addListener: function () {}},
          query: function () { return Promise.resolve(Object.keys(TABS).map(function (k) { return clone(TABS[k]); })); }},
   windows: {getLastFocused: function () {
@@ -2160,7 +1963,7 @@ class El {
       if (SCENARIO === 'resets_later') setTimeout(function () { me.v = ''; }, 0);
       if (SCENARIO === 'user_resets') user.v = '';
       if (SCENARIO === 'moved_after_fill') TABS[4].url = 'https://evil.example/login';
-      if (SCENARIO === 'gone_after_post') contentPorts[0].disconnect();
+      if (SCENARIO === 'gone_after_post') contentPorts[contentPorts.length - 1].disconnect();
     }
     return true;
   }
@@ -2209,6 +2012,11 @@ globalThis.document = Object.assign(new Document(), {title: 'Sign in', readyStat
 FILL_DRIVE = r"""
 pump();
 var out = {scenario: SCENARIO, ports: contentPorts.length};
+// (the content script ran here as if injected; with no grant the background says bye and keeps nothing of it)
+out.docs_ungranted = hostOut.filter(function (m) { return m.event === 'docs' && m.docs.length; }).length;
+out.injected_ungranted = executed.length;
+var ORIGIN = 'https://shop.example', FILLING = SCENARIO === 'for_fill';
+if (SCENARIO !== 'no_grant') toBackground({id: 80, grant: {tab: 4, origin: ORIGIN, fill: FILLING}});
 // the tab list the tools and the vault use: with getLastFocused rejecting (a private window in front), no current tab
 if (SCENARIO === 'list_private') LAST_REJECTS = true;
 toBackground({id: 90, tabs: 'list'});
@@ -2234,7 +2042,7 @@ switch (SCENARIO) {
   case 'private_front': LAST = {id: 1, incognito: true}; break;
   case 'no_last': LAST_REJECTS = true; break;
   case 'tab_closed': delete TABS[4]; break;
-  case 'doc_gone': contentPorts[0].disconnect(); pump(); break;
+  case 'doc_gone': contentPorts[contentPorts.length - 1].disconnect(); pump(); break;
   case 'page_origin': location.origin = 'https://evil.example'; break;
   case 'field_changed': pw.attrs.type = 'text'; break;
 }
@@ -2270,9 +2078,47 @@ toBackground(req(5, {op: 'find', words: 'typed'}));
 out.find = answerOf(5);
 toBackground(req(6, {op: 'press', n: 4}));
 out.press = answerOf(6);
+out.injected = executed;
 out.hostOut = hostOut;
 print(JSON.stringify(out));
 """
+
+GRANT_DRIVE = r"""
+pump();
+var out = {};
+function answerOf(id) { return hostOut.filter(function (m) { return m.id === id; }).pop() || null; }
+function docNow() { var ev = hostOut.filter(function (m) { return m.event === 'docs'; }).pop();
+                    return ev && ev.docs.length ? ev.docs[0] : null; }
+function read(id, doc) { toBackground({id: id, to: {tab: 4, doc: doc}, req: {op: 'read'}, timeout: 5});
+                         var a = answerOf(id); return a.answer ? a.answer.ok === true : a.error; }
+toBackground({id: 1, grant: {tab: 4, origin: 'https://other.example', fill: false}});
+out.wrong_origin = answerOf(1).answer;
+out.wrong_injected = executed.length;
+toBackground({id: 2, grant: {tab: 9, origin: 'https://shop.example', fill: false}});
+out.no_tab = answerOf(2).answer;
+toBackground({id: 3, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+var DOC = docNow();
+out.granted = [answerOf(3).answer.ok, read(4, DOC)];
+// the tab shows another origin, the event not here yet: the request is refused from the parent's own view
+TABS[4].url = 'https://evil.example/';
+out.moved_read = read(5, DOC);
+onCommitted.forEach(function (f) { f({frameId: 0, tabId: 4, url: 'https://evil.example/'}); });
+pump();
+out.nav = hostOut.filter(function (m) { return m.event === 'nav'; });
+TABS[4].url = 'https://shop.example/login';
+out.back_read = read(6, DOC);
+var before = executed.length;
+onLoaded.forEach(function (f) { f({frameId: 0, tabId: 4, url: 'https://shop.example/login'}); });
+pump();
+out.injected_after = executed.length - before;
+toBackground({id: 7, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+out.again = [docNow() !== null && read(8, docNow())];
+toBackground({id: 9, revoke: {tab: 4}});
+out.revoked = [answerOf(9).answer, docNow()];
+out.revoked_read = read(10, DOC);
+print(JSON.stringify(out));
+"""
+
 
 FILL_MARKER = "Fx-Marker-PW-7q3k9Z"
 
@@ -2288,6 +2134,30 @@ def fill_js_run(jsc, tmp, scenario):
              os.path.join(FX_SRC, "policy.js"), os.path.join(EXT_SRC, "reader.js"), os.path.join(FX_SRC, "content.js"),
              drive]
     return json.loads(run_js(jsc, files, tmp).strip().splitlines()[-1])
+
+
+def grant_js_cases(jsc, tmp):
+    """The background's side of a grant: the reader only in a granted tab, gone with another origin or a revoke."""
+    pre = os.path.join(tmp, "grant-pre.js")
+    drive = os.path.join(tmp, "grant-drive.js")
+    with open(pre, "w") as fh:
+        fh.write(FILL_PRE % {"scenario": json.dumps("grant"), "marker": json.dumps(FILL_MARKER)})
+    with open(drive, "w") as fh:
+        fh.write(GRANT_DRIVE)
+    files = [pre, os.path.join(FX_SRC, "rules.js"), os.path.join(FX_SRC, "background.js"),
+             os.path.join(FX_SRC, "policy.js"), os.path.join(EXT_SRC, "reader.js"), os.path.join(FX_SRC, "content.js"),
+             drive]
+    out = json.loads(run_js(jsc, files, tmp).strip().splitlines()[-1])
+    check("background grant: a tab showing another origin is not injected", out["wrong_origin"] == {"ok": False,
+          "code": "ORIGIN_CHANGED"} and out["wrong_injected"] == 0, out)
+    check("background grant: no such tab", out["no_tab"] == {"ok": False, "code": "PAGE_GONE"}, out)
+    check("background grant: the granted tab is read", out["granted"] == [True, True], out["granted"])
+    check("background: another origin in the tab: refused at once, told to the link, and retired",
+          out["moved_read"] in ("NOT_GRANTED", "PAGE_CHANGED", "PAGE_GONE")
+          and out["nav"] == [{"event": "nav", "tab": 4, "url": "https://evil.example/"}]
+          and out["back_read"] == "PAGE_GONE" and out["injected_after"] == 0, out)
+    check("background: a new grant reads again, a revoke ends it", out["again"] == [True]
+          and out["revoked"] == [{"ok": True}, None] and out["revoked_read"] == "PAGE_GONE", out)
 
 
 def fill_js_cases(jsc, tmp):
@@ -2390,6 +2260,22 @@ def fill_js_cases(jsc, tmp):
             check("... the sign-in button's preview: a form sent to the site, the password field only 'filled'",
                   press.get("kind") == "submit" and pwf.get("sensitive") is True and pwf.get("filled") is True
                   and "value" not in pwf, press)
+    # No grant, no content script (docs/FIREFOX-MAIN-PLAN.md, ruling 3)
+    out = fill_js_run(jsc, tmp, "no_grant")
+    check("a tab with no grant: nothing is injected, no document is listened to or said to the link",
+          out["injected_ungranted"] == 0 and out["docs_ungranted"] == 0 and out["docs"] == 0
+          and (out.get("fill") or {}).get("error") == "PAGE_GONE" and out["pw_empty"]
+          and FILL_MARKER not in json.dumps(out), (out["docs"], out.get("fill"), out["injected_ungranted"]))
+    out = fill_js_run(jsc, tmp, "for_fill")
+    check("an injection for the vault's fill: the form and the fill, and nothing else; gone once it is filled",
+          (out.get("login") or {}).get("ok") is True and out["pw_filled"]
+          and (out.get("read1") or {}).get("error") == "PAGE_GONE"
+          and (out.get("press") or {}).get("error") == "PAGE_GONE" and out["clicked"] is False
+          and FILL_MARKER not in json.dumps(out), (out.get("login"), out.get("fill"), out.get("read1")))
+    out = fill_js_run(jsc, tmp, "happy")
+    check("a granted tab: injected once, the three scripts in order",
+          out["injected"][-4:] in (["code", "policy.js", "reader.js", "content.js"],) or out["injected"] == ["code"],
+          out["injected"])
     for name, want in (("happy", "f"), ("list_private", None)):
         out = fill_js_run(jsc, tmp, name)
         lst = out.get("list") or {}
@@ -2849,13 +2735,13 @@ def main():
         hello_deadline_cases(world)
         opening_busy_cases(world)
         link_cases(world)
-        idle_end_cases(world)
         jsc = find_jsc()
         if jsc:
             js_rule_cases(jsc, tmp)
             policy_cases(jsc, tmp)
             content_js_cases(jsc, tmp)
             fill_js_cases(jsc, tmp)
+            grant_js_cases(jsc, tmp)
         else:
             SKIPPED.append("rules.js and policy.js (no JavaScript engine: build the image, or set OSYR_JSC)")
     finally:

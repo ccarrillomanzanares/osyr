@@ -2372,6 +2372,7 @@ def call_deadline_refusals():
     app.control = link
     app.firefox_on = app.firefox_is_browser = app.by_assistant = lambda: True
     app.keep_falken = lambda: False
+    app.may = lambda tab, kind: True   # (this request may act on the tab: tests/grant_cases.py has the refusals)
     app.fx_started = slow_start
     app.settled = lambda tab, before=None, wait=20, keep=5: ("p", page)
     app.read_page = lambda tab=None, more=False: page
