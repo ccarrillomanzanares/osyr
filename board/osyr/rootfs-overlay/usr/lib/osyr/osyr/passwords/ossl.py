@@ -459,7 +459,7 @@ def sign(key_pem, how, data):
         out = ctypes.create_string_buffer(n.value)
         if lib.EVP_PKEY_sign(ctx, out, ctypes.byref(n), data, len(data)) != 1:
             raise BadData("signing failed")
-        made = out.raw[:n.value]
+        made = bytes(_copy_out(out, n.value))
         if how == "ecdsa":
             made = _ecdsa_raw(made, (lib.EVP_PKEY_get_bits(pkey) + 7) // 8)
         return made
@@ -478,7 +478,7 @@ def _der(lib, encode, obj):
     p = _vp(ctypes.addressof(out))
     if encode(obj, ctypes.byref(p)) != n:
         raise BadData("a part of the certificate cannot be read")
-    return out.raw[:n]
+    return bytes(_copy_out(out, n))
 
 
 def _number(lib, pkey, name):
@@ -488,7 +488,7 @@ def _number(lib, pkey, name):
     try:
         out = ctypes.create_string_buffer((lib.BN_num_bits(bn) + 7) // 8 or 1)
         n = lib.BN_bn2bin(bn, out)
-        return out.raw[:n]
+        return bytes(_copy_out(out, n))
     finally:
         lib.BN_free(bn)
 
@@ -528,7 +528,7 @@ def public_parts(cert_pem):
             if lib.EVP_PKEY_get_utf8_string_param(pkey, b"group", group, 64, ctypes.byref(used)) == 1:
                 curve = _EC_CURVES.get(group.value.decode("ascii", "replace"))
                 if curve and lib.EVP_PKEY_get_octet_string_param(pkey, b"pub", point, 256, ctypes.byref(plen)) == 1:
-                    p = point.raw[:plen.value]
+                    p = bytes(_copy_out(point, plen.value))
                     head = bytes([4, len(p)]) if len(p) < 128 else bytes([4, 0x81, len(p)])
                     out.update(kind="ec", ec_params=curve[0], ec_point=head + p, size=2 * curve[1])
         return out
