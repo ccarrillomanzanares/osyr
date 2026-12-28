@@ -25,7 +25,7 @@ rm -rf "$TARGET_DIR/etc/systemd/system/osyr-firefox-update.timer" \
        "$TARGET_DIR/etc/systemd/system/timers.target.wants/osyr-firefox-update.timer" \
        "$TARGET_DIR/etc/tmpfiles.d/osyr-firefox.conf" "$TARGET_DIR/etc/sudoers.d/zz-osyr-firefox" \
        "$TARGET_DIR/usr/lib/osyr/osyr-firefox-update" "$TARGET_DIR/usr/lib/osyr/osyr/firefox_update.py" \
-       "$TARGET_DIR/etc/firefox"
+       "$TARGET_DIR/etc/firefox" "$TARGET_DIR/usr/share/applications/osyr-other-browser.desktop"
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.
 # (The two files under rootfs-overlay/home/osyr/ are frozen and must not be edited or removed:

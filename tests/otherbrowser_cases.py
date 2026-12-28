@@ -6,6 +6,7 @@ Usage: tests/otherbrowser_cases.py     prints the cases that fail; exit code 1 i
 No root, no network, no build: the program is a stand-in folder of this user's.  What only a booted image shows is in
 tests/vm-checks.sh, section [other-browser].
 """
+import argparse
 import contextlib
 import json
 import os
@@ -881,6 +882,37 @@ def stop_order_cases():
     check("session-no-second-wait", ses.count('\n    [ "$logged_out" = asked ] || browser_quit\n') == 1)
 
 
+def app_stop_cases():
+    """osyr app stop / list: the browser's process is found by the launcher's own look, not by its entry's program."""
+    from osyr import app
+    entry = {"id": app.OTHER_BROWSER_ID, "name": "OSYR Browser", "where": "system",
+             "exec": "/usr/lib/osyr/osyr-other-browser %u"}
+    saved = ob.running_pid, app.windows, app.sway, app.find, app.os.kill, app.time.sleep, app.ENDING_WAIT
+    alive, closed, sent = [True], [False], []
+    try:
+        ob.running_pid = lambda proc="/proc": 4242 if alive[0] else None
+        app.windows = lambda a: [] if closed[0] else [7]
+        app.sway = lambda *a: closed.__setitem__(0, True)
+        app.find = lambda name: (entry, [])
+        app.os.kill = lambda pid, sig: (sent.append((pid, sig)), alive.__setitem__(0, False))
+        check("app-stop-browser-pid", app.pids(entry, []) == [4242], app.pids(entry, []))
+        naps = []
+
+        def nap(s):
+            naps.append(s)
+            if len(naps) == 3:       # (it ends by itself a little after its windows)
+                alive[0] = False
+        app.time.sleep = nap
+        r = app.stop(argparse.Namespace(app="OSYR Browser", force=False))
+        check("app-stop-browser-waits", r.ok and not sent and len(naps) == 3, (r.code, naps, sent))
+        alive[0], closed[0], app.ENDING_WAIT = True, False, 0.0
+        app.time.sleep = lambda s: None
+        r = app.stop(argparse.Namespace(app="OSYR Browser", force=True))
+        check("app-stop-browser-force", r.ok and sent == [(4242, 15)], (r.code, sent))
+    finally:
+        ob.running_pid, app.windows, app.sway, app.find, app.os.kill, app.time.sleep, app.ENDING_WAIT = saved
+
+
 def restore_words_cases():
     text = " ".join(read(os.path.join(OVERLAY, "usr/share/osyr/help.md")).split())
     check("help-restore-no-overclaim", "normally keeps them all, though what you did in the last seconds may be missing" in text)
@@ -1257,6 +1289,7 @@ def main():
     quit_cases(tmp)
     place_cases()
     stop_order_cases()
+    app_stop_cases()
     restore_words_cases()
     image_cases()
     doc_cases()

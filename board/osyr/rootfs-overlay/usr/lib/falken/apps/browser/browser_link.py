@@ -811,9 +811,22 @@ def is_vault(pid):
 
 
 def person_command(pid):
-    """Whether a process is a command the person typed in a terminal (`osyr ...`): in the foreground of a terminal,
-    with no mark of the assistant and no chat above it. Anything unreadable: no."""
-    return program_name(pid) == b"osyr" and marked(pid) is False and in_foreground(pid) and ancestors_clean(pid)
+    """Whether a process is, or works for, a command the person typed in a terminal (`osyr ...`): in the foreground of
+    a terminal, with no mark of the assistant and no chat above it. The one that asks is usually not `osyr` itself but
+    the application it started to do the command (falken/mcp.py): then every process from it up to `osyr` is the
+    system's Python running a program of the image, unmarked and in that foreground, as in own_application. A shell
+    in between, anything unreadable: no."""
+    for _ in range(DEPTH):
+        if program_name(pid) == b"osyr":
+            return marked(pid) is False and in_foreground(pid) and ancestors_clean(pid)
+        if marked(pid) is not False or not in_foreground(pid) or exe(pid) != os.path.realpath(PYTHON) \
+                or image_script(cmdline(pid)) is None:
+            return False
+        ps = proc_stat(pid)
+        if ps is None:
+            return False
+        pid = ps[0]
+    return False
 
 
 def image_script(args):

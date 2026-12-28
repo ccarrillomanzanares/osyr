@@ -726,6 +726,25 @@ for pid, want, label in ((101, "person", "the person's own `osyr` in a terminal"
                          (109, "assistant", "a program only named as the vault"), (999, "assistant", "gone"),
                          (118, "assistant", "a background job")):
     check(f"requester: {label}: {want}", L2.requester(pid, u) == want, L2.requester(pid, u))
+# (on the image the one that asks is the application `osyr` started for the command, not `osyr` itself: 28 Dec)
+APP = ["python3", APPS + "/browser/browser_app.py"]
+proc(140, APP, ppid=101, pgrp=101, fg=101)
+proc(141, APP, ppid=102, pgrp=102, fg=102)                                     # (under a marked command)
+proc(142, APP, ppid=106, pgrp=106, fg=106)                                     # (under the chat's line)
+proc(143, APP, ppid=101, pgrp=101, fg=101, env=["FALKEN_ASSISTANT=1"])         # (itself marked)
+proc(144, APP, ppid=100)                                                       # (started by a shell, not by osyr)
+proc(145, ["python3", "/home/p/x.py"], ppid=101, pgrp=101, fg=101)             # (not a program of the image)
+proc(146, APP, ppid=118, pgrp=118, fg=999)                                     # (of a background job)
+proc(147, ["/usr/bin/bash"], ppid=101, pgrp=101, fg=101, exe="/usr/bin/bash")
+proc(148, APP, ppid=147, pgrp=101, fg=101)                                     # (a shell between it and osyr)
+for pid, want, label in ((140, "person", "the application of the person's own `osyr`"),
+                         (141, "assistant", "the application of a marked command"),
+                         (142, "assistant", "the application of a command under the chat"),
+                         (143, "assistant", "a marked application"), (144, "assistant", "an application a shell ran"),
+                         (145, "assistant", "a script of the person's under osyr"),
+                         (146, "assistant", "the application of a background job"),
+                         (148, "assistant", "a shell between the application and osyr")):
+    check(f"requester: {label}: {want}", L2.requester(pid, u) == want, L2.requester(pid, u))
 check("requester: another user", L2.requester(101, u + 1) == "assistant")
 check("the marks cover what the app calls the assistant's", set(B.ASSISTANT_ENV) <= set(L2.ASSISTANT_MARKS))
 
