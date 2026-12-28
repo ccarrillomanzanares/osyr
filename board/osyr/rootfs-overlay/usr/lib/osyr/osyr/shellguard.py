@@ -1897,7 +1897,10 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
 # anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them, the strip's code and
 # its site icons' helper)
 TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken-tab[\w-]*[*?\[]"
-                      r"|\bbrowser_(strip|icon)\b")
+                      r"|\bbrowser_(strip|icon)\b"
+                      # (and Super+Left/Right's program and its module, osyr/tabkey.py: it types into the browser)
+                      r"|(?<![\w.-])osyr-tabkey(?![\w.-])|(?<![\w.-])osyr-tab[\w-]*[*?\[]|(?<![\w-])osyr[./]tabkey\b"
+                      r"|\bfrom\s+osyr\s+import\s+[\w, ]*\btabkey\b")
 # The browser's file chooser (cog's patch 0010): named anywhere in the line, as TABS_OWN (python3 /usr/bin/..., swaymsg
 # exec, sh -c, a glob that may name it)
 FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"

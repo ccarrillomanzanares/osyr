@@ -54,7 +54,7 @@ def main(argv):
         if run(["wtype", "-M", "ctrl", "-k", KEYS[way], "-m", "ctrl"]):
             return 0
         trace.record("tabkey", "fail", "NOT_TYPED")
-        return 1            # (never the focus instead: the person asked for a tab of this window)
+        return 0            # (0 all the same: sway's "|| swaymsg focus" must not move it, a tab was asked for)
     if run(["falken-tabbar", "--send", way]):
         return 0
     if run([front.SWAYMSG, "focus", way]):

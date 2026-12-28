@@ -344,10 +344,13 @@ def tree_cases():
 
 
 def publish_cases():
-    """scripts/publish.sh's browser_publish, its function alone, with a pretend sudo (nothing) and curl (the file)."""
+    """scripts/publish.sh's browser functions alone, a git repository as the image's commit, with a pretend sudo (nothing) and curl (the file)."""
     text = open(os.path.join(ROOT, "scripts", "publish.sh")).read()
-    fn = re.search(r"^browser_publish\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    fn = "".join(re.search(rf"^{n}\(\) \{{\n.*?^\}}\n", text, re.M | re.S).group(0)
+                 for n in ("browser_check", "browser_pin", "browser_publish"))
     img = text[text.index("\nimg)\n"):text.index("\nmanifest)\n")]
+    check("publish: looked at in the first run too, before the signature is asked for",
+          0 < img.find("browser_check ") < img.find("manifest_build"))
     check("publish: the browser goes up once signed, before the image",
           img.index("manifest_build") < img.index("browser_publish") < img.index('publish "$upd"'))
     with tempfile.TemporaryDirectory() as d:
@@ -361,13 +364,28 @@ def publish_cases():
                        for n in names)
         write(f"{root}/package/osyr-browser/osyr-browser.hash", "# pinned\n" + sums)
         os.makedirs(rel)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        git("add", "package")
+        git("-c", "commit.gpgsign=false", "commit", "-qm", "image")
+        full = git("rev-parse", "HEAD")
+        # the checkout moves on: what counts is the image's commit
+        write(f"{root}/package/osyr-browser/osyr-browser.mk",
+              "OSYR_BROWSER_MOZILLA_VERSION = 9.9esr\nOSYR_BROWSER_RELEASE = 1\n")
+        write(f"{root}/package/osyr-browser/osyr-browser.hash", "")
         write(f"{stubs}/sudo", '#!/bin/sh\nexec "$@"\n', 0o755)
         write(f"{stubs}/curl", '#!/bin/sh\nfor a; do u=$a; done\ncat "$RELEASES/${u#https://x/}"\n', 0o755)
 
-        def run():
-            return subprocess.run(["sh", "-c", "set -e\n" + fn + "browser_publish\necho END"], capture_output=True,
+        def run(what="browser_publish"):
+            return subprocess.run(["sh", "-c", "set -e\n" + fn + what + "\necho END"], capture_output=True,
                                   text=True, env={"PATH": stubs + ":" + os.environ["PATH"], "ROOT": root,
-                                                  "RELEASES": rel, "URL": "https://x", "OSYR_BROWSER_DL": dl})
+                                                  "RELEASES": rel, "URL": "https://x", "OSYR_BROWSER_DL": dl, "FULL": full})
+        p = run("browser_check")
+        check("publish: the first run's look changes nothing", p.returncode == 0 and not os.path.exists(f"{rel}/browser"),
+              p.stderr)
         p = run()
         check("publish: both files", p.returncode == 0 and sorted(os.listdir(f"{rel}/browser")) == sorted(names),
               p.stdout + p.stderr)

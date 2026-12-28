@@ -8,6 +8,7 @@
 ### changes
 - "Other browser" is now OSYR Browser ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (`/update` in the chat). It opens your same profile (bookmarks, history, sign-ins, tabs, your extensions).
 - Its windows and tabs of last time now come back unless you turn that off in its settings.
+- In a window of OSYR Browser, Super+Left and Super+Right show the tab before and after (round from the last to the first). Holding Super+Left or Super+Right no longer repeats, in any window.
 - Extensions you add must be signed by Mozilla again; up to v0.76.0 an unsigned one could be loaded.
 - When its version is more than 35 days old (before: 56), you are told at login, when you open it and in `osyr sys status`.
 - Less protection in one point: this build has no Google key, so it does not warn about known phishing or malware sites or downloads (Google Safe Browsing), and web pages cannot find your location over the network.

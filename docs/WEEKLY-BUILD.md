@@ -233,7 +233,8 @@ is earlier).
 
 **Not done by this job:** publishing a browser. The new tarball, `.sha512` and `.json` must also reach the release
 server (`ccmai.org/osyr/releases/browser/`), and the recipe commit the `.json` names must be on GitHub
-(`SOURCE.txt` points there). `scripts/publish.sh` does neither today.
+(`SOURCE.txt` points there). `scripts/publish.sh img` uploads the tarball and `.json` the image's commit pins to
+`releases/browser/` (not the `.sha512`, which nothing downloads); that the recipe commit is on GitHub it does not check.
 
 ### The browser's own unit
 

@@ -230,9 +230,11 @@ UNIT_WANT = {
                               MOUNTS + ("RestrictAddressFamilies", "IPAddressDeny")),
     "osyr-growroot.service": (["NoNewPrivileges=yes", "RestrictRealtime=yes", "LockPersonality=yes"],
                               MOUNTS + ("RestrictAddressFamilies", "IPAddressDeny", "ProtectHome")),
-    # root, mounts the start-up partition to see which version is kept: nothing that adds a mount of its own
+    # root with two capabilities (mount the start-up partition; delete in osyr-firefox's folders); writes /home, /run
     "osyr-old-firefox.service": (["NoNewPrivileges=yes", "RestrictRealtime=yes", "LockPersonality=yes",
-                                  "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any"], MOUNTS),
+                                  "CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE", "ProtectSystem=strict",
+                                  "ReadWritePaths=/home /run", "RestrictAddressFamilies=AF_UNIX", "IPAddressDeny=any"],
+                                 ("ProtectHome", "PrivateDevices", "PrivateTmp")),
     "osyr-boot-ok.service": ([], MOUNTS + ("NoNewPrivileges", "RestrictAddressFamilies", "IPAddressDeny",
                                            "RestrictRealtime", "LockPersonality")),
     "crond.service": ([], MOUNTS + ("NoNewPrivileges", "RestrictAddressFamilies", "IPAddressDeny",

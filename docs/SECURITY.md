@@ -2978,7 +2978,8 @@ personal certificates (those sites stay in the Falken browser).
 **Left from v0.76.0.** This system neither reads nor runs the downloaded copy in `/home/.osyr/firefox`, and its updater,
 timer and sudo rule are gone. The folder stays while this version is on trial (the previous system slot needs it if the
 computer goes back). Once the version is kept, `osyr-old-firefox.service` (root, started when `osyr-boot-ok` ends; no
-network, `NoNewPrivileges`) removes exactly that folder (`osyr/oldfirefox.py`): every folder on the way opened from the
+network, `NoNewPrivileges`, only `CAP_SYS_ADMIN` and `CAP_DAC_OVERRIDE`, `ProtectSystem=strict` writing `/home` and
+`/run`) removes exactly that folder (`osyr/oldfirefox.py`): every folder on the way opened from the
 one above with no link followed and root's and writable by nobody else, the folder itself a real one of root's or
 `osyr-firefox`'s, nothing mounted on or under it; links inside are removed, never followed. It says in the update log
 what it freed, or why it did not. The account `osyr-firefox` stays.
