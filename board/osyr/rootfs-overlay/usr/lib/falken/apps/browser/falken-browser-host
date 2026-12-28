@@ -352,6 +352,8 @@ def check_grant(msg):
     rebuilt; (request, None) or (None, refusal code)."""
     key = "grant" if "grant" in msg else "revoke"
     g = msg.get(key)
+    if key == "revoke" and set(msg) == {"id", key} and isinstance(g, dict) and set(g) == {"all"} and g["all"] is True:
+        return {"id": msg["id"], key: {"all": True}}, None
     want = {"tab", "origin", "fill"} if key == "grant" else {"tab"}
     if set(msg) != {"id", key} or not isinstance(g, dict) or set(g) != want or not is_int(g.get("tab"), 0, INT_MAX):
         return None, "BAD_REQUEST"

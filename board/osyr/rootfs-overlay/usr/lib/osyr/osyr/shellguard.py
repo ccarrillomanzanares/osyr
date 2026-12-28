@@ -1909,9 +1909,19 @@ VOICE_OWN = re.compile(r"(?<![\w.-])osyr-voice(?![\w.-])|(?<![\w.-])osyr-vo?i?c?
 CHAT_ENV = re.compile(r"(?<![\w-])FALKEN_(FRONT|STAY)(?![\w-])")   # (Chat.application_env's: never a line's)
 # The marks that say a program works for the assistant (browser_app.ASSISTANT_ENV; the browser's link serves such a
 # program only what the person allowed, docs/FIREFOX-MAIN-PLAN.md ruling 5): a line never sets, empties or unsets one
-MARKS = r"(?:OSYR_CHAT_SESSION|OSYR_CHAT_REMOTE|FALKEN_(?:REQUEST|TYPED|GRANT|ASSISTANT|CALLER))(?![\w-])"
+MARKS = r"(?:OSYR_CHAT_SESSION|OSYR_CHAT_REMOTE|FALKEN_(?:REQUEST|TYPED|GRANT_FD|GRANT|ASSISTANT|CALLER))(?![\w-])"
 MARK_FORGED = re.compile(r"(?<![\w-])" + MARKS + r"\+?=|(?:(?<![\w-])-u\s*|--unset[=\s]\s*)['\"]?" + MARKS
                          + r"|(?<![\w-])(?:unset|export\s+-n)(?![\w-])[^;&|\n]*?(?<![\w-])" + MARKS)
+# `osyr` asked through a program outside the fence, or through one that makes a terminal of its own: there it could
+# pass for a command the person typed, which the browser's link serves without a question (ruling 3, 28 Dec 2026)
+_AT = r"(?:^|[;&|({]\s*|\b(?:setsid|nohup|env|nice|timeout \S+|sudo)\s+(?:-\S+\s+)*)(?:/usr/bin/|/bin/)?"
+OSYR_WORD = re.compile(r"(?<![\w.~-])(?<![\w.~]/)(?:/usr/bin/|/bin/)?osyr(?![\w./-])")
+OTHER_DOOR = re.compile(
+    r"(?<![\w.-])(?:systemd-run|busctl|dbus-send|gdbus|qdbus|unbuffer|expect|tmux|crontab(?!\s+-l\b)|openpty|forkpty)"
+    r"(?![\w-])|(?<![\w.-])pty(?=\s*(?:\.|;|import\b|['\"),]|$))|(?<![\w.-])gio\s+(?:launch|open)\b"
+    r"|(?<![\w.-])(?:swaymsg|i3-msg)\b[^\n]*\bexec(?:_always)?\b|(?<![\w.-])socat\b[^\n]*\bpty\b"
+    r"|(?<![\w.-])ssh\b[^\n;|&]*(?<![\w.-])(?:localhost|127(?:\.\d+){1,3}|::1|\$\(hostname\)|\$HOSTNAME)(?![\w.-])"
+    r"|" + _AT + r"(?:at|batch|script|screen)(?![\w.=/-])", re.M)
 SWAY_EXEC = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(swaymsg|i3-msg|sway)(?![\w.-]).*?(?<![\w-])exec(_always)?(?![\w-])",
                        re.S)
 KILLERS = {"kill", "pkill", "killall", "killall5", "skill", "snice"}
@@ -6543,9 +6553,6 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
     _READING[0] = reading = _Reading()
     try:
         r = _classify(command, cwd, home, _root, said)
-        if r["class"] != BLOCK and MARK_FORGED.search(command):   # (a more exact refusal of the line stands)
-            return block("a line never sets or clears the variables that say it is the assistant's", "USE_OSYR_TOOL",
-                         hint="Not run. Do what was asked with its own tool.")
         wrappers = (sudo_wrappers(command, reading) if r["class"] != BLOCK and command.strip()
                     and not admin_rights(r) else [])
         if wrappers:
@@ -6593,6 +6600,12 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
         # the flag it runs it by), the backstop is on; and on also when the reader spelt out a runner by itself.
         if r["class"] != BLOCK and command.strip():
             r = backstop(command, reading, admin_rights(r)) or r
+        if r["class"] != BLOCK and OSYR_WORD.search(command) and OTHER_DOOR.search(command):
+            return block("osyr is never run through a program outside the chat's fence or through a terminal of the "
+                         "line's own making", "USE_OSYR_TOOL", hint="Not run. Do what was asked with the osyr tool.")
+        if r["class"] != BLOCK and MARK_FORGED.search(command):   # (a more exact refusal of the line stands)
+            return block("a line never sets or clears the variables that say it is the assistant's", "USE_OSYR_TOOL",
+                         hint="Not run. Do what was asked with its own tool.")
         return r
     except OverBudget:
         return block("the command takes too long to check (too many files, alternatives or nested parts)",

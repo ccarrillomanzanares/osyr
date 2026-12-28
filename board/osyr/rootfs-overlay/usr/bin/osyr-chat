@@ -1780,7 +1780,7 @@ class Chat(agent.Agent):
         try:
             p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL,
-                               env=self.application_env(sess))
+                               env=self.application_env(sess), pass_fds=falkencli.grant_fds())
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}, False
@@ -2724,7 +2724,7 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                 # A command that uses the box runs in a group of its own, so that all of it can
                 # be stopped. (the box says what it is doing on stderr: shown as it comes, it can take minutes)
                 p = subprocess.Popen(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                     stderr=None if long_box else subprocess.PIPE,
+                                     stderr=None if long_box else subprocess.PIPE, pass_fds=falkencli.grant_fds(),
                                      stdin=subprocess.DEVNULL, start_new_session=True)
                 try:
                     out, err = p.communicate(timeout=timeout)
@@ -2751,6 +2751,7 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                 # administrator command needs the one typed in the chat (security.verify)
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                    stderr=subprocess.PIPE, timeout=timeout, start_new_session=words[:1] == ["passwords"],
+                                   pass_fds=falkencli.grant_fds(),
                                    **({"input": secret + "\n"} if secret is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},

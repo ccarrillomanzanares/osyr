@@ -134,6 +134,9 @@
     }
     if (own(msg, 'revoke')) {
       const g = msg.revoke;
+      if (keysIn(msg, ['id', 'revoke']) && isObj(g) && keysIn(g, ['all']) && g.all === true) {
+        return {kind: 'revoke', id, all: true};
+      }
       if (!keysIn(msg, ['id', 'revoke']) || !isObj(g) || !keysIn(g, ['tab']) || !isInt(g.tab, 0, INT_MAX)) {
         return {id, error: 'BAD_REQUEST'};
       }

@@ -364,11 +364,21 @@ def shown(text, n=SHOWN):
 
 # --- The pages, through the link ---------------------------------------------------------------
 
+def ticket():
+    """The request's ticket, from the file the chat handed down (never from a variable: the assistant's lines get
+    neither), "" when there is none."""
+    try:
+        got = os.pread(int(os.environ.get(GRANT_FD_ENV) or -1), 33, 0).decode("ascii")
+    except (OSError, ValueError, OverflowError):
+        return ""
+    return got if re.fullmatch(r"[0-9a-f]{32}", got) else ""
+
+
 def control(req, timeout=ASK_WAIT, cut=True):
     """One request to the link (browser_link.py), its answer. OSError when the link is not there."""
     if req.get("op") in ("pages", "ask", "firefox", "may") and by_assistant():
         # (the chat's request, or none: the link serves the assistant only what the person allowed that request)
-        req = dict(req, grant=os.environ.get(GRANT_ENV, ""))
+        req = dict(req, grant=ticket())
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(left(timeout) if cut else timeout)
     try:
@@ -408,7 +418,7 @@ def error_output(name):
 # The assistant reads or acts on a page of OSYR Browser only with the person's yes, kept and checked by the link
 # (docs/FIREFOX-MAIN-PLAN.md, stage 3). The app only says what it would need: NEEDS_GRANT (nothing was done), or, when
 # the action was done and only its page cannot be read, "grant" in the result's data. The chat asks, never the app.
-GRANT_ENV = "FALKEN_GRANT"   # (the request's id, set by the chat)
+GRANT_FD_ENV = "FALKEN_GRANT_FD"   # (the request's id, set by the chat)
 NEEDS_GRANT = "NEEDS_GRANT"
 NOT_ALLOWED = ("The user did not allow this. Do not ask again for this request; tell them it was not done.")
 NOT_READABLE = ("This page is the browser's own (a PDF, an error or a settings page): it cannot be read. The person sees "
@@ -501,8 +511,8 @@ def ask(page, req, timeout=ASK_WAIT):
                            {"error": str(e)})
     if not out.get("ok"):
         m = re.fullmatch(r"fx\.([0-9]+)\.[0-9a-f]{32}", str(page))
-        if m and out.get("code") == "NOT_GRANTED":
-            raise needs_grant("f" + m.group(1), "act" if acts else "read")
+        if out.get("code") == "NOT_GRANTED":
+            raise needs_grant("f" + m.group(1) if m else load_tabs().get("current"), "act" if acts else "read")
         if out.get("code") == "PAGE_NOT_READABLE":
             raise BrowserError("PAGE_NOT_READABLE", NOT_READABLE)
         raise BrowserError("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading. Try again.",
@@ -789,7 +799,7 @@ FX_START_WAIT = 25.0      # seconds a Firefox just started is given to connect i
 FX_RUNNING_WAIT = 4.0     # seconds one that already runs is given
 # (set by the person's chat for the assistant's commands; a view's own buttons are the person's: FALKEN_CALLER)
 ASSISTANT_ENV = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT",
-                 "FALKEN_GRANT")
+                 "FALKEN_GRANT_FD")
 
 
 def other_module():
@@ -2501,14 +2511,19 @@ def open_(target=None, new_tab=False, screen=False):
             return out
     else:
         fx, st = None, live_tabs()
-    started = new_tab or not st["current"]
-    if started:
-        tab = start_tab(url, switch=not stay)
-        settled(tab)
-    else:
-        tab = st["current"]
-        navigate(tab, "go", url)
-    r = arrived(tab)
+    # (the person's tab is left alone when the assistant was not allowed to act in it: a new one)
+    started = new_tab or not st["current"] or not may(st["current"], "act")
+    tab = start_tab(url, switch=not stay) if started else st["current"]
+    try:
+        if started:
+            settled(tab)
+        else:
+            navigate(tab, "go", url)
+        r = arrived(tab)
+    except BrowserError as e:
+        if e.code != NEEDS_GRANT:
+            raise
+        r = done_unread(e, {"url": url}, "Opened in the browser.")
     if isinstance(r.data, dict):
         r.data.update(desktop_fields(tab_pid(tab), settle=WORKSPACE))
     if stay and started:
@@ -2533,7 +2548,7 @@ def person_open(url, stay=False):
 
 def act_first(new_tab=False):
     """Before a preview of an action on the page: the yes to act is asked at once, not after one to read."""
-    if firefox_on() and not new_tab and not keep_falken():
+    if not new_tab and not keep_falken():
         tab = current_tab()
         if not may(tab, "act"):
             raise needs_grant(tab, "act")

@@ -666,7 +666,8 @@ AGENT_ENV = ("SSH_AUTH_SOCK", "SSH_AGENT_PID")
 
 def line_env(extra):
     """The environment of one of the assistant's command lines."""
-    return {k: v for k, v in {**os.environ, **ENV, **extra}.items() if k not in AGENT_ENV}
+    return {k: v for k, v in {**os.environ, **ENV, **extra}.items() if k not in AGENT_ENV
+            and not k.startswith("FALKEN_GRANT")}   # (the browser's ticket is for the applications, never a line)
 
 
 

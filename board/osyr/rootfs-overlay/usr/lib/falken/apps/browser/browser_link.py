@@ -126,9 +126,12 @@ READ_OPS = ("hello", "url", "title", "read", "find", "item", "revealed")   # (ev
 FILL_OPS = ("hello", "login", "autofill")   # what the vault's process may ask of a page
 VAULT_FILE = "/usr/lib/osyr/osyr-vault"
 CHAT_NAME = "osyr-chat"
+OSYR_PROGRAM = "/usr/bin/osyr"
+APP_ROOTS = ("/usr/lib/falken/", "/usr/lib/osyr/")   # (the image's own programs: root's, read-only)
+ENDED_MAX = 256              # ended requests remembered, so that a late grant of one is refused
 # What marks a process the assistant started (browser_app.ASSISTANT_ENV and the core's own marks; the tests tie them)
 ASSISTANT_MARKS = ("OSYR_CHAT_SESSION", "OSYR_CHAT_REMOTE", "FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT",
-                   "FALKEN_GRANT")
+                   "FALKEN_GRANT", "FALKEN_GRANT_FD")
 
 # --- The other browser's host (docs/OTHER-BROWSER-PHASE-B.md 1.3) ---
 PYTHON = "/usr/bin/python3"
@@ -295,7 +298,8 @@ def page_origin(answer):
         if u.scheme in ("http", "https") and u.hostname:
             port = u.port
             default = {"http": 80, "https": 443}[u.scheme]
-            return f"{u.scheme}://{u.hostname}" + (f":{port}" if port and port != default else "")
+            host = f"[{u.hostname}]" if ":" in u.hostname else u.hostname
+            return f"{u.scheme}://{host}" + (f":{port}" if port and port != default else "")
     except ValueError:
         pass
     return ""
@@ -651,13 +655,20 @@ def environment(pid):
     return None if len(raw) > ENVIRON_MAX else raw.split(b"\0")
 
 
-def tty_of(pid):
-    """The controlling terminal of a process (0: none, or unknown)."""
+def tty_state(pid):
+    """(process group, controlling terminal or 0, the terminal's foreground group) from /proc/PID/stat, or None."""
     try:
         with open(f"/proc/{int(pid)}/stat") as fh:
-            return int(fh.read().rsplit(")", 1)[1].split()[4])
+            rest = fh.read().rsplit(")", 1)[1].split()
+        return int(rest[2]), int(rest[4]), int(rest[5])
     except (OSError, ValueError, IndexError, TypeError):
-        return 0
+        return None
+
+
+def in_foreground(pid):
+    """It has a controlling terminal and its process group is that terminal's foreground one."""
+    t = tty_state(pid)
+    return bool(t) and t[1] != 0 and t[0] == t[2]
 
 
 def program_name(pid):
@@ -674,39 +685,102 @@ def marked(pid):
     return any(v.startswith(marks) for v in env)
 
 
-def is_vault(pid):
-    """The vault's process: the system Python renamed to its own file (osyr/procname.py). It makes itself not
-    dumpable (secure.py), so its program cannot be read, and then its name is all there is."""
-    args = cmdline(pid)
-    return bool(args) and args[0] == os.fsencode(VAULT_FILE) and exe(pid) in (None, os.path.realpath(PYTHON))
-
-
-def is_chat(pid):
-    """The chat's process, the only one that asks the person and so the only one that makes a grant: osyr-chat, and
-    not a program the assistant started. The chat makes itself not dumpable (osyr/shell.py protect_self), so its
-    program and environment cannot be read from here: what cannot be read is not held against it, a mark that can be
-    read is."""
-    return program_name(pid) == os.fsencode(CHAT_NAME) and exe(pid) in (None, os.path.realpath(PYTHON)) \
-        and marked(pid) is not True
-
-
-def person_command(pid):
-    """Whether a process is a command the person typed in a terminal (`osyr ...`): it has a controlling terminal, and neither it
-    nor any process above it carries a mark of the assistant or is the chat. Anything unreadable: no."""
-    if not tty_of(pid) or program_name(pid) != b"osyr":
-        return False
-    for step in range(DEPTH * 2):
-        # (the command itself must be readable and clean; a parent whose environment the kernel hides, as a program
-        # with capabilities, is judged by its name alone)
-        m = marked(pid)
-        if m or (m is None and not step) or program_name(pid) == os.fsencode(CHAT_NAME):
-            return False
+def ancestors_clean(pid):
+    """Walks the parents of pid up to the login's processes of another user (root's): True when none of this user's
+    is the chat or carries a mark of the assistant, and every one of them can be read."""
+    for _ in range(DEPTH * 2):
         ps = proc_stat(pid)
         if ps is None:
             return False
         pid = ps[0]
         if pid <= 1 or proc_uid(pid) != os.getuid():
-            return True   # (reached the login's root-owned processes)
+            return pid >= 1
+        if marked(pid) is not False or program_name(pid) == os.fsencode(CHAT_NAME):
+            return False
+    return False
+
+
+def chat_identity(pid):
+    """What the chat is, or None: the only process that asks the person, so the only one that makes a grant. Decided
+    on what can be read, never on what cannot (the chat makes itself not dumpable, osyr/shell.py protect_self, so its
+    program and environment are hidden): its name; a controlling terminal; its process group is that terminal's
+    foreground one; and no process above it is a chat or carries a mark of the assistant (an ancestor of this user's
+    that cannot be read: no). The value (start time, command line, program) is compared between the connection and the
+    grant request.
+
+    What stays open: a program of the person's own, started by hand in the foreground of a terminal under the name
+    osyr-chat, passes (it is not the assistant's). Administrator lines share the chat's terminal; each one is asked.
+    On a kernel without Landlock a line is not fenced from the chat; each such line is asked."""
+    if program_name(pid) != os.fsencode(CHAT_NAME) or marked(pid) is True:
+        return None
+    ps = proc_stat(pid)
+    if ps is None:
+        return None
+    program = exe(pid)
+    if program not in (None, os.path.realpath(PYTHON)) or not in_foreground(pid) or not ancestors_clean(pid):
+        return None
+    return ps[1], tuple(cmdline(pid) or ()), program
+
+
+def vault_listener():
+    """(pid, start) of the process listening on the vault's own socket (the kernel's word, SO_PEERCRED), or None."""
+    path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/nonexistent", "osyr", "passwords", "vault.sock")
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(1)
+        s.connect(path)
+        pid, uid = peer(s)
+    except OSError:
+        return None
+    finally:
+        s.close()
+    ps = proc_stat(pid)
+    return (pid, ps[1]) if ps and uid == os.getuid() else None
+
+
+def is_vault(pid):
+    """The process that asks is the one listening on the vault's socket."""
+    ps = proc_stat(pid)
+    return ps is not None and vault_listener() == (pid, ps[1])
+
+
+def person_command(pid):
+    """Whether a process is a command the person typed in a terminal (`osyr ...`): in the foreground of a terminal,
+    with no mark of the assistant and no chat above it. Anything unreadable: no."""
+    return program_name(pid) == b"osyr" and marked(pid) is False and in_foreground(pid) and ancestors_clean(pid)
+
+
+def image_script(args):
+    """The script of the image a Python command line runs, or None."""
+    if not args:
+        return None
+    words = [os.fsdecode(a) for a in args]
+    if words[0] != OSYR_PROGRAM:
+        if not os.path.basename(words[0]).startswith("python"):
+            return None
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            if words[0][:2] in ("-c", "-m"):
+                return None
+            words = words[1:]
+    if not words or os.path.normpath(words[0]) != words[0]:
+        return None
+    return words[0] if words[0] == OSYR_PROGRAM or words[0].startswith(APP_ROOTS) else None
+
+
+def own_application(pid, chat):
+    """Whether pid is an application process the chat started: itself and every process between it and the chat is the
+    system's Python running a program of the image (`osyr`, then the applications). A shell in the chain, as in a
+    command line of the assistant's: no."""
+    for _ in range(DEPTH):
+        if exe(pid) != os.path.realpath(PYTHON) or image_script(cmdline(pid)) is None:
+            return False
+        ps = proc_stat(pid)
+        if ps is None:
+            return False
+        if ps[0] == chat:
+            return True
+        pid = ps[0]
     return False
 
 
@@ -1022,6 +1096,8 @@ class Link:
         # request id -> {"until", "who"} for the list of tabs
         self.grants = {}
         self.lists = {}
+        self.ended = []      # requests that said they ended (a grant of one that arrives late is refused)
+        self.moves = {}      # tab number -> how many times it loaded another origin ("nav" events)
         self.opening = 0     # person-opens being served (the idle end waits for them)
         self.opens = []      # when the last ones were taken (the rate)
         self.retrying = {}   # (pid, start, url) answered HOST_GONE -> when counted: the launcher asks again
@@ -1109,6 +1185,8 @@ class Link:
         except OSError:
             pass
         self.tend_watch()
+        if not old:   # (a new link: whatever an earlier one granted goes, the grants and the readers)
+            threading.Thread(target=host.request, args=({"revoke": {"all": True}}, 10), daemon=True).start()
         host.reader(self)
 
     def host_gone(self, host):
@@ -1199,7 +1277,7 @@ class Link:
         with self.lock:
             tabs_left = {t for t in tabs_left if not any(k[1] == t for k in self.grants)}
         for tab in tabs_left:
-            if host is not None:
+            if host is not None and isinstance(tab, int):
                 host.request({"revoke": {"tab": tab}}, 2)
 
     def drop_grants(self, why, test):
@@ -1214,6 +1292,8 @@ class Link:
 
     def tab_moved(self, tab):
         """A granted tab loaded another origin (the extension has retired its reader already)."""
+        with self.lock:
+            self.moves[tab] = self.moves.get(tab, 0) + 1
         self.drop_grants("origin", lambda k, g: k[1] == tab)
 
     def sweep(self):
@@ -1232,6 +1312,41 @@ class Link:
                 del self.lists[rid]
             host = self.host
         self.retire(host, self.drop_grants("expired", lambda k, g: over(g)))
+
+    # (cog, only where the image has no browser of its own: the same rule, its tabs "t1", the origin from the page)
+    def cog_page(self, tab):
+        """The page on show of a cog tab and its origin, (None, "") when there is none that answers."""
+        cogs = tabs()
+        with self.lock:
+            pages = list(self.pages.values())
+        found = (None, "")
+        for p in sorted((p for p in pages if p.alive() and p.tab(cogs) == tab), key=lambda p: p.key):
+            origin, hidden = self.cog_hello(p)
+            if origin and not hidden:
+                return p, origin
+            found = (p, origin) if origin and not found[1] else found
+        return found
+
+    def cog_hello(self, p):
+        try:
+            a = p.ask({"op": "hello"}, 2)
+        except (OSError, ValueError, UnicodeDecodeError):
+            return "", True
+        return page_origin(a), bool(isinstance(a, dict) and a.get("hidden"))
+
+    def cog_allowed(self, rid, tab, need, page):
+        """allowed, for the page of a cog tab that is asked."""
+        self.sweep()
+        with self.lock:
+            g = self.grants.get((rid, tab)) if isinstance(rid, str) else None
+        if g is None or (need == "act" and g["kind"] != "act"):
+            return False
+        now, _ = self.cog_hello(page)
+        if now != g["origin"]:
+            if now:
+                self.drop_grants("origin", lambda k, x: k[1] == tab and x["origin"] != now)
+            return False
+        return True
 
     def allowed(self, host, rid, tab, need):
         """Whether the request rid may read (need "read") or act (need "act") on tab now: its own grant, of the origin
@@ -1264,8 +1379,20 @@ class Link:
     def tabinfo(self, req, peer):
         """The tab in front: its id and origin, never its title or address. The chat may name a tab (the one its
         question is about). "count": how many tabs are listed."""
-        if set(req) - {"op", "tab"} or ("tab" in req and not (peer and is_chat(peer[0]))):
+        if set(req) - {"op", "tab"} or ("tab" in req and not (peer and len(peer) > 2 and peer[2]
+                                                          and chat_identity(peer[0]) == peer[2])):
             return {"ok": False, "error": "BAD_REQUEST"}
+        if not firefox_on():
+            live = sorted(tabs().values())
+            try:
+                with open(os.path.join(browser_dir(), "tabs.json"), encoding="utf-8") as fh:
+                    current = json.load(fh).get("current")
+            except (OSError, ValueError, AttributeError):
+                current = None
+            want = req.get("tab") or current
+            if want not in live:
+                return {"ok": False, "error": "PAGE_GONE"}
+            return {"ok": True, "tab": want, "origin": self.cog_page(want)[1], "count": len(live)}
         host = self.firefox()
         listed = self.listed_tabs(host) if host else None
         if listed is None:
@@ -1282,35 +1409,51 @@ class Link:
         from the chat (is_chat); read and act only for the origin the tab shows now, and the reader goes into that tab
         before the grant counts."""
         rid, kind = req.get("request"), req.get("kind")
-        if not peer or not is_chat(peer[0]):
+        # (the chat now, and the very same process it was when it connected)
+        now = chat_identity(peer[0]) if peer and len(peer) > 2 and peer[2] else None
+        if now is None or now != peer[2]:
             return self.refuse("not_the_chat")
-        ps = proc_stat(peer[0])
-        if set(req) - {"op", "request", "kind", "tab", "origin"} or kind not in GRANT_KINDS or ps is None \
+        if set(req) - {"op", "request", "kind", "tab", "origin"} or kind not in GRANT_KINDS \
                 or not isinstance(rid, str) or not REQUEST_ID.fullmatch(rid):
             return {"ok": False, "error": "BAD_REQUEST"}
-        record = {"until": time.monotonic() + GRANT_LIFE, "who": (peer[0], ps[1])}
+        record = {"until": time.monotonic() + GRANT_LIFE, "who": (peer[0], now[0])}
         if kind == "list":
             with self.lock:
+                if rid in self.ended:
+                    return self.refuse("ended")
                 if len(self.lists) >= GRANTS_MAX:
                     return {"ok": False, "error": "TOO_MANY"}
                 self.lists[rid] = record
             note("grant", kind)
             return {"ok": True}
-        m = FX_TAB.fullmatch(req["tab"]) if isinstance(req.get("tab"), str) else None
-        origin = req.get("origin")
-        if not m or int(m.group(1)) > FX_INT_MAX or not isinstance(origin, str) or not origin:
+        origin, name = req.get("origin"), req.get("tab")
+        cog = isinstance(name, str) and re.fullmatch(r"t[1-9][0-9]{0,8}", name) is not None and not firefox_on()
+        m = FX_TAB.fullmatch(name) if isinstance(name, str) else None
+        if not (cog or m and int(m.group(1)) <= FX_INT_MAX) or not isinstance(origin, str) or not origin:
             return {"ok": False, "error": "BAD_REQUEST"}
-        tab = int(m.group(1))
-        host = self.firefox()
-        if host is None:
+        tab = name if cog else int(m.group(1))
+        host = None if cog else self.firefox()
+        if host is None and not cog:
             return {"ok": False, "error": "HOST_GONE"}
-        if self.tab_origin(host, tab) != origin:
+        with self.lock:
+            if rid in self.ended:
+                return self.refuse("ended")
+            moved = self.moves.get(tab, 0)
+
+        def shown():
+            return self.cog_page(tab)[1] if cog else self.tab_origin(host, tab)
+        if shown() != origin:
             note("grant_refused", "origin")
             return {"ok": False, "error": "ORIGIN_CHANGED"}
-        why = self.inject(host, tab, origin, False)
+        why = None if cog else self.inject(host, tab, origin, False)
         if why:
             note("grant_refused", "inject")
             return {"ok": False, "error": why}
+        with self.lock:
+            late = rid in self.ended
+        if late:   # (the request ended while the reader went in)
+            self.retire(host, {tab})
+            return self.refuse("ended")
         with self.lock:
             if len(self.grants) >= GRANTS_MAX:
                 return {"ok": False, "error": "TOO_MANY"}
@@ -1318,6 +1461,16 @@ class Link:
             if old and old["origin"] == origin and old["kind"] == "act":
                 kind = "act"
             self.grants[(rid, tab)] = dict(record, kind=kind, origin=origin)
+        # (the tab may have left and come back while the reader went in: then the yes was for another visit)
+        after = shown()
+        with self.lock:
+            left = self.moves.get(tab, 0) != moved or after != origin
+            if left:
+                self.grants.pop((rid, tab), None)
+        if left:
+            self.retire(host, {tab})
+            note("grant_refused", "origin")
+            return {"ok": False, "error": "ORIGIN_CHANGED"}
         note("grant", kind)
         return {"ok": True}
 
@@ -1327,6 +1480,7 @@ class Link:
         if set(req) != {"op", "request"} or not isinstance(rid, str) or not REQUEST_ID.fullmatch(rid):
             return {"ok": False, "error": "BAD_REQUEST"}
         with self.lock:
+            self.ended = (self.ended + [rid])[-ENDED_MAX:]
             self.lists.pop(rid, None)
             host = self.host
         self.retire(host, self.drop_grants("request", lambda k, g: k[0] == rid))
@@ -1412,7 +1566,10 @@ class Link:
             self.sweep()
             with self.lock:
                 every = who != "assistant" or (isinstance(rid, str) and rid in self.lists)
-            if not every:
+            if who == "vault":   # (the tab in front, by its site: never the list)
+                out["tabs"] = [dict(t, title="", url=(page_origin({"url": t["url"]}) or "about:blank") + "/")
+                               for t in out["tabs"] if t["tab"] == out["current"]]
+            elif not every:
                 out = self.limited(out, rid)
         return {"ok": True, "answer": out}
 
@@ -1641,13 +1798,27 @@ class Link:
             old.close()
 
     # --- The application's side ---
+    def only_its_applications(self, req, peer):
+        """A request's ticket counts only from an application process the chat of that request started
+        (own_application): from anything else it is as if it carried none."""
+        rid = req.get("grant")
+        with self.lock:
+            who = [g["who"] for (r, _), g in self.grants.items() if r == rid and g["who"]]
+            who += [g["who"] for r, g in self.lists.items() if r == rid]
+        if who and not (peer and own_application(peer[0], who[0][0])):
+            note("grant_refused", "not_the_app")
+            return dict(req, grant="")
+        return req
+
     def answer(self, req, peer=None):
-        """One request on control.sock. peer: (pid, uid) of who asks; none, or unknown: the assistant, who needs a
+        """One request on control.sock. peer: (pid, uid, chat_identity at the connection) of who asks; none, or unknown: the assistant, who needs a
         grant for everything about a page of the browser."""
         op = req.get("op") if isinstance(req, dict) else None
-        who = requester(*peer) if peer else "assistant"
+        who = requester(*peer[:2]) if peer else "assistant"
         if who == "person" and "grant" in req:
             who = "assistant"   # (it says it works for the assistant: a routine run by hand, a chat in a terminal)
+        if who == "assistant" and op not in ("grant", "revoke", "tabinfo") and req.get("grant"):
+            req = self.only_its_applications(req, peer)
         if op == "tabinfo":
             return self.tabinfo(req, peer)
         if op == "grant":
@@ -1657,6 +1828,10 @@ class Link:
         if op == "may":
             # (would a request be served? asked by the application before it offers an action)
             m = FX_TAB.fullmatch(req["tab"]) if isinstance(req.get("tab"), str) else None
+            if not m and not firefox_on() and req.get("tab") in tabs().values():
+                page = self.cog_page(req["tab"])[0]
+                return {"ok": who == "person" or page is not None and req.get("kind") in ("read", "act")
+                        and self.cog_allowed(req.get("grant"), req["tab"], req["kind"], page)}
             host = self.firefox()
             return {"ok": bool(m) and req.get("kind") in ("read", "act") and (
                 who == "person" or host is not None
@@ -1678,6 +1853,12 @@ class Link:
                     self.drop(p)
                 elif p.tab(cogs) == req.get("tab"):
                     out.append(p.key)
+            if out and who == "assistant":
+                self.sweep()
+                with self.lock:
+                    mine = isinstance(req.get("grant"), str) and (req["grant"], req.get("tab")) in self.grants
+                if not mine:
+                    return self.refuse("no_grant")
             return {"ok": True, "pages": sorted(out)}
         if op == "forget":
             with self.lock:
@@ -1694,6 +1875,12 @@ class Link:
                 note("ask_failed", "gone")
                 return {"ok": False, "error": "No such file or directory: the page is gone"}
             inner = req.get("req") if isinstance(req.get("req"), dict) else {}
+            kind = inner.get("op")
+            if who == "vault" and kind not in FILL_OPS or who == "assistant" and (
+                    kind in ("login", "autofill") or not self.cog_allowed(
+                        req.get("grant"), p.tab(tabs()), "read" if kind in READ_OPS else "act", p)):
+                note("grant_refused", "no_grant")
+                return {"ok": False, "error": "Connection refused: NOT_GRANTED", "code": "NOT_GRANTED"}
             if inner.get("op") == "autofill":
                 # Kept before the page gets it, whatever happens next: a page that never answers (or answers
                 # late) has the password all the same
@@ -1786,6 +1973,7 @@ class Link:
                 pid, uid = peer(conn)
                 if uid != os.getuid():
                     return
+                connected = chat_identity(pid)   # (who this was when it connected; grant() looks again)
                 f = conn.makefile("rwb")
                 for line in f:
                     if len(line) > LINE_MAX:
@@ -1797,7 +1985,7 @@ class Link:
                         if isinstance(req, dict) and req.get("op") == "firefox" and req.get("tabs") == "person-open":
                             out = self.person_open(req, (pid, uid))
                         else:
-                            out = self.answer(req, (pid, uid))
+                            out = self.answer(req, (pid, uid, connected))
                     except (ValueError, UnicodeDecodeError, RecursionError):
                         out = {"ok": False, "error": "bad request"}
                     f.write(json_line(out))

@@ -1509,6 +1509,8 @@ class Agent:
         answered stays out of what is sent (kept_here)."""
         who = sess.provider["name"]
         rule = {"falken": application, "provider": who}
+        if application == "browser" and getattr(sess, "grant_provider", None) == who:
+            return True   # (the yes to the tab question, which named the provider: for this request only)
         allowed = sess.__dict__.setdefault("applications", set())
         withheld = sess.__dict__.setdefault("withheld", set())
         if (application, who) in allowed or rule in self.saved_rules():
@@ -2083,13 +2085,16 @@ class Agent:
         # Whose call this is, and which request: the browser's link gives the assistant only what the person allowed
         # that request (docs/FIREFOX-MAIN-PLAN.md, stage 3)
         env["FALKEN_ASSISTANT"] = "1"
-        env["FALKEN_GRANT"] = getattr(sess, "grant_id", None) or ""
+        env.pop("FALKEN_GRANT_FD", None)
+        if getattr(sess, "grant_fd", None) is not None:
+            env["FALKEN_GRANT_FD"] = str(sess.grant_fd)
         return env
 
     def typed_env(self, sess):
         """What an application's preview is given of the person's words: the same FALKEN_TYPED as its command
         (application_env), so that the preview and the command decide the same risk."""
-        return {"FALKEN_TYPED": self.application_env(sess).get("FALKEN_TYPED", "")}
+        env = self.application_env(sess)
+        return {k: env.get(k, "") for k in ("FALKEN_TYPED", "FALKEN_ASSISTANT", "FALKEN_GRANT_FD")}
 
     def risk_now(self, app, capability, args, meta, sess=None, said=None):
         """The risk of this call: the declared one, or for a capability whose risk its preview gives
@@ -2555,22 +2560,38 @@ class Agent:
     # --- The person's yes for a page of the browser (docs/FIREFOX-MAIN-PLAN.md, stage 3) -------------------------------
 
     def begin_grants(self, sess):
-        """A request starts: its id, under which the browser's link keeps what the person allows it. Also set in this
-        process's environment (previews and `osyr translate page` run from it). Returns what was there."""
+        """A request starts: its ticket, under which the browser's link keeps what the person allows it. It lives in
+        a file in memory that only the applications the chat starts inherit (application_env, falken/mcp.py
+        grant_fds): never in a variable's value, so no command line of the assistant has it. Returns what was in this
+        process's environment (previews and `osyr translate page` run from it)."""
         sess.grant_id = secrets.token_hex(16)
-        sess.grant_no = set()   # (what the person said no to in this request: not asked again)
-        saved = {k: os.environ.get(k) for k in ("FALKEN_ASSISTANT", "FALKEN_GRANT")}
-        os.environ["FALKEN_ASSISTANT"], os.environ["FALKEN_GRANT"] = "1", sess.grant_id
+        # (a file in memory, close-on-exec: inherited only where passed. Where the system has none, as Android, which
+        # has no OSYR Browser either: no ticket is handed down, and nothing is read of a browser)
+        in_memory = getattr(os, "memfd_create", None)
+        sess.grant_fd = in_memory("falken-grant") if in_memory else None
+        if sess.grant_fd is not None:
+            os.write(sess.grant_fd, sess.grant_id.encode("ascii"))
+        sess.grant_no = set()   # (where the person said no in this request: not asked again)
+        sess.grant_provider = None
+        saved = {k: os.environ.get(k) for k in ("FALKEN_ASSISTANT", "FALKEN_GRANT_FD")}
+        os.environ["FALKEN_ASSISTANT"] = "1"
+        os.environ.pop("FALKEN_GRANT_FD", None)
+        if sess.grant_fd is not None:
+            os.environ["FALKEN_GRANT_FD"] = str(sess.grant_fd)
         return saved
 
     def end_grants(self, sess, saved):
         """The request ended: everything it was allowed ends with it."""
         rid, sess.grant_id = getattr(sess, "grant_id", None), None
+        fd, sess.grant_fd = getattr(sess, "grant_fd", None), None
+        sess.grant_provider = None
         for k, v in saved.items():
             if v is None:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+        if fd is not None:
+            os.close(fd)
         if rid and getattr(sess, "granted", False):
             sess.granted = False
             self.link_request({"op": "revoke", "request": rid})
@@ -2601,7 +2622,7 @@ class Agent:
             origin = str(info.get("origin") or "")
             if kind != "list" and not origin:
                 return unreadable
-            key = (kind, origin if kind != "list" else "")
+            key = origin if kind != "list" else "list"   # (a no is for the site: reading refused, acting too)
             if key in sess.grant_no:
                 return refused
             self.ui.say("")
@@ -2609,12 +2630,12 @@ class Agent:
                 sess.grant_no.add(key)
                 self.trace("grant", kind=kind, answer="no")
                 return refused
+            sess.granted = True   # (before it is sent: a reply that is lost is still revoked at the request's end)
             said = self.link_request({"op": "grant", "request": sess.grant_id, "kind": kind,
                                       **({"tab": info["tab"], "origin": origin} if kind != "list" else {})})
             if said.get("ok"):
-                sess.granted = True
                 if not sess.provider["local"]:
-                    sess.__dict__.setdefault("applications", set()).add(("browser", sess.provider["name"]))
+                    sess.grant_provider = sess.provider["name"]   # (this request only)
                 self.trace("grant", kind=kind, answer="yes")
                 return True
             if said.get("error") != "ORIGIN_CHANGED":
@@ -2773,7 +2794,7 @@ class Agent:
         # (the conversation: "undo" takes back only what it did, as on the laptop, whose chat names it)
         if getattr(sess, "name", None):
             env[memory.SESSION_ENV] = os.path.basename(sess.name)
-        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT", "FALKEN_GRANT", memory.SESSION_ENV)
+        keys = ("FALKEN_REQUEST", "FALKEN_TYPED", "FALKEN_ASSISTANT", "FALKEN_GRANT_FD", memory.SESSION_ENV)
         saved = {k: os.environ.get(k) for k in keys}
         try:
             for k in keys:

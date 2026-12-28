@@ -192,7 +192,8 @@ async function onHost(msg) {
                                 () => toHost(R.refusal(m.id, 'TAB_FAILED')));
   }
   if (m.kind === 'revoke') {
-    retire(m.tab);
+    if (m.all) for (const tabId of new Set([...grants.keys(), ...fills.keys(), ...tabsDocs.keys()])) retire(tabId);
+    else retire(m.tab);
     return toHost({id: m.id, answer: {ok: true}});
   }
   return tabRequest(m).then(answer => toHost({id: m.id, answer}),

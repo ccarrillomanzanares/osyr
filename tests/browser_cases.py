@@ -119,6 +119,18 @@ def close_all():
         pass
 
 
+def ungated_link():
+    """The link of this run (tests/doubles/link_ungated.py), started before the application would start its own."""
+    os.makedirs(os.path.join(HOME, "falken"), mode=0o700, exist_ok=True)
+    subprocess.Popen([sys.executable, "-I", "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "doubles",
+                                                               "link_ungated.py")], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    control = os.path.join(HOME, "falken", "browser", "control.sock")
+    deadline = time.monotonic() + 10
+    while not os.path.exists(control) and time.monotonic() < deadline:
+        time.sleep(0.05)
+
+
 def end_link():
     try:
         with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
@@ -2638,6 +2650,7 @@ def file_pick():
 
 def main():
     try:
+        ungated_link()
         commands()
         by_hand()
         chat = tools()

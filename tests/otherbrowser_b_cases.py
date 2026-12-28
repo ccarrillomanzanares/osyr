@@ -205,7 +205,9 @@ class Ext:
                 self.got.append(msg)
             if not self.answer:
                 continue
-            if "to" in msg:
+            if msg.get("revoke") == {"all": True}:   # (a new link: the background drops every reader and says so)
+                self.send({"id": msg["id"], "answer": {"ok": True}})
+            elif "to" in msg:
                 fn = self.pages.get((msg["to"]["tab"], msg["to"]["doc"]))
                 if fn is None:
                     continue
@@ -1600,6 +1602,8 @@ def exposed_unchanged_cases(world):
             with open(tabs_path, "w") as fh:
                 json.dump({"tabs": [{"id": "t1", "pid": me, "start": bl.proc_stat(me)[1]}] if behaviour else []}, fh)
             link = mod.Link()
+            if mod is bl:
+                ungate(bl, link)
             link.filled = set(filled)
             ends = [page(link, mod, behaviour)] if behaviour not in (None, "none") else []
             time.sleep(0.05)

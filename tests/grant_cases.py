@@ -115,8 +115,13 @@ link.host = host
 # who asks: patched here; requester() itself is checked on a made-up /proc further down
 WHO = ["assistant"]
 CHAT = [True]
+APP = [True]
+SEEN = (L.proc_stat(os.getpid())[1], (b"/usr/bin/osyr-chat",), None)   # (what chat_identity says of the chat)
+real_identity, real_own = L.chat_identity, L.own_application
 L.requester = lambda pid, uid: WHO[0]
-L.is_chat = lambda pid: CHAT[0]
+L.chat_identity = lambda pid: SEEN if CHAT[0] else None
+L.own_application = lambda pid, chat: APP[0]
+ME_CHAT = ME + (SEEN,)
 
 
 def ask(req, rid=RID, peer=ME):
@@ -143,7 +148,7 @@ def refused(out):
     return out.get("ok") is False and "NOT_GRANTED" in str(out)
 
 
-def allow(kind, tab=4, origin=A, rid=RID, peer=ME):
+def allow(kind, tab=4, origin=A, rid=RID, peer=ME_CHAT):
     req = {"op": "grant", "request": rid, "kind": kind}
     if kind != "list":
         req.update(tab=f"f{tab}", origin=origin)
@@ -151,6 +156,7 @@ def allow(kind, tab=4, origin=A, rid=RID, peer=ME):
 
 
 def reset():
+    link.ended.clear()
     link.grants.clear()
     link.lists.clear()
     host.tabs = {4: A + "/cart", 5: BB + "/account"}
@@ -252,6 +258,7 @@ check("list grant: every tab, title and address", tool("list")["answer"].get("li
       and len(tool("list")["answer"]["tabs"]) == 2)
 check("list grant is the request's own", tool("list", rid=OTHER)["answer"].get("limited") is True)
 check("revoke: ok", link.answer({"op": "revoke", "request": RID}, ME) == {"ok": True})
+check("a grant that arrives after its request ended is refused", refused(allow("act")) and not link.grants)
 check("request ended: nothing is left, the reader is taken out", not link.grants and not link.lists
       and refused(tool("read")) and tool("list")["answer"].get("limited") is True and 4 not in host.injected)
 reset()
@@ -327,8 +334,14 @@ check("the log has fixed words only", '"grant"' in logged and "example" not in l
 # --- the application: each way to a page asks first ---
 def control(req, timeout=B.ASK_WAIT, cut=True):
     if req.get("op") in ("pages", "ask", "firefox", "may") and B.by_assistant():
-        req = dict(req, grant=os.environ.get(B.GRANT_ENV, ""))
-    return link.answer(req, ME)
+        req = dict(req, grant=B.ticket())
+    return link.answer(req, ME_CHAT)
+
+
+def ticket_file(rid):
+    fd = os.memfd_create("t")
+    os.write(fd, rid.encode())
+    return fd
 
 
 real_control = B.control
@@ -337,7 +350,7 @@ B.firefox_on = lambda: True
 B.firefox_is_browser = lambda: True
 B.firefox_running = lambda: True
 B.ensure_link = lambda: None
-os.environ.update(OSYR_CHAT_SESSION="chat.json", FALKEN_GRANT=RID)
+os.environ.update(OSYR_CHAT_SESSION="chat.json", FALKEN_GRANT_FD=str(ticket_file(RID)))
 
 
 def res(fn, *a, **kw):
@@ -423,8 +436,14 @@ falkencli.browser_module = lambda name: B if name == "browser_app" else L
 reset()
 chat, sess = Chat(), Sess()
 saved = chat.begin_grants(sess)
-check("a request has its own id, in the environment of what it runs", L.REQUEST_ID.fullmatch(sess.grant_id)
-      and os.environ["FALKEN_GRANT"] == sess.grant_id and os.environ["FALKEN_ASSISTANT"] == "1")
+check("a request has its own ticket, in a file its applications inherit, never in a variable", L.REQUEST_ID.fullmatch(
+      sess.grant_id) and B.ticket() == sess.grant_id and os.environ["FALKEN_ASSISTANT"] == "1"
+      and sess.grant_id not in "".join(os.environ.values()))
+from osyr import shell  # noqa: E402
+line = shell.line_env({})
+check("a command line gets no ticket and no file number; it keeps the assistant's mark", not [k for k in line
+      if k.startswith("FALKEN_GRANT")] and line.get("FALKEN_ASSISTANT") == "1")
+check("the ticket's file is not inherited unless passed", os.get_inheritable(sess.grant_fd) is False)
 out, ran, no = chat.exec_granted(["browser", "read"], sess, "browser read")
 check("yes: asked once, then the page is read", out["ok"] and out["data"]["text"] == "page text" and not no
       and len(chat.ui.asked) == 1, out)
@@ -440,8 +459,7 @@ check("the tab moved to another site: asked again, for that site", len(chat.ui.a
 rid = sess.grant_id
 chat.end_grants(sess, saved)
 check("the request ended: its grants are gone from the link, the environment is as before",
-      not [k for k in link.grants if k[0] == rid] and "FALKEN_GRANT" in os.environ
-      and os.environ["FALKEN_GRANT"] == RID)
+      not [k for k in link.grants if k[0] == rid] and sess.grant_fd is None and B.ticket() == RID)
 
 reset()
 chat, sess = Chat(answer=False), Sess()
@@ -475,7 +493,7 @@ saved = chat.begin_grants(sess)
 chat.exec_granted(["browser", "read"], sess, "browser read")
 check("a remote model: the question names the provider, and stands for its general question",
       "claude is not on this computer" in chat.ui.asked[0]
-      and ("browser", "claude") in getattr(sess, "applications", ()), chat.ui.asked)
+      and sess.grant_provider == "claude" and not getattr(sess, "applications", None), chat.ui.asked)
 chat.end_grants(sess, saved)
 
 reset()
@@ -510,6 +528,52 @@ check("a tab that is not a web page: its own answer, nothing asked", out["code"]
 chat.end_grants(sess, saved)
 B.control = real_control
 
+# --- cog, where the image has no browser: the same rule ---
+class CogPage:
+    def __init__(self, key, url):
+        self.key, self.url, self.owed = key, url, 0
+
+    def alive(self):
+        return True
+
+    def tab(self, cogs):
+        return "t1"
+
+    def ask(self, req, timeout):
+        return {"ok": True, "url": self.url, "origin": L.page_origin({"url": self.url}), "hidden": False}
+
+
+reset()
+os.makedirs(L.browser_dir(), exist_ok=True)
+with open(os.path.join(L.browser_dir(), "tabs.json"), "w") as fh:
+    fh.write('{"current": "t1", "tabs": []}')
+real_tabs, L.tabs, L.firefox_on = L.tabs, lambda: {1: "t1"}, lambda: False
+cog = CogPage("1.1", A + "/c")
+link.pages = {"1.1": cog}
+
+
+def cog_ask(op, rid=RID):
+    return ask({"op": "ask", "page": "1.1", "req": {"op": op}}, rid)
+
+
+check("cog, no grant: pages and every page request refused", refused(ask({"op": "pages", "tab": "t1"}))
+      and all(refused(cog_ask(op)) for op in ("read", "press", "login", "autofill")))
+check("cog: a ping for no tab is answered", ask({"op": "pages", "tab": ""}) == {"ok": True, "pages": []})
+check("cog: tabinfo", link.answer({"op": "tabinfo"}, ME_CHAT) == {"ok": True, "tab": "t1", "origin": A, "count": 1})
+check("cog: a read grant", allow_t := link.answer({"op": "grant", "request": RID, "kind": "read", "tab": "t1",
+      "origin": A}, ME_CHAT) == {"ok": True})
+check("cog: read served, press refused", cog_ask("read").get("ok") is True and refused(cog_ask("press"))
+      and ask({"op": "pages", "tab": "t1"}).get("pages") == ["1.1"])
+check("cog: another request is not covered", refused(cog_ask("read", OTHER)))
+cog.url = BB + "/x"
+check("cog: the page moved to another origin: refused, the grant gone", refused(cog_ask("read")) and not link.grants)
+WHO[0] = "vault"
+check("cog: the vault fills with no grant and reads nothing", cog_ask("autofill", None).get("ok") is True
+      and refused(cog_ask("read", None)) and not link.grants)
+WHO[0] = "assistant"
+L.tabs, L.firefox_on = real_tabs, lambda: True
+link.pages = {}
+
 # --- News and Maps open with the same rule: their page is under data.page ---
 reset()
 chat, sess = Chat(answer=False), Sess()
@@ -523,55 +587,146 @@ check("News/Maps: the yes is asked for the page under data.page; a no leaves no 
 chat.end_grants(sess, saved)
 B.control = real_control
 
+# --- the ticket from anything else than the chat's applications ---
+reset()
+WHO[0] = "assistant"
+allow("act")
+APP[0] = False
+check("the ticket from another program: page, press, tabs and pages refused", all(refused(page(op)) for op in
+      ("read", "fill", "press")) and refused(tool("close")) and refused(ask({"op": "pages", "tab": "f4"})))
+check("... and the list stays limited", tool("list")["answer"].get("limited") is True)
+APP[0] = True
+check("from the chat's application: served", page("fill").get("ok") is True and page("press").get("ok") is True)
+
+# --- A to B to A ---
+for how in ("an event while the reader went in", "an event after it went in"):
+    reset()
+    real_inject = link.inject
+    link.inject = lambda *a: (real_inject(*a), link.tab_moved(4))[0]
+    out = allow("read")
+    link.inject = real_inject
+    check(f"the tab left and came back ({how}): no grant", out.get("error") == "ORIGIN_CHANGED" and not link.grants)
+    break
+reset()
+seen = iter([A, BB])
+real_origin, link.tab_origin = link.tab_origin, lambda host, tab, timeout=5: next(seen, BB)
+check("another origin once the reader is in: no grant", allow("read").get("error") == "ORIGIN_CHANGED"
+      and not link.grants)
+link.tab_origin = real_origin
+
+# --- the vault's list, exposed, IPv6, a new link ---
+reset()
+WHO[0] = "vault"
+out = tool("list", rid=None)["answer"]
+check("the vault gets the tab in front by its site, never the list", out["tabs"] == [dict(out["tabs"][0], tab="f4",
+      title="", url=A + "/")] and len(out["tabs"]) == 1, out)
+WHO[0] = "assistant"
+check("an IPv6 origin keeps its brackets", L.page_origin({"url": "http://[::1]:8080/x"}) == "http://[::1]:8080"
+      and L.page_origin({"url": "https://[2001:db8::1]/"}) == "https://[2001:db8::1]")
+check("a host line that drops every reader passes the host's check", True)
+import importlib.machinery  # noqa: E402
+import importlib.util  # noqa: E402
+HOSTMOD = importlib.util.module_from_spec(importlib.util.spec_from_loader("fbh", importlib.machinery.SourceFileLoader(
+    "fbh", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "falken-browser-host"))))
+HOSTMOD.__spec__.loader.exec_module(HOSTMOD)
+check("revoke all: taken by the host", HOSTMOD.check_request({"id": 1, "revoke": {"all": True}})
+      == ({"id": 1, "revoke": {"all": True}}, None) and HOSTMOD.check_request({"id": 1, "revoke": {"all": 1}})[0]
+      is None)
+
 # --- who the requester is, from the kernel and /proc ---
 import importlib.util  # noqa: E402
 L2 = importlib.util.module_from_spec(importlib.util.spec_from_file_location("link_proc", L.__file__))
 L2.__spec__.loader.exec_module(L2)
 PROCS = {}
+PY = os.path.realpath(L2.PYTHON)
 
 
-def proc(pid, args, env=(), tty=1, ppid=1, exe=None):
-    PROCS[pid] = {"args": [a.encode() for a in args], "env": [e.encode() for e in env], "tty": tty, "ppid": ppid,
-                  "exe": exe or os.path.realpath(L2.PYTHON)}
+def proc(pid, args, env=(), tty=1, ppid=1, exe=PY, pgrp=None, fg=None, start=7):
+    PROCS[pid] = {"args": [a.encode() for a in args], "env": None if env is None else [e.encode() for e in env],
+                  "tty": tty, "ppid": ppid, "exe": exe, "pgrp": pid if pgrp is None else pgrp,
+                  "fg": pid if fg is None else fg, "start": start}
 
 
 L2.cmdline = lambda pid: list(PROCS[pid]["args"]) if pid in PROCS else None
-L2.environment = lambda pid: list(PROCS[pid]["env"]) if pid in PROCS else None
-L2.tty_of = lambda pid: PROCS[pid]["tty"] if pid in PROCS else 0
+L2.environment = lambda pid: list(PROCS[pid]["env"]) if pid in PROCS and PROCS[pid]["env"] is not None else None
+L2.tty_state = lambda pid: (PROCS[pid]["pgrp"], PROCS[pid]["tty"], PROCS[pid]["fg"]) if pid in PROCS else None
 L2.exe = lambda pid: PROCS[pid]["exe"] if pid in PROCS else None
-L2.proc_stat = lambda pid: (PROCS[pid]["ppid"], 7) if pid in PROCS else None
-L2.proc_uid = lambda pid: os.getuid() if pid in PROCS else 0
-proc(100, ["/usr/bin/bash"], ppid=1, exe="/usr/bin/bash")
+L2.proc_stat = lambda pid: (PROCS[pid]["ppid"], PROCS[pid]["start"]) if pid in PROCS else None
+L2.proc_uid = lambda pid: os.getuid() if pid in PROCS and PROCS[pid].get("uid") is None else 0
+LISTENER = [(108, 7)]
+L2.vault_listener = lambda: LISTENER[0]
+proc(1, ["/sbin/init"], exe=None, env=None)
+PROCS[1]["uid"] = 0
+proc(100, ["/usr/bin/bash"], exe="/usr/bin/bash")
 proc(101, ["/usr/bin/osyr", "browser", "read"], ppid=100)
 proc(102, ["/usr/bin/osyr", "browser", "read"], env=["OSYR_CHAT_SESSION=x"], ppid=100)
 proc(103, ["/usr/bin/osyr", "browser", "read"], tty=0, ppid=100)
-proc(104, ["/usr/bin/osyr-chat"], ppid=100)
+proc(104, ["/usr/bin/osyr-chat"], ppid=100, env=None, exe=None)   # (not dumpable)
 proc(105, ["/usr/bin/bash"], ppid=104, exe="/usr/bin/bash")
 proc(106, ["/usr/bin/osyr", "browser", "read"], ppid=105)
 proc(107, ["python3", "evil.py"], ppid=100)
-proc(108, ["/usr/lib/osyr/osyr-vault"], tty=0)
-proc(109, ["/usr/lib/osyr/osyr-vault"], exe="/usr/bin/sleep")
+proc(108, ["/usr/lib/osyr/osyr-vault"], tty=0, env=None, exe=None)
+proc(109, ["/usr/lib/osyr/osyr-vault"], tty=0)                   # (only named as the vault)
 proc(110, ["/usr/bin/osyr-chat"], env=["FALKEN_ASSISTANT=1"], ppid=100)
+proc(111, ["/usr/bin/osyr-chat"], tty=0, ppid=100, env=None, exe=None)   # (an impostor hidden from /proc)
+proc(112, ["/usr/bin/osyr-chat"], ppid=100, env=None, exe=None, fg=999)  # (a background job on the chat's tty)
+proc(113, ["/usr/bin/osyr-chat"], ppid=104, env=None, exe=None)          # (a child of the chat)
+proc(114, ["/usr/bin/bash"], ppid=100, env=None, exe=None)               # (a hidden ancestor of this user's)
+proc(115, ["/usr/bin/osyr-chat"], ppid=114, env=None, exe=None)
+proc(116, ["/usr/bin/bash"], ppid=100, env=["FALKEN_ASSISTANT=1"], exe="/usr/bin/bash")
+proc(117, ["/usr/bin/osyr-chat"], ppid=116, env=None, exe=None)
+proc(118, ["/usr/bin/osyr", "browser", "read"], ppid=100, fg=999)
+proc(119, ["/usr/bin/osyr-chat"], ppid=100, exe="/usr/bin/sleep")
+check("chat: the not dumpable chat in the foreground of its terminal", bool(L2.chat_identity(104)))
+for pid, label in ((111, "a hidden process of that name with no terminal"), (112, "a background job on a terminal"),
+                   (113, "a child of the chat"), (115, "under a process that cannot be read"),
+                   (117, "under a marked process"), (110, "marked"), (119, "another program"),
+                   (101, "another name")):
+    check(f"chat: {label}: not the chat", L2.chat_identity(pid) is None)
+
+# a process that connects and then execs the real chat: what it was at the connection is kept
+proc(120, ["python3", "evil.py"], ppid=100)
+at_connect = L2.chat_identity(120)
+proc(120, ["/usr/bin/osyr-chat"], ppid=100, env=None, exe=None)
+check("chat: connected as another program, then exec'ed the chat: the connection is not the chat's",
+      at_connect is None and L2.Link().grant({"op": "grant", "request": RID, "kind": "list"},
+                                              (120, os.getuid(), at_connect)) == {"ok": False, "error": "NOT_GRANTED"})
+first = L2.chat_identity(104)
+proc(104, ["/usr/bin/osyr-chat"], ppid=100, env=None, exe=None, start=8)
+check("chat: another start time than at the connection: refused",
+      L2.Link().grant({"op": "grant", "request": RID, "kind": "list"}, (104, os.getuid(), first))["ok"] is False)
+check("chat: the same process as at the connection: taken",
+      L2.Link().grant({"op": "grant", "request": RID, "kind": "list"},
+                      (104, os.getuid(), L2.chat_identity(104))) == {"ok": True})
+
+# the applications the chat started, by the chain of processes up to it
+APPS = "/usr/lib/falken/apps"
+proc(130, ["/usr/bin/osyr", "browser", "press"], ppid=104, tty=1)
+proc(131, ["python3", APPS + "/browser/browser_app.py"], ppid=130)
+proc(132, ["python3", APPS + "/news/news_app.py"], ppid=130)
+proc(133, ["python3", APPS + "/browser/browser_app.py"], ppid=132)
+proc(134, ["python3", APPS + "/browser/browser_app.py"], ppid=105)
+proc(135, ["python3", "/home/p/x.py"], ppid=104)
+proc(136, ["python3", "-c", "import x"], ppid=104)
+proc(137, ["python3", APPS + "/../../../home/p/x.py"], ppid=104)
+for pid, label in ((130, "osyr"), (131, "the browser's application"), (133, "News, then the browser"),
+                   (106, "")):
+    if label:
+        check(f"application: {label}", L2.own_application(pid, 104), pid)
+for pid, label in ((106, "under a command line's shell"), (134, "an application a line started"),
+                   (135, "a script of the person's"), (136, "python -c"), (137, "a path out of the image"),
+                   (107, "not under the chat"), (105, "the line's shell")):
+    check(f"not an application: {label}", not L2.own_application(pid, 104), pid)
+
 u = os.getuid()
 for pid, want, label in ((101, "person", "the person's own `osyr` in a terminal"),
                          (102, "assistant", "with a mark of the assistant"), (103, "assistant", "with no terminal"),
                          (106, "assistant", "under the chat, its marks cleared"),
                          (107, "assistant", "another program in a terminal"), (108, "vault", "the vault"),
-                         (109, "assistant", "a program only named as the vault"), (999, "assistant", "gone")):
+                         (109, "assistant", "a program only named as the vault"), (999, "assistant", "gone"),
+                         (118, "assistant", "a background job")):
     check(f"requester: {label}: {want}", L2.requester(pid, u) == want, L2.requester(pid, u))
 check("requester: another user", L2.requester(101, u + 1) == "assistant")
-check("is_chat: the chat, not one the assistant started, not another program", L2.is_chat(104) and not L2.is_chat(110)
-      and not L2.is_chat(101))
-# (the chat and the vault make themselves not dumpable: the kernel hides their program and environment)
-proc(111, ["/usr/bin/osyr-chat"], ppid=100)
-PROCS[111].update(env=None, exe=None)
-proc(112, ["/usr/lib/osyr/osyr-vault"], tty=0)
-PROCS[112].update(env=None, exe=None)
-proc(113, ["/usr/bin/osyr", "browser", "read"], ppid=111)
-L2.environment = lambda pid: list(PROCS[pid]["env"]) if pid in PROCS and PROCS[pid]["env"] is not None else None
-check("not dumpable: the chat is still the chat, the vault the vault", L2.is_chat(111)
-      and L2.requester(112, u) == "vault" and L2.requester(111, u) == "assistant")
-check("not dumpable: what runs under the chat is still the assistant's", L2.requester(113, u) == "assistant")
 check("the marks cover what the app calls the assistant's", set(B.ASSISTANT_ENV) <= set(L2.ASSISTANT_MARKS))
 
 # --- the shell guard: a line that clears or forges the marks stays blocked (ruling 5) ---

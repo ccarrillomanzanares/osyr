@@ -54,7 +54,7 @@ os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_DATA_HOME=os.path.join(HOM
                   XDG_STATE_HOME=os.path.join(HOME, ".local", "state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"), LC_ALL="C.UTF-8",
                   OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK="1",
-                  OSYR_TEST_PASSWORDS_LINK=os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py"),
+                  OSYR_TEST_PASSWORDS_LINK=os.path.join(ROOT, "tests", "doubles", "link_ungated.py"),
                   FALKEN_APPS=os.path.join(FALKEN, "apps"), FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"),
                   FALKEN_STATE=os.path.join(HOME, ".local", "state", "falken"), FALKEN_RUNTIME=os.path.join(RUN, "fr"),
                   FALKEN_VIEW_CMD="none", FALKEN_BROWSER_COG=FAKE, WAYLAND_DISPLAY="wayland-test",
@@ -1751,6 +1751,8 @@ def send_cases():
 
 
 def main():
+    subprocess.Popen([sys.executable, "-I", "-B", os.environ["OSYR_TEST_PASSWORDS_LINK"]], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
         for cases in (primitive_cases, age_cases, vault_cases, daemon_cases, command_cases, chat_cases,
                       clipboard_cases, session_cases, screen_cases, editor_copy_cases, link_cases, extension_cases, fill_cases,
@@ -1767,6 +1769,11 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         subprocess.run(["pkill", "-f", os.path.join(TMP, "wl-copy-fake")], capture_output=True)
+        try:
+            with open(os.path.join(RUN, "falken", "browser", "link.pid")) as fh:
+                os.kill(int(fh.read()), signal.SIGKILL)
+        except (OSError, ValueError):
+            pass
         shutil.rmtree(TMP, ignore_errors=True)
     print(f"passwords cases: {len(bad)} failed of {TOTAL}" if bad else f"passwords cases: all {TOTAL} passed")
     return 1 if bad else 0

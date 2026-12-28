@@ -425,6 +425,16 @@ ENGINE_GONE = ("There is no such setting any more: OSYR has one browser, OSYR Br
                "assistant reads or acts in a page. Nothing changed.")
 
 
+def grant_fds():
+    """falken/mcp.py grant_fds, for the programs the chat starts itself."""
+    try:
+        host()
+        from falken import mcp
+        return mcp.grant_fds()
+    except Exception:  # noqa: BLE001 (no ticket: the browser then asks nothing to be read)
+        return ()
+
+
 def browser_module(name):
     """browser_link or browser_app, from the browser application's own folder."""
     import importlib

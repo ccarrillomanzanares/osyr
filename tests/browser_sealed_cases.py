@@ -185,6 +185,20 @@ def sway(tabs, last, hidden=()):
 json.dump({}, open(tree, "w"))
 json.dump([], open(wsf, "w"))
 
+# (a tree with grants: cog's page requests need the person's yes, which this run cannot give; its link with none asked,
+# tests/doubles/link_ungated.py. The grants are tests/grant_cases.py.)
+UNGATED = os.path.join(TREE, "tests", "doubles", "link_ungated.py")
+if os.path.exists(UNGATED):
+    os.makedirs(os.path.join(HOME, "falken"), mode=0o700, exist_ok=True)
+    os.chmod(HOME, 0o700)
+    subprocess.Popen([sys.executable, "-I", "-B", UNGATED], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    import time
+    for _ in range(200):
+        if os.path.exists(os.path.join(HOME, "falken", "browser", "control.sock")):
+            break
+        time.sleep(0.05)
+
 def chat(form):
     os.environ["OSYR_APP_TOOLS"] = form
     loader = importlib.machinery.SourceFileLoader("osyr_chat_" + form, os.path.join(OVERLAY, "bin", "osyr-chat"))
@@ -237,6 +251,9 @@ def guard(lines):
 out["guard tab bar"] = guard(["falken-tabs load 1", "swaymsg exec falken-tabs pin 1", "falken-tabbar --send pin"])
 out["guard neighbours"] = guard(["falken-host browser", "osyr sync add", "osyr-diag", "wtype -k p",
                                  "swaymsg exec osyr-diag", "env -u OSYR_CHAT_SESSION ls", "python3 -m falken.host"])
+if os.path.exists(UNGATED):
+    with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
+        os.kill(int(fh.read()), 9)
 print(json.dumps(out, indent=1, sort_keys=True, ensure_ascii=False))
 '''
 

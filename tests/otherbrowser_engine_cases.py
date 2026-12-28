@@ -1122,6 +1122,45 @@ def cross_cases(env):
     r = res(B.read())
     check("cross: the browser closed: said not open, never cog", r.get("code") == "BROWSER_NOT_OPEN", r)
 
+    # The fallback that remains: an image with no browser of its own (or one that cannot be trusted): cog, and the
+    # numbers of one browser never reach the other
+    env.setting(True)
+    env.start_fox()
+    env.setting(False)
+    env.look_at("cog")
+    check("fallback: with no browser the tools work on cog", B.in_use()[0] == "cog")
+    env.look_at("firefox")
+    check("fallback: ... whatever window was looked at last", B.in_use()[0] == "cog")
+    r = res(B.read())
+    check("fallback: read in cog", r.get("ok") and r["data"]["title"] == "Sign in", r)
+    env.setting(True)
+    wait_for(lambda: env.world.host_is(env.fox), 8)
+    with env.fox.flock:
+        for tid in list(env.fox.ftabs):
+            del env.fox.ftabs[tid]
+            env.fox.push_docs(tid)
+    ft = env.fox.add_tab("https://shop.example/login")
+    wait_for(lambda: B.fx_view() and B.fx_view()["current"] == f"f{ft}" and B.pages(f"f{ft}"), 5)
+    env.look_at("firefox")
+    before = len(env.fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press")))
+    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview fill", lambda: B.guarded(B.preview_fill)(1, "x")),
+                      ("preview press", lambda: B.guarded(B.preview_press)(4)),
+                      ("preview follow", lambda: B.guarded(B.preview_follow)(1))):
+        r = res(fn())
+        check(f"cross: a {label} on the browser after a read in cog is refused (NO_SUCH_ITEM)",
+              r.get("code") == "NO_SUCH_ITEM", r)
+    check("cross: nothing numbered reached the browser's page",
+          len(env.fox.seen(lambda m: "to" in m and m["req"].get("op") in ("item", "fill", "press"))) == before)
+    r = res(B.read())
+    check("cross: read in the browser again", r.get("ok"), r)
+    env.setting(False)
+    for label, fn in (("fill", lambda: B.fill(1, "x")), ("preview press", lambda: B.guarded(B.preview_press)(4))):
+        r = res(fn())
+        check(f"cross: a {label} on cog after a read in the browser is refused (NO_SUCH_ITEM)",
+              r.get("code") == "NO_SUCH_ITEM", r)
+    env.setting(True)
+    env.stop_fox()
+
 
 # --- 6. the setting off, or no host: as before ---------------------------------------------------------------------
 
