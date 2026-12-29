@@ -1654,10 +1654,47 @@ for req in ({"op": "certificate-hello"}, {"op": "certificate-tokens"},
     s = socket.socket(socket.AF_UNIX); s.settimeout(20); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/osyr/passwords/vault.sock")
     s.sendall(json.dumps(req).encode() + b"\n"); print(json.loads(s.makefile().readline()).get("code"))' 2>&1 | tr '\n' ' ')
 [ "$r" = "NOT_BROWSER NOT_BROWSER NOT_BROWSER " ] && pass bccb-other-program-not-browser || fail bccb-other-program-not-browser "$r"
-# cbyes <path>: opens the page and presses Return on the browser's own dialog until the vault is asked (at most 90 s)
+# cbyes <path>: opens the page, waits for the browser's own dialog and only then presses Return on it, until the
+# vault is asked (at most about 3 minutes). No key before the dialog is there: when Firefox 153 closes it without an
+# answer (Esc, another address, the tab closed), it remembers "no certificate" for that host until the browser is
+# restarted, and every later visit gets no certificate and no question (seen 29 Dec 2026, also after runs that
+# pressed Return blindly). The dialog is inside the browser's window, so it is told by its accent-blue button.
+cat > $CB/dlg.py <<'PY'
+import json, subprocess, sys
+def find(n):
+    if n.get("app_id") == "osyr-browser" and n.get("focused"):
+        return n["rect"]
+    for x in n.get("nodes", []) + n.get("floating_nodes", []):
+        r = find(x)
+        if r:
+            return r
+r = find(json.loads(subprocess.run(["swaymsg", "-t", "get_tree"], capture_output=True).stdout))
+if not r:
+    sys.exit(2)
+area = "%d,%d %dx%d" % (r["x"], r["y"] + 110, r["width"], r["height"] - 110)   # (below the toolbar)
+p = subprocess.run(["grim", "-t", "ppm", "-g", area, "-"], capture_output=True).stdout.split(b"\n", 3)
+w, h = map(int, p[1].split())
+rows = 0
+for y in range(0, h, 2):
+    line, run, best = p[3][y * w * 3:(y + 1) * w * 3], 0, 0
+    for x in range(0, len(line) - 2, 6):   # (every second pixel)
+        run = run + 1 if line[x] < 40 and 70 < line[x + 1] < 135 and line[x + 2] > 200 else 0
+        best = max(best, run)
+    rows += best >= 20
+sys.exit(0 if rows >= 6 else 1)
+PY
 cbasked() { grep -c '"certificate-sign"' $CB/asked.jsonl 2>/dev/null; }
-cbyes() { n0=$(cbasked); (timeout 120 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/$1" >/dev/null 2>&1 &)
-    i=0; while [ $i -lt 36 ] && [ "$(cbasked)" = "$n0" ]; do sleep 5; timeout 10 wtype -k Return; i=$((i + 1)); done; sleep 6; }
+cbdialog() { swaymsg '[app_id="osyr-browser"] focus' >/dev/null 2>&1; timeout 30 python3 -I $CB/dlg.py 2>/dev/null; }
+cbyes() { n0=$(cbasked); (timeout 200 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/$1" >/dev/null 2>&1 &)
+    end=$(($(date +%s) + 180))
+    while [ $(date +%s) -lt $end ] && [ "$(cbasked)" = "$n0" ]; do
+        if cbdialog; then
+            sleep 2; timeout 10 wtype -k Return; w=0; while [ $w -lt 10 ] && [ "$(cbasked)" = "$n0" ]; do sleep 2; w=$((w + 1)); done
+        else
+            sleep 3
+        fi
+    done
+    sleep 6; }
 cbyes yes
 grep -q '"/yes", "cn": "VM TEST PERSON' $CB/yes.jsonl && pass bccb-yes-sends-certificate \
     || fail bccb-yes-sends-certificate "asked $(cbasked); $(tail -c 200 $CB/yes.jsonl 2>&1) $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
@@ -1677,6 +1714,8 @@ n=$(cbasked); (timeout 120 /usr/lib/osyr/osyr-other-browser https://127.0.0.1:87
 # (without KVM the browser can take far longer than a few seconds to reach the server: waited for)
 i=0; while [ $i -lt 24 ] && ! grep -qs '"connected"' $CB/self.jsonl; do sleep 5; i=$((i + 1)); done
 sleep 15; timeout 10 wtype -k Return; sleep 5
+# (the warning's tab is closed: its button is blue too, and cbdialog would take it for the dialog)
+swaymsg '[app_id="osyr-browser"] focus' >/dev/null 2>&1; timeout 10 wtype -M ctrl -k w -m ctrl; sleep 3
 [ "$(cbasked)" = "$n" ] && grep -q '"connected"' $CB/self.jsonl && ! grep -q '"path"' $CB/self.jsonl && pass bccb-untrusted-server-not-asked \
     || fail bccb-untrusted-server-not-asked "asked $(cbasked) (was $n); $(head -c 200 $CB/self.jsonl 2>&1)"
 # The vault locks: the yes is forgotten, the next site's certificate is asked again
