@@ -4958,15 +4958,54 @@ while stack:
     n = stack.pop()
     stack += n.get("nodes", []) + n.get("floating_nodes", [])
     if n.get("app_id") == "osyr-browser": print(n["id"])'; }
+    # (what the browser saved: each window's page, from its mozLz4 file; said in the log before and after)
+    fxsaved() { python3 -I - "$fxp" <<'FXEOF'
+import json, os, sys
+def lz4(d):
+    o, i = bytearray(), 0
+    def size(n, i):
+        while n >= 15:
+            b = d[i]; i += 1; n += b
+            if b != 255: break
+        return n, i
+    while i < len(d):
+        t = d[i]; i += 1
+        n, i = size(t >> 4, i)
+        o += d[i:i + n]; i += n
+        if i >= len(d): break
+        back = d[i] | d[i + 1] << 8; i += 2
+        n, i = size(t & 15, i)
+        for _ in range(n + 4): o.append(o[-back])
+    return bytes(o)
+for name in ("sessionstore.jsonlz4", "sessionstore-backups/recovery.jsonlz4"):
+    try:
+        with open(os.path.join(sys.argv[1], name), "rb") as f:
+            s = json.loads(lz4(f.read()[12:]))
+        page = lambda w: [t["entries"][t.get("index", 1) - 1]["url"] if t.get("entries") else "-" for t in w["tabs"]]
+        print(name, "windows", [page(w) for w in s["windows"]], "closed", len(s.get("_closedWindows", [])), end="; ")
+    except (OSError, ValueError, KeyError, IndexError):
+        print(name, "none", end="; ")
+FXEOF
+    }
+    fxtitled() { swaymsg -r -t get_tree | grep -c '"name": "Licenses'; }
     : > /tmp/fxstamp
-    for fxc in $(fxids); do
-        swaymsg "[con_id=$fxc app_id=osyr-browser] focus" >/dev/null 2>&1 || continue
-        sleep 1; wtype -M ctrl -k l -m ctrl; wtype 'about:license'; wtype -k Return; sleep 4
+    # (a window whose address bar was not ready yet misses the words, without KVM: typed again, three times at most)
+    for fxtry in 1 2 3; do
+        for fxc in $(fxids); do
+            swaymsg "[con_id=$fxc app_id=osyr-browser] focus" >/dev/null 2>&1 || continue
+            sleep 1; wtype -M ctrl -k l -m ctrl; wtype 'about:license'; wtype -k Return; sleep 4
+        done
+        sleep 4
+        echo "INFO fxr-typed try $fxtry: windows $(fxwins), titled $(fxtitled)"
+        [ "$(fxtitled)" = 2 ] && break
     done
+    [ "$(fxwins | cut -d' ' -f1)" = 2 ] && [ "$(fxtitled)" = 2 ] && pass fxr-two-windows-shown \
+        || fail fxr-two-windows-shown "windows $(fxwins), titled $(fxtitled)"
     # (the browser saves some seconds after a change, far later without KVM: its next save is waited for, up to 120 s.
     # A window showing only the new-tab page is not one Firefox brings back, hence the page typed above)
     i=0; while [ $i -lt 24 ] && ! [ "$fxp/sessionstore-backups/recovery.jsonlz4" -nt /tmp/fxstamp ]; do sleep 5; i=$((i + 1)); done
     sleep 16
+    echo "INFO fxr-saved-before-quit $(fxsaved)"
     # (without KVM closing a window can take longer than quit_in_order's three seconds: it then ends the browser with
     # SIGTERM and keeps the save from before; no final state is written then, and fxr-restored says whether all came back)
     /usr/lib/osyr/osyr-other-browser --quit; fxq=$(grep '"ev": "quit"' "$HOME/.local/state/osyr/other-browser.log" | tail -n 1)
@@ -4978,8 +5017,9 @@ while stack:
         *'"code": "STILL_RUNNING"'*'"left": 0,'*) pass fxr-quit; echo "INFO fxr-quit still writing: $fxq" ;;
         *) fail fxr-quit "$(tail -n 2 "$HOME/.local/state/osyr/other-browser.log" | tr '\n' ' ')" ;;
     esac
+    echo "INFO fxr-saved-after-quit $(fxsaved) $(grep '"ev": "quit"' "$HOME/.local/state/osyr/other-browser.log" | tail -n 1)"
     /usr/lib/osyr/osyr-other-browser; fxwait 2; got=$(fxwins)
-    [ "$got" = "2 1" ] && pass fxr-restored || fail fxr-restored "windows, workspaces: $got"
+    [ "$got" = "2 1" ] && pass fxr-restored || fail fxr-restored "windows, workspaces: $got; saved $(fxsaved) $(tail -n 2 "$HOME/.local/state/osyr/other-browser.log" | tr '\n' ' ')"
     /usr/lib/osyr/osyr-other-browser --quit
 fi
 
@@ -5435,6 +5475,10 @@ L2=$(lines $LINKLOG); H2=$(lines $HOSTLOG)
 [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-two-tabs || fail obb-fx-two-tabs "$(br tabs | tail -c 300)"
 # the same tab goes on: the page's link followed (the browser's own navigation)
 N1=$(obb item $OBB/read.json "to the form")
+# (past the person's own grant, browser_link.py PERSON_LIFE 60 s: the reader is taken out and put back, and the
+# numbers of the read above still name this page; without KVM the minute passed by itself and the follow answered
+# NO_SUCH_ITEM, 29 Dec 2026)
+sleep 65
 r=$(br follow "${N1:-1}"); echo "INFO obb-fx-go $(echo "$r" | tail -c 200)"
 brwait OBB-MARKER-7731 && [ "$(br tabs | wj 'len(d["data"]["tabs"])')" = 2 ] && pass obb-fx-go || fail obb-fx-go "$(brshort)"
 r=$(br back); echo "INFO obb-fx-back $(echo "$r" | tail -c 200)"
@@ -5646,8 +5690,11 @@ r=$(b6fill); echo "INFO obb-b6-other-origin $(echo "$r" | tail -c 200)"
 [ "$(echo "$r" | jcode)" = NO_ENTRY_FOR_SITE ] && fxfocus && brwait 'STATUS EMPTY' >/dev/null && pass obb-b6-other-origin-refused \
     || fail obb-b6-other-origin-refused "$(echo "$r" | tail -c 200) $(brshort)"
 # 4. Another tab put in front between the person's choice and the fill
-bropen $B6L; brwait 'STATUS EMPTY' >/dev/null
-echo "timeout 80 osyr browser open http://127.0.0.1:8767/other.html --json" > $B6/between
+# (the other tab is made first and put in front by a key: the window the person answers in has 60 s, the vault's
+# PROMPT_WAIT, and opening a tab from here took longer without KVM, so the vault said CANCELLED, 29 Dec 2026)
+bropen $B6L; br open http://127.0.0.1:8767/other.html >/dev/null; brwait B6-OTHER-PAGE >/dev/null
+bry tabs --switch 1 >/dev/null; fxfocus; brwait 'STATUS EMPTY' >/dev/null
+echo "swaymsg '[app_id=\"^osyr-browser\$\"] focus'; wtype -M ctrl -k Next -m ctrl; sleep 5" > $B6/between
 r=$(b6fill); echo "INFO obb-b6-tab-changed $(echo "$r" | tail -c 200)"
 c=$(echo "$r" | jcode)
 bry tabs --switch 1 >/dev/null; fxfocus; brwait B6-LOGIN-PAGE >/dev/null
@@ -5657,7 +5704,9 @@ bry tabs --close 2 >/dev/null
 br reload >/dev/null; brwait 'STATUS EMPTY' >/dev/null
 fxfocus; timeout 10 wtype -M ctrl -M shift -k p -m shift -m ctrl; sleep 8
 echo "INFO obb-b6-private-focused $(obb focused)"
-obb fxtabs > $B6/fxtabs.txt 2>&1; cat $B6/fxtabs.txt
+# (a browser busy opening its window, without KVM, does not answer the list in its 5 s: asked until it does)
+i=0; while obb fxtabs > $B6/fxtabs.txt 2>&1; cat $B6/fxtabs.txt; ! grep -q '"ok": true' $B6/fxtabs.txt && [ $i -lt 8 ]; do
+    sleep 5; i=$((i + 1)); done
 grep -q '"current": null' $B6/fxtabs.txt && pass obb-b6-private-no-current || fail obb-b6-private-no-current "$(tail -c 300 $B6/fxtabs.txt)"
 r=$(b6fill); echo "INFO obb-b6-private $(echo "$r" | tail -c 300)"
 [ "$(echo "$r" | jcode)" = OTHER_BROWSER ] && echo "$r" | grep -q "private window" && pass obb-b6-private-refused \

@@ -32,6 +32,8 @@ const hostRate = R.rateGate(R.RATE_MAX);
 const tabsDocs = new Map();
 const grants = new Map();   // tab id -> {origin}: the link's grants
 const fills = new Map();    // tab id -> {origin, until}: injected only for the vault's fill
+const loads = new Map();    // tab id -> top documents committed in it since this background started
+const lastDoc = new Map();  // tab id -> {doc, load}: the reader of the document it was let go of with (retire)
 let localNext = 1;
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -53,6 +55,13 @@ function retire(tabId) {
   const docs = tabsDocs.get(tabId);
   if (!docs) return;
   tabsDocs.delete(tabId);
+  // (the same document, injected again, keeps its id, so that the numbers of a read of it still name it: a grant that
+  // ran out between a read and a follow said "the page changed" of a page that had not, VM, 29 Dec 2026. Only with no
+  // other document committed in the tab meanwhile: the browser's own count, nothing a page says)
+  if (docs.size === 1) {
+    const [[doc, entry]] = docs;
+    lastDoc.set(tabId, {doc, load: entry.load});
+  }
   for (const entry of docs.values()) {
     for (const p of entry.pending.values()) {
       clearTimeout(p.timer);
@@ -136,8 +145,11 @@ browser.runtime.onConnect.addListener(port => {
     port.disconnect();
     return;
   }
-  const doc = newDoc();
-  const entry = {port, pending: new Map(), bad: 0};
+  const load = loads.get(tabId) || 0;
+  const last = lastDoc.get(tabId);
+  lastDoc.delete(tabId);
+  const doc = last && !docs.size && last.load === load ? last.doc : newDoc();
+  const entry = {port, pending: new Map(), bad: 0, load};
   docs.set(doc, entry);
   port.onMessage.addListener(msg => onContent(tabId, doc, entry, msg));
   port.onDisconnect.addListener(() => {
@@ -373,6 +385,8 @@ function connectHost() {
 browser.tabs.onRemoved.addListener(tabId => {
   grants.delete(tabId);
   fills.delete(tabId);
+  loads.delete(tabId);
+  lastDoc.delete(tabId);
   if (tabsDocs.delete(tabId)) toHost(R.docsEvent(tabId, '', []));
 });
 
@@ -380,7 +394,9 @@ browser.tabs.onRemoved.addListener(tabId => {
 // navigation): another origin ends what the tab was injected for, and the link is told; the same origin is injected
 // again (a new document has no reader)
 browser.webNavigation.onCommitted.addListener(d => {
-  if (d.frameId !== 0 || !(grants.has(d.tabId) || fills.has(d.tabId))) return;
+  if (d.frameId !== 0) return;
+  loads.set(d.tabId, (loads.get(d.tabId) || 0) + 1);
+  if (!(grants.has(d.tabId) || fills.has(d.tabId))) return;
   const g = grants.get(d.tabId) || fills.get(d.tabId);
   if (R.originOf(d.url) === g.origin) return;
   toHost({event: 'nav', tab: d.tabId, url: R.webAddress(d.url) ? d.url : ''});
