@@ -22,6 +22,8 @@
 const R = globalThis.FalkenRules;
 const HOST = 'org.osyr.falken_browser';
 const RETRY_FIRST = 500, RETRY_MAX = 2000;
+const HISTORY_WAIT = 1500;   // ms a page is given to say its history before the browser is asked to go all the same
+const READER_WAIT = 4000;    // ms from a grant's start the reader is waited for (the link gives a grant 5 s)
 
 let native = null;
 let retry = RETRY_FIRST;
@@ -64,6 +66,7 @@ function retire(tabId) {
 }
 
 async function grantRequest(m) {
+  const until = Date.now() + READER_WAIT;
   let tab;
   try { tab = await normalTab(m.tab); } catch (e) { return {ok: false, code: 'PAGE_GONE'}; }
   if (R.originOf(tab.url) !== m.origin) return {ok: false, code: 'ORIGIN_CHANGED'};
@@ -76,7 +79,9 @@ async function grantRequest(m) {
     retire(m.tab);
     return {ok: false, code: 'PAGE_NOT_READABLE'};
   }
-  for (let i = 0; i < 40 && !tabsDocs.has(m.tab); i++) await sleep(50);
+  // (a slow machine takes its time to link the new content script: the grant's answer is what the first read waits
+  // for; counted from the grant's start, so that a slow injection never pushes it past the link's wait)
+  while (!tabsDocs.has(m.tab) && Date.now() < until) await sleep(50);
   const docs = tabsDocs.get(m.tab);
   return {ok: true, docs: docs ? Array.from(docs.keys()) : []};
 }
@@ -247,6 +252,24 @@ async function normalTab(tabId) {
   return t;
 }
 
+// Whether the tab has certainly nothing to go back or forward to (rules.js noHistory). Only a tab the reader may be
+// in is asked (a grant or a fill of the origin it shows); no answer in time, or none at all, is "cannot tell"
+async function nothingThere(tab, op) {
+  const origin = wanted(tab.id);
+  if (!origin || R.originOf(tab.url) !== origin || tab.discarded === true) return false;
+  let timer = null;
+  try {
+    const got = await Promise.race([
+      browser.tabs.executeScript(tab.id, {code: R.HISTORY_CODE, runAt: 'document_start'}),
+      new Promise(done => { timer = setTimeout(done, HISTORY_WAIT, null); })]);
+    return !!got && R.noHistory(got[0], op);
+  } catch (e) {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function tabRequest(m) {
   switch (m.op) {
     case 'list': {
@@ -298,13 +321,14 @@ async function tabRequest(m) {
     case 'forward':
     case 'reload': {
       const id = m.tab !== undefined ? m.tab : (await browser.tabs.query({active: true, lastFocusedWindow: true}))[0].id;
-      await normalTab(id);
+      const tab = await normalTab(id);
       if (m.op === 'reload') {
         await browser.tabs.reload(id);
         return {ok: true};
       }
-      // (the tab is there, a normal window's: a refusal here is nothing to go back or forward to, said as such so
-      // that the application tells it from a failure)
+      // (nothing to go back or forward to is said as such, so that the application tells it from a failure and does
+      // not wait for a page that will never come: goBack and goForward themselves say nothing of it)
+      if (await nothingThere(tab, m.op)) return {ok: false, code: 'NO_HISTORY'};
       try {
         if (m.op === 'back') await browser.tabs.goBack(id);
         else await browser.tabs.goForward(id);

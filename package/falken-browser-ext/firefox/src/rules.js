@@ -334,10 +334,30 @@
     };
   }
 
+  // Whether "back" or "forward" has nowhere to go, from what the granted page's document says of the tab's history:
+  // [history.length, the Navigation API's number of entries, the current one's index] (HISTORY_CODE). Firefox's
+  // tabs.goBack and goForward answer nothing and never reject (ESR 153, ext-tabs.js), so it is asked before them.
+  // True only when it is certain: one entry in all; or every entry of the tab is one the page can see (the Navigation
+  // API lists only the run of entries of the page's own origin) and the current one is the first (back) or the last
+  // (forward). Anything else, another origin somewhere in the history included, is false: the browser is asked.
+  function noHistory(view, op) {
+    if (!Array.isArray(view) || (op !== 'back' && op !== 'forward')) return false;
+    const length = view[0], same = view[1], index = view[2];
+    if (!isInt(length, 1, INT_MAX)) return false;
+    if (length === 1) return true;
+    if (same !== length || !isInt(index, 0, same - 1)) return false;
+    return op === 'back' ? index === 0 : index === same - 1;
+  }
+
+  // What the page is asked for that (run as a content script: its own view, out of the page's scripts' reach)
+  const HISTORY_CODE = '(() => { let n = null, i = null; try { n = window.navigation.entries().length; ' +
+                       'i = window.navigation.currentEntry.index; } catch (e) { n = i = null; } ' +
+                       'return [window.history.length, n, i]; })()';
+
   root.FalkenRules = Object.freeze({
     PROTO, PORT_NAME, ANSWER_MAX, PENDING_PER_PORT, RATE_MAX, BAD_PER_PORT, DOCS_MAX,
     webAddress, originOf, contentSenderOk, checkHostMessage, contentAnswer, answerCheck, requestCheck, docsEvent,
     docId, refusal, tabList, rateGate, rateCounted, wellFormed, cut, fillShapeOk, fillCheck, kept, dropSecret,
-    INJECT, FILL_OPS, FILL_MS, wantedOrigin, pageAllowed,
+    INJECT, FILL_OPS, FILL_MS, wantedOrigin, pageAllowed, noHistory, HISTORY_CODE,
   });
 })(globalThis);
