@@ -5392,9 +5392,14 @@ brwait OBB-TWO-PAGE && pass obb-fx-back || fail obb-fx-back "$(brshort)"
 echo "INFO obb-fx-nav-link $(since $LINKLOG $L2 | tail -25 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-nav-host $(since $HOSTLOG $H2 | tail -10 | cut -c1-200 | tr '\n' ' ')"
 echo "INFO obb-fx-tabs-after-nav $(br tabs | tail -c 500)"
-# (7) back with no history in this tab (it was opened with two.html): NO_HISTORY, answered with the page on show
+# (7) back with no history in this tab (it was opened with two.html): the page on show stays.
+# (Firefox's tabs.goBack does nothing there and refuses nothing, so the extension never says NO_HISTORY and the
+# application waits for a page that does not come: on a slow computer its answer is PAGE_NOT_READY, and then the
+# read must show the same page)
 t0=$(date +%s); r=$(br back); echo "INFO obb-fx-back-no-history $(( $(date +%s) - t0 ))s $(echo "$r" | tail -c 300)"
-echo "$r" | grep -q "OBB-TWO-PAGE" && pass obb-fx-back-no-history || fail obb-fx-back-no-history "$(echo "$r" | tail -c 300)"
+if echo "$r" | grep -q "OBB-TWO-PAGE"; then pass obb-fx-back-no-history
+elif [ "$(echo "$r" | jcode)" = PAGE_NOT_READY ] && brwait OBB-TWO-PAGE; then pass obb-fx-back-no-history
+else fail obb-fx-back-no-history "$(echo "$r" | tail -c 300) now: $(brshort)"; fi
 since $HOSTLOG $H0 | grep -c '"bad_frame"\|"encoding"' | sed 's/^/INFO obb-host-bad-frames-so-far /'
 # (6) tabs switch: does Firefox raise its own window under sway? The focus is put on a window that is no browser
 # first (the person's terminal or chat; "looked at last" stays Firefox)
@@ -5559,7 +5564,9 @@ r=$(B6PAIRS="[[\"Password for\", \"$B6M\"], [\"The same again\", \"$B6M\"], [\"N
     b6tty env XDG_DATA_HOME=$B6/share osyr passwords add 127.0.0.1:8767 --user ana@example.org --url $B6L)
 echo "INFO obb-b6-add $(echo "$r" | tail -c 200 | tr '\n\r' '  ')"
 b6pv 30 lock >/dev/null
-r=$(OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"-I\", \"$B6/prompt.py\", \"{sock}\", \"$B6/asked.jsonl\", \"$B6/between\"]" \
+# (without KVM these fills are minutes apart and the vault's own lock, ten minutes without use, closed it between two
+# of them, 29 Dec 2026: a long one for this section)
+r=$(OSYR_TEST_PASSWORDS_LOCK_SECONDS=36000 OSYR_TEST_PASSWORDS_PROMPT="[\"python3\", \"-I\", \"$B6/prompt.py\", \"{sock}\", \"$B6/asked.jsonl\", \"$B6/between\"]" \
     B6PAIRS="[[\"Master password\", \"$B6MASTER\"]]" b6tty env XDG_DATA_HOME=$B6/share osyr passwords unlock)
 [ "$(b6pv 30 list | jcode)" = OK ] && grep -q ana@example.org $B6/pv.out && pass obb-b6-vault-ready || fail obb-b6-vault-ready "$(echo "$r" | tail -c 200) $(tail -c 200 $B6/pv.out)"
 # Firefox again, on the sign-in page
@@ -5630,6 +5637,11 @@ for p in $(pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser
 pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser_link.py' >/dev/null && echo "INFO obb-b6-link-still-there"
 fxfocus; r=$(b6fill); echo "INFO obb-b6-link-start $(echo "$r" | tail -c 300)"
 c=$(echo "$r" | jcode)
+# (without KVM the reader put into the page can take longer to answer than the extension and the vault wait: "not
+# ready yet", and the person presses the key again. The link the vault started must be the one running)
+if [ "$c" = PAGE_NOT_READY ] && pgrep -u "$(id -u)" -f -- '-I -B /usr/lib/falken/apps/browser/browser_link.py' >/dev/null; then
+    sleep 10; fxfocus; r=$(b6fill); echo "INFO obb-b6-link-start-again $(echo "$r" | tail -c 300)"; c=$(echo "$r" | jcode)
+fi
 if [ "$c" = OK ]; then pass obb-b6-link-started-by-vault
 elif [ "$c" = OTHER_BROWSER ] && echo "$r" | grep -q "not connected"; then
     echo "INFO obb-b6-link-started-by-vault: the host took longer than the vault's 5 s (slow VM without KVM): measure on the laptop"
