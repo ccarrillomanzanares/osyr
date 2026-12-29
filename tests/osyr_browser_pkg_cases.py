@@ -328,7 +328,10 @@ def post_build_cases():
     with tempfile.TemporaryDirectory() as tmp:
         t, pkg, built, readelf = world(tmp)
         build = os.path.join(tmp, "build")
-        shutil.copytree(pkg, os.path.join(build, "osyr-browser-153.9.0esr-3", "osyr-browser"))
+        with open(os.path.join(ROOT, "package/osyr-browser/osyr-browser.mk")) as fh:   # (the folder the .mk names)
+            mk = dict(l.split(" = ", 1) for l in fh.read().splitlines() if l.startswith("OSYR_BROWSER_") and " = " in l)
+        folder = "osyr-browser-%s-%s" % (mk["OSYR_BROWSER_MOZILLA_VERSION"], mk["OSYR_BROWSER_RELEASE"])
+        shutil.copytree(pkg, os.path.join(build, folder, "osyr-browser"))
         os.makedirs(os.path.join(build, "osyr-browser-ext-0.1.0"))
         shutil.copy2(built, os.path.join(build, "osyr-browser-ext-0.1.0", "falken-browser.xpi"))
         os.makedirs(os.path.join(tmp, "host/bin"))
@@ -345,7 +348,7 @@ def post_build_cases():
         check("post-build: the folder is made the package again and passes",
               p.returncode == 0 and not os.path.exists(os.path.join(t, APP, "old-version.so"))
               and os.path.exists(os.path.join(t, XPI)), (p.returncode, p.stdout[-300:], p.stderr[-500:]))
-        shutil.rmtree(os.path.join(build, "osyr-browser-153.9.0esr-3"))
+        shutil.rmtree(os.path.join(build, folder))
         p = subprocess.run(["sh", "-c", "set -e\n" + block], env=env, capture_output=True, text=True)
         check("post-build: stops, and deletes nothing, without the unpacked package",
               p.returncode != 0 and os.path.exists(os.path.join(t, APP, "libxul.so")), (p.returncode, p.stderr[-300:]))

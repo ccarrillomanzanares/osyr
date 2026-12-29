@@ -7,7 +7,7 @@
 # A new release: these two name the files (osyr-browser-<version>-<number>.tar.xz and its .json, from the recipe), and
 # the .hash takes the sha256 of both. Everything release.json says comes from the .json.
 OSYR_BROWSER_MOZILLA_VERSION = 153.9.0esr
-OSYR_BROWSER_RELEASE = 3
+OSYR_BROWSER_RELEASE = 4
 
 OSYR_BROWSER_VERSION = $(OSYR_BROWSER_MOZILLA_VERSION)-$(OSYR_BROWSER_RELEASE)
 OSYR_BROWSER_SOURCE = osyr-browser-$(OSYR_BROWSER_VERSION).tar.xz
