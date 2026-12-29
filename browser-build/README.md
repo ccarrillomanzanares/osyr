@@ -87,7 +87,8 @@ should need nothing. A new major ESR (about once a year) can need work, and the 
   can change them.
 - `patches/` (each says why at its top): 0001 vendor, profile folder, User-Agent token, no health report and no
   Normandy; 0002 the About dialog; 0003 no Mozilla bookmarks; 0004 the `--version` line; 0005 about:license and
-  about:rights; 0006 the two offline help pages of the certificate error pages, which named Firefox.
+  about:rights; 0006 the two offline help pages of the certificate error pages, which named Firefox;
+  0007 a certificate dialog closed without an answer is not remembered (the next visit asks again).
 - `debrand.py`, on the source and translations before the build: the images of `artwork.txt` become OSYR's mark;
   "Firefox" in translated texts becomes "OSYR Browser"; "Firefox View", "Firefox Suggest"... lose the brand. It stops if a feature name or one of the files it expects is
   not found in any of the seven languages, or if "Firefox" is left in a message it should have changed.

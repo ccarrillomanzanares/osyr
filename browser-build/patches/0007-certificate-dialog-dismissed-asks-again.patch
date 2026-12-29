@@ -1,0 +1,14 @@
+A certificate dialog closed without an answer (Esc, another address, the tab closed) was remembered as "no
+certificate" for the site until the browser restarted. It is now kept for that one connection only: the next visit
+asks again. An answer given with the dialog's buttons keeps the duration chosen in its box, as before.
+--- a/security/manager/ssl/ClientAuthDialogService.sys.mjs
++++ b/security/manager/ssl/ClientAuthDialogService.sys.mjs
+@@ -92,7 +92,7 @@
+     const clientAuthAskURI = "chrome://pippki/content/clientauthask.xhtml";
+     let retVals = {
+       cert: null,
+-      rememberDuration: Ci.nsIClientAuthRememberService.Session,
++      rememberDuration: Ci.nsIClientAuthRememberService.Once,
+     };
+     let args = lazy.PromptUtils.objectToPropBag({
+       hostname,

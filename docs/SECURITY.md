@@ -2402,9 +2402,10 @@ What the paragraphs above say is about cog. OSYR Browser gets certificates anoth
   a default preference line (`/etc/osyr-browser/defaults/pref/osyr.js`; the policy engine refuses that name, and in
   this series only a Nightly build has the other path). The build check stops at a new browser series until this is
   looked at again. The same file sets the certificate dialog's "remember" box to never. That covers an answer given
-  with the dialog's buttons only: a dialog closed without an answer (Esc, another address, the tab closed) is
-  remembered by the browser's own code as "no certificate" for that site until the browser restarts (seen in a VM,
-  29 Dec 2026). Nothing is sent and the vault is not asked; the person restarts the browser to be asked again.
+  with the dialog's buttons only: a dialog closed without an answer (Esc, another address, the tab closed) was
+  remembered by Mozilla's code as "no certificate" for that site until the browser restarted (seen in a VM,
+  29 Dec 2026). OSYR Browser's patch 0007 keeps it for that one connection: nothing is sent, the vault is not asked,
+  and the next visit asks again (decided, 29 Dec 2026).
 - **Who is served.** `certificate-tokens` and `certificate-sign` are answered only to the person's OSYR Browser, its
   main process, by the browser link's own rule (`browser_link.browser_process`): the root's program in
   `/usr/lib/osyr-browser`, started as the launcher starts it on the person's profile, **with the launcher's kind of
