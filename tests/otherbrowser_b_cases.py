@@ -2134,6 +2134,18 @@ out.again = [docNow() !== null && read(8, docNow())];
 toBackground({id: 9, revoke: {tab: 4}});
 out.revoked = [answerOf(9).answer, docNow()];
 out.revoked_read = read(10, DOC);
+// the same document injected again keeps its id; after another document committed in the tab, a new one
+function grantAndDoc(id) { toBackground({id: id, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+                           return docNow(); }
+var first = grantAndDoc(11);
+toBackground({id: 12, revoke: {tab: 4}});
+var same = grantAndDoc(13);
+out.same_doc = first !== null && same === first && read(14, same) === true;
+toBackground({id: 15, revoke: {tab: 4}});
+onCommitted.forEach(function (f) { f({frameId: 0, tabId: 4, url: 'https://shop.example/login'}); });
+pump();
+var other = grantAndDoc(16);
+out.new_doc = other !== null && other !== first;
 print(JSON.stringify(out));
 """
 
@@ -2176,6 +2188,9 @@ def grant_js_cases(jsc, tmp):
           and out["back_read"] == "PAGE_GONE" and out["injected_after"] == 0, out)
     check("background: a new grant reads again, a revoke ends it", out["again"] == [True]
           and out["revoked"] == [{"ok": True}, None] and out["revoked_read"] == "PAGE_GONE", out)
+    check("background grant: the same document injected again keeps its id (the numbers of a read still hold)",
+          out["same_doc"] is True, out)
+    check("background grant: after another document committed in the tab, a new id", out["new_doc"] is True, out)
 
 
 HISTORY_DRIVE = r"""
