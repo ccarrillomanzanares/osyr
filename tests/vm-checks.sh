@@ -1728,6 +1728,17 @@ cbdeclined() { grep -c '"DECLINED"' $HOME/.local/state/osyr/passwords.log 2>/dev
 n=$(cbasked); d=$(cbdeclined); cbyes esc
 [ "$(cbasked)" -gt "$n" ] && ! grep -q '"/esc", "cn": "VM' $CB/yes.jsonl && [ "$(cbdeclined)" -gt "${d:-0}" ] \
     && pass bccb-esc-sends-nothing || fail bccb-esc-sends-nothing "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
+# Esc on the browser's own dialog is not remembered (browser-build/patches/0007): the next visit asks again, and a
+# yes there sends the certificate. Mozilla's code kept "no certificate" for the site until the browser restarted.
+echo first > $CB/answer; n=$(cbasked)
+(timeout 200 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/dismiss" >/dev/null 2>&1 &)
+i=0; seen=no; while [ $i -lt 60 ]; do if cbdialog; then seen=yes; sleep 2; timeout 10 wtype -k Escape; break; fi; sleep 3; i=$((i + 1)); done
+sleep 8
+[ "$seen" = yes ] && [ "$(cbasked)" = "$n" ] && ! grep -q '"/dismiss", "cn": "VM' $CB/yes.jsonl \
+    && pass bccb-browser-dialog-esc-sends-nothing || fail bccb-browser-dialog-esc-sends-nothing "dialog $seen; asked $(cbasked) (was $n)"
+cbyes after
+[ "$(cbasked)" -gt "$n" ] && grep -q '"/after", "cn": "VM TEST PERSON' $CB/yes.jsonl \
+    && pass bccb-dismissed-dialog-asks-again || fail bccb-dismissed-dialog-asks-again "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
 cbc osyr passwords lock >/dev/null 2>&1
 grep -q '"event": "certificate_signed"' $HOME/.local/state/osyr/passwords.log && ! grep -q "VM TEST PERSON\|127.0.0.1" $HOME/.local/state/osyr/passwords.log \
     && pass bccb-log-fixed-words || fail bccb-log-fixed-words "$(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
