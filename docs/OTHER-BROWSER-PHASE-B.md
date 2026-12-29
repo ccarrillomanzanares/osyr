@@ -208,8 +208,8 @@ does not see the profile and cannot write `/home/.osyr/firefox`.
    connected, and fail; with a host, they stay on cog).
 6. **`windows.update({focused: true})` under sway** (`tabs switch`): whether Firefox can raise its own window on
    Wayland, or the switch only changes the active tab inside a window the person does not see.
-7. **`tabs.goBack` with no history**: that it rejects (the background then says `NO_HISTORY` and the app reads the
-   page on show at once). If it resolves without moving, the app waits for a new page as it does for cog.
+7. **`tabs.goBack` with no history**: answered (29 Dec 2026): in ESR 153 `tabs.goBack` and `goForward` answer nothing
+   and never reject (ext-tabs.js). The background now asks the page first (`rules.js` `noHistory`, below).
 8. **Lone surrogates**: that Firefox's native messaging writes a lone surrogate of a page's title as `\udXXX`
    (JSON.stringify), as the tests' stand-in does.
 
@@ -739,8 +739,16 @@ is kept as `{"tab", "page"}` in tabs.json's `read`, and a page key of one browse
 cog never lets a fill reach Firefox, nor the other way round; a new document (`doc`) refuses the old numbers.
 `autofill` on a Firefox tab answered `OTHER_BROWSER_NO_AUTOFILL` in v0.70.0; since step B6 it asks the vault as on cog
 (section 11.6). `back` and
-`forward` with nowhere to go (the background's `NO_HISTORY`, from `goBack`/`goForward` refusing on a tab that is there)
-answer at once with the page on show; any other failure of them (no answer in time, busy) is a failure, not a wait.
+`forward` with nowhere to go (the background's `NO_HISTORY`) answer at once with the page on show; any other failure
+of them (no answer in time, busy) is a failure, not a wait. Since `goBack` and `goForward` say nothing, the background
+first asks the granted page for `history.length` and the Navigation API's entries and current index (1.5 s at most):
+`NO_HISTORY` only when certain (one entry; or every entry is of the page's own origin, which is all that API lists,
+and the current one is the first or the last). Known limit: at an end of a history that has another origin in it no
+page can tell, so the browser is asked, nothing happens, and the app answers `PAGE_NOT_READY` after its wait, as
+before (`tests/browserback_cases.py`, on the real browser).
+
+A grant's answer waits for the reader up to 4 s from the grant's start (the link gives a grant 5 s); a read, find, fill
+or press waits 3 s more for one that still has not linked (`browser_app.reader_came`).
 
 **Firefox's own history.** Pages the assistant opens in Firefox go into Firefox's own history, as the person's do (the
 assistant's `open` is Firefox's `tabs.update`/`tabs.create`). Kept: decision 9.4 gives the assistant the whole history

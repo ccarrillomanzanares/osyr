@@ -188,7 +188,7 @@ class FoxExt(obb.Ext):
                 t["page"].load(msg["url"])
             elif op in ("back", "forward"):
                 if not 0 <= t["page"].at + (-1 if op == "back" else 1) < len(t["page"].history):
-                    return {"ok": False, "code": "NO_HISTORY"}   # (background.js: goBack rejected, the tab there)
+                    return {"ok": False, "code": "NO_HISTORY"}   # (background.js: the page's history counts, rules.js noHistory)
                 t["page"].handle({"op": op})
             elif op == "reload":
                 t["page"].handle({"op": "reload"})
@@ -406,6 +406,33 @@ def norm(d):
 # --- 1. the setting -------------------------------------------------------------------------------------------------
 
 # --- 2. the link's control op ---------------------------------------------------------------------------------------
+
+def reader_wait_cases(env):
+    """The app's wait for a Firefox page's reader that links late (browser_app.reader_came): until it is there, bounded,
+    and not at all for a tab that is gone."""
+    B = env.B
+    kept = B.page_keys, B.engine_gone, B.READER_WAIT
+    asked = []
+    try:
+        B.engine_gone = lambda tab: False
+        B.page_keys = lambda tab: asked.append(tab) or (["fx.1.x"] if len(asked) >= 4 else [])
+        t = time.monotonic()
+        B.reader_came("f1")
+        check("reader wait: a reader that links late is waited for", len(asked) == 4 and time.monotonic() - t < 2,
+              asked)
+        B.READER_WAIT = 0.6
+        B.page_keys = lambda tab: []
+        t = time.monotonic()
+        B.reader_came("f1")
+        check("reader wait: one that never links is waited for only so long", 0.5 <= time.monotonic() - t < 1.6,
+              time.monotonic() - t)
+        B.engine_gone = lambda tab: True
+        t = time.monotonic()
+        B.reader_came("f1")
+        check("reader wait: a tab that is gone is not waited for", time.monotonic() - t < 0.3, time.monotonic() - t)
+    finally:
+        B.page_keys, B.engine_gone, B.READER_WAIT = kept
+
 
 def link_op_cases(env):
     link, fox = env.world.link, env.fox
@@ -2399,6 +2426,7 @@ def main():
         env = Env()
         env.setting(True)
         check("a host connects", env.start_fox())
+        reader_wait_cases(env)
         link_op_cases(env)
         looked_cases(env)
         tools_cases(env)

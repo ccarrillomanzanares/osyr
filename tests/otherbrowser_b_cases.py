@@ -2178,6 +2178,82 @@ def grant_js_cases(jsc, tmp):
           and out["revoked"] == [{"ok": True}, None] and out["revoked_read"] == "PAGE_GONE", out)
 
 
+HISTORY_DRIVE = r"""
+pump();
+var out = {}, went = [], VIEW = null, SILENT = false;
+function answerOf(id) { return hostOut.filter(function (m) { return m.id === id; }).pop() || null; }
+var run = browser.tabs.executeScript;
+browser.tabs.executeScript = function (id, o) {
+  if (o.code !== globalThis.FalkenRules.HISTORY_CODE) return run(id, o);
+  if (SILENT) return new Promise(function () {});
+  return VIEW === null ? Promise.reject(new Error('no access')) : Promise.resolve([VIEW]);
+};
+browser.tabs.goBack = function () { went.push('back'); return Promise.resolve(); };
+browser.tabs.goForward = function () { went.push('forward'); return Promise.resolve(); };
+var n = 100;
+function move(op) { var id = ++n; went.length = 0; toBackground({id: id, tabs: op, tab: 4});
+  var a = answerOf(id); return [a && a.answer ? (a.answer.ok ? 'ok' : a.answer.code) : a, went.length]; }
+VIEW = [1, 1, 0];
+out.ungranted = move('back');
+toBackground({id: 3, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+out.new_back = move('back');
+out.new_forward = move('forward');
+VIEW = [2, 2, 0]; out.first = [move('back'), move('forward')];
+VIEW = [2, 2, 1]; out.newest = [move('back'), move('forward')];
+VIEW = [2, 1, 0]; out.mixed = [move('back'), move('forward')];
+VIEW = null; out.refused = move('back');
+SILENT = true; out.silent = move('back'); SILENT = false;
+// the reader links late (a slow machine): the grant's answer waits for it, and only so long
+var real = onConnect[0], late = 3000;
+onConnect[0] = function (port) { setTimeout(function () { real(port); }, late); };
+Date.now = function () { return clock; };
+toBackground({id: 4, revoke: {tab: 4}});
+toBackground({id: 5, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+out.late = (answerOf(5).answer.docs || []).length;
+late = 60000;
+toBackground({id: 6, revoke: {tab: 4}});
+var t0 = clock;
+toBackground({id: 7, grant: {tab: 4, origin: 'https://shop.example', fill: false}});
+out.never = [answerOf(7).answer.ok, answerOf(7).answer.docs.length, clock - t0];
+print(JSON.stringify(out));
+"""
+
+
+def history_js_cases(jsc, tmp):
+    """Back and forward through the real background.js (goBack and goForward say nothing: the page is asked first),
+    and the grant's wait for the reader."""
+    pre = os.path.join(tmp, "history-pre.js")
+    drive = os.path.join(tmp, "history-drive.js")
+    with open(pre, "w") as fh:
+        fh.write(FILL_PRE % {"scenario": json.dumps("grant"), "marker": json.dumps(FILL_MARKER)})
+    with open(drive, "w") as fh:
+        # (the timers up to 2 s run when nothing else is left: the history's own wait among them)
+        fh.write("var LIMIT = 2000;\n" + HISTORY_DRIVE)
+    with open(pre) as fh:
+        text = fh.read().replace("t.at - clock <= 1000", "t.at - clock <= (globalThis.LIMIT || 1000)")
+    text = text.replace("i < 1000", "i < 5000")
+    with open(pre, "w") as fh:
+        fh.write(text)
+    files = [pre, os.path.join(FX_SRC, "rules.js"), os.path.join(FX_SRC, "background.js"),
+             os.path.join(FX_SRC, "policy.js"), os.path.join(EXT_SRC, "reader.js"), os.path.join(FX_SRC, "content.js"),
+             drive]
+    out = json.loads(run_js(jsc, files, tmp).strip().splitlines()[-1])
+    check("background history: a tab with no grant is not asked: the browser goes", out["ungranted"] == ["ok", 1], out)
+    check("background history: one entry: NO_HISTORY both ways, the browser not asked",
+          out["new_back"] == ["NO_HISTORY", 0] and out["new_forward"] == ["NO_HISTORY", 0], out)
+    check("background history: the first of one site's run: no back, forward goes",
+          out["first"] == [["NO_HISTORY", 0], ["ok", 1]], out["first"])
+    check("background history: the newest of one site's run: back goes, no forward",
+          out["newest"] == [["ok", 1], ["NO_HISTORY", 0]], out["newest"])
+    check("background history: another origin in the history: the browser is asked both ways",
+          out["mixed"] == [["ok", 1], ["ok", 1]], out["mixed"])
+    check("background history: a page that cannot be asked, or does not answer: the browser is asked",
+          out["refused"] == ["ok", 1] and out["silent"] == ["ok", 1], (out["refused"], out["silent"]))
+    check("background grant: a reader that links 3 s late is in the grant's answer", out["late"] == 1, out["late"])
+    check("background grant: one that never links: answered within 4.1 s", out["never"][:2] == [True, 0]
+          and out["never"][2] <= 4100, out["never"])
+
+
 def fill_js_cases(jsc, tmp):
     """The vault's fill through the real background, content script and reader (section 11.2 checks 2 and 3)."""
     # rules.js's checks and their Python mirror (the fake Firefox's, otherbrowser_engine_cases), on one table
@@ -2760,6 +2836,7 @@ def main():
             content_js_cases(jsc, tmp)
             fill_js_cases(jsc, tmp)
             grant_js_cases(jsc, tmp)
+            history_js_cases(jsc, tmp)
         else:
             SKIPPED.append("rules.js and policy.js (no JavaScript engine: build the image, or set OSYR_JSC)")
     finally:

@@ -93,6 +93,7 @@ FIND_MAX = 5
 SHOWN = 80           # characters of a label or a value the agent is given
 FIELDS_SHOWN = 30    # fields of a form a press can send: all are named in its question (more are refused)
 LOAD_WAIT = 20       # seconds an open waits for the page
+READER_WAIT = 3      # seconds more a tool waits for a Firefox page's reader that has not linked yet (reader_came)
 ASK_WAIT = 5         # seconds for one answer of the extension
 LINE_MAX = 4 << 20   # bytes of one answer of the extension
 # Seconds one tool call has for all its waits together: the host gives a request 30 (falken/mcp.py), and the waits
@@ -1140,8 +1141,23 @@ def fx_tabs(fx, action, n, stay=False):
 NUMBERED = ("item", "fill", "press")   # requests that name an element by the number a read gave it
 
 
+def reader_came(tab):
+    """A Firefox tab just granted may not have its reader linked yet on a slow machine (the extension gives the
+    grant's answer after its own wait all the same): it is waited for a moment, so that the first read or fill after
+    the yes does not answer PAGE_NOT_READY for a page that is there."""
+    deadline = None
+    while not page_keys(tab) and not engine_gone(tab):
+        if deadline is None:
+            deadline = time.monotonic() + left(READER_WAIT, READ_KEEP)
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.2)
+
+
 def call(req, tab=None):
     tab = tab or current_tab()
+    if is_fx(tab):
+        reader_came(tab)
     p, _ = on_show(tab)
     if req.get("op") in NUMBERED and load_tabs().get("read") != {"tab": tab, "page": p}:
         # The numbers are those of the last read, of one page of one tab: when the tab or the page on show is another
