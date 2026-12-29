@@ -51,6 +51,7 @@
 #define CACHE_MS 1000         /* how long a list of the vault is believed */
 #define NONCE_MAX 64
 #define LIST_TIMEOUT_MS 4000
+#define TOKENS_TIMEOUT_MS 15000 /* the list's answer, once the vault has answered the hello */
 #define SIGN_TIMEOUT_MS 75000 /* the vault answers a signature within 70 s (the browser's network waits) */
 #define QUIET_MS 30000        /* after a vault that did not answer in time, it is left alone this long */
 
@@ -816,7 +817,7 @@ static void refresh(void)
     }
     /* (current changes only here, under io_lock) */
     spare = current == &snaps[0] ? &snaps[1] : &snaps[0];
-    n = ask_vault(req, sizeof(req) - 1, answer_buf, sizeof(answer_buf), LIST_TIMEOUT_MS);
+    n = ask_vault(req, sizeof(req) - 1, answer_buf, sizeof(answer_buf), TOKENS_TIMEOUT_MS);
     if (n < 0 || !parse_tokens(answer_buf, (size_t)n, spare)) {
         spare->count = 0;
         spare->used = 0;

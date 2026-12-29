@@ -2440,7 +2440,9 @@ What the paragraphs above say is about cog. OSYR Browser gets certificates anoth
 - A site that is open keeps its own connections and session after the vault locks, as after any sign-in; only a new
   TLS handshake needs a new signature.
 - **The browser's network stands still while it waits for the vault** (it signs on its network thread). A list takes
-  at most 4 seconds (then the module leaves a silent vault alone for 30 seconds). A signature is answered within 70
+  at most 19 seconds: 4 for the vault to answer at all and 15 for the list itself, since the first list after the
+  vault was unlocked is slow on a loaded computer and a list that came late meant no certificate and no word of it
+  (then the module leaves a silent vault alone for 30 seconds). A signature is answered within 70
   seconds (the window itself waits 60; less when another of the vault's windows is up first), and the module gives up
   at 75.
 - Esc at the vault's window fails that connection (the browser shows an error page) instead of going on without a
