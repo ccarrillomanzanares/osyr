@@ -1574,7 +1574,8 @@ class S(http.server.ThreadingHTTPServer):
         open(log, "a").write(json.dumps({"connected": True}) + "\n")   # (before the handshake: the browser came)
         try:
             request.settimeout(600); tls = ctx.wrap_socket(request, server_side=True)
-        except OSError:
+        except OSError as e:   # (said: why a handshake ended tells a failed check what failed)
+            open(log, "a").write(json.dumps({"handshake": str(e)[:120]}) + "\n")
             return
         self.RequestHandlerClass(tls, address, self)
 S(("127.0.0.1", port), H).serve_forever()
@@ -1694,7 +1695,13 @@ cbyes() { n0=$(cbasked); (timeout 200 /usr/lib/osyr/osyr-other-browser "https://
             sleep 3
         fi
     done
-    sleep 6; }
+    # (the page itself comes later than the vault's question on a slow machine: waited for, a minute at most)
+    w=0; while [ $w -lt 20 ] && ! grep -qs "\"path\": \"/$1\"" $CB/yes.jsonl; do sleep 3; w=$((w + 1)); done
+    # (the browser remembers no choice, osyr.js: it asks once for every connection, and a page makes more than one.
+    # A dialog left open here was answered by the next visit's Return, whose own page then waited for ever behind
+    # its own dialog: "signed, and the page never comes", 29 Dec 2026. The ones that are left are answered now)
+    w=0; while [ $w -lt 4 ] && cbdialog; do sleep 2; timeout 10 wtype -k Return; sleep 4; w=$((w + 1)); done
+    sleep 3; }
 cbyes yes
 grep -q '"/yes", "cn": "VM TEST PERSON' $CB/yes.jsonl && pass bccb-yes-sends-certificate \
     || fail bccb-yes-sends-certificate "asked $(cbasked); $(tail -c 200 $CB/yes.jsonl 2>&1) $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
@@ -1718,27 +1725,42 @@ sleep 15; timeout 10 wtype -k Return; sleep 5
 swaymsg '[app_id="osyr-browser"] focus' >/dev/null 2>&1; timeout 10 wtype -M ctrl -k w -m ctrl; sleep 3
 [ "$(cbasked)" = "$n" ] && grep -q '"connected"' $CB/self.jsonl && ! grep -q '"path"' $CB/self.jsonl && pass bccb-untrusted-server-not-asked \
     || fail bccb-untrusted-server-not-asked "asked $(cbasked) (was $n); $(head -c 200 $CB/self.jsonl 2>&1)"
+# cbpage: the title, address and text of the tab in front, for a fail line (which page failed, and with which error)
+cbpage() { t=$(swaymsg -t get_tree | python3 -I -c 'import json,sys
+def w(n):
+    if n.get("app_id") == "osyr-browser": print((n.get("name") or "")[:70], end=" ")
+    for x in n.get("nodes", []) + n.get("floating_nodes", []): w(x)
+w(json.load(sys.stdin))' 2>&1)
+    timeout 10 wtype -M ctrl -k l -m ctrl; sleep 1; timeout 10 wtype -M ctrl -k c -m ctrl; sleep 1; u=$(timeout 5 wl-paste -n 2>&1 | head -c 80)
+    timeout 10 wtype -k F6; sleep 1; timeout 10 wtype -M ctrl -k a -m ctrl; sleep 1; timeout 10 wtype -M ctrl -k c -m ctrl; sleep 1
+    echo "[$t $u :: $(timeout 5 wl-paste -n 2>&1 | tr '\n' ' ' | tail -c 160)]"; }
 # The vault locks: the yes is forgotten, the next site's certificate is asked again
 n=$(cbasked); cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
 cbyes again
-[ "$(cbasked)" -gt "$n" ] && pass bccb-lock-forgets-yes || fail bccb-lock-forgets-yes "asked $(cbasked) (was $n)"
+[ "$(cbasked)" -gt "$n" ] && grep -q '"/again", "cn": "VM TEST PERSON' $CB/yes.jsonl && pass bccb-lock-forgets-yes \
+    || fail bccb-lock-forgets-yes "asked $(cbasked) (was $n); $(cbpage); $(tail -c 400 $CB/yes.jsonl); $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
 # Esc at the vault's window: no certificate goes out
 echo no > $CB/answer; cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
 cbdeclined() { grep -c '"DECLINED"' $HOME/.local/state/osyr/passwords.log 2>/dev/null; }
 n=$(cbasked); d=$(cbdeclined); cbyes esc
 [ "$(cbasked)" -gt "$n" ] && ! grep -q '"/esc", "cn": "VM' $CB/yes.jsonl && [ "$(cbdeclined)" -gt "${d:-0}" ] \
     && pass bccb-esc-sends-nothing || fail bccb-esc-sends-nothing "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
+# (Esc three times: one Esc did not always close the dialog on a slow machine, and the Return meant for the next
+# visit then answered this one, 29 Dec 2026; an Esc on the page that follows does nothing)
 # Esc on the browser's own dialog is not remembered (browser-build/patches/0007): the next visit asks again, and a
 # yes there sends the certificate. Mozilla's code kept "no certificate" for the site until the browser restarted.
+# (the Esc at the vault's window just above is a no the vault holds for 60 s, NO_LIFE, answering DECLINED with no
+# question: a fast run got it instead of the question, 29 Dec 2026. A lock forgets it, as it forgets a yes)
+cbc osyr passwords lock >/dev/null 2>&1; sleep 2; cbunlock; sleep 2
 echo first > $CB/answer; n=$(cbasked)
 (timeout 200 /usr/lib/osyr/osyr-other-browser "https://127.0.0.1:8781/dismiss" >/dev/null 2>&1 &)
-i=0; seen=no; while [ $i -lt 60 ]; do if cbdialog; then seen=yes; sleep 2; timeout 10 wtype -k Escape; break; fi; sleep 3; i=$((i + 1)); done
+i=0; seen=no; while [ $i -lt 60 ]; do if cbdialog; then seen=yes; for k in 1 2 3; do sleep 3; timeout 10 wtype -k Escape; done; break; fi; sleep 3; i=$((i + 1)); done
 sleep 8
 [ "$seen" = yes ] && [ "$(cbasked)" = "$n" ] && ! grep -q '"/dismiss", "cn": "VM' $CB/yes.jsonl \
     && pass bccb-browser-dialog-esc-sends-nothing || fail bccb-browser-dialog-esc-sends-nothing "dialog $seen; asked $(cbasked) (was $n)"
 cbyes after
 [ "$(cbasked)" -gt "$n" ] && grep -q '"/after", "cn": "VM TEST PERSON' $CB/yes.jsonl \
-    && pass bccb-dismissed-dialog-asks-again || fail bccb-dismissed-dialog-asks-again "asked $(cbasked) (was $n); $(tail -c 200 $CB/yes.jsonl)"
+    && pass bccb-dismissed-dialog-asks-again || fail bccb-dismissed-dialog-asks-again "asked $(cbasked) (was $n); $(cbpage); $(tail -c 400 $CB/yes.jsonl); $(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
 cbc osyr passwords lock >/dev/null 2>&1
 grep -q '"event": "certificate_signed"' $HOME/.local/state/osyr/passwords.log && ! grep -q "VM TEST PERSON\|127.0.0.1" $HOME/.local/state/osyr/passwords.log \
     && pass bccb-log-fixed-words || fail bccb-log-fixed-words "$(tail -3 $HOME/.local/state/osyr/passwords.log 2>&1)"
