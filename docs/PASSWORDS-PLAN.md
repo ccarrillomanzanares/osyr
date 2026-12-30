@@ -1,5 +1,10 @@
 # Passwords: the person's vault (OSYR and Falken)
 
+**Note (30 Dec 2026).** Written for the browser on cog and WPE WebKit, which v0.77.0 (not released) removes. In OSYR
+Browser the fill is that of [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md) section 11, and certificates are
+signed by the vault through a PKCS#11 module ([FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md), stage 4b;
+[SECURITY.md](SECURITY.md) 13b). The parts below about cog, WebKit and `osyr-vault-cert` are history.
+
 Approved by the owner on 8 Dec 2026. Built and in v0.47.0 (branch `passwords`, merged). Code:
 `osyr/passwords/` (OSYR), `apps/browser/browser_app.py` (Falken, `browser.autofill`), the browser's web extension
 (`package/falken-browser-ext/src/reader.js`, operations `login` and `autofill`).

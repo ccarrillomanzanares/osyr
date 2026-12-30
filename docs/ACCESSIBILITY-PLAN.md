@@ -21,9 +21,9 @@ mail on the screen cannot give the assistant orders through the screen reader, a
 | The chat's answers | already spoken (`/speak on`, push to talk, conversation mode) | done before |
 | Any terminal (foot), the chat itself | foot's own `pipe-visible` binding: foot hands the visible text to `/usr/lib/osyr/osyr-a11y-take`, which keeps it in a private file of the session (`$XDG_RUNTIME_DIR/osyr`, 0600) for a moment, named after a nonce the reading leaves in `a11y-want` (a late file of an earlier reading is never read as this window's; with no reading waiting the text is dropped) | **built** |
 | Falken views (`falken-view`) | they are foot windows started with the system's `foot.ini`: the same binding | **built** |
-| The Falken browser (`falken-browser.*`) | the page's own text through the browser application (`osyr browser read --more`): title and text, not the picture | **built** |
+| OSYR Browser (`osyr-browser`), v0.77.0 | a picture of its window, read by the local vision model, as for any other program (below). The page's own text is not used yet (the browser of earlier versions was read as text) | **built**, slow; open point ([FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md)) |
 | The text the person selected, in any program | the Wayland primary selection (`wl-paste --primary`) | **built** |
-| Anything else (programs of the box, Xwayland, the old `cog` window) | a picture of that window (`grim -g`) and the **local** vision model asked to write out its text, in the background | **built**, slow (tens of seconds on a laptop CPU); never with a remote provider |
+| Anything else (programs of the box, Xwayland) | a picture of that window (`grim -g`) and the **local** vision model asked to write out its text, in the background. No picture while the screen is not to be pictured (the vault's window, a password shown, a page of a site the vault filled): `A11Y_HIDDEN` | **built**, slow (tens of seconds on a laptop CPU); never with a remote provider |
 
 How the key reaches foot: `osyr a11y read` focuses the window (and gives the focus back as soon as the key is pressed), and `wtype` presses
 one key that no keyboard has, `XF86Launch9`, bound in `/etc/xdg/foot/foot.ini` to `pipe-visible`. foot takes the

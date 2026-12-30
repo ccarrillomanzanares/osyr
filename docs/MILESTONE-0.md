@@ -4330,3 +4330,22 @@ booted, `tests/vm-checks.sh` has not been run on it, and nothing was tried on a 
 - **Owed:** the licence file and libonnxruntime's RUNPATH in the recipe; the Sunday build of the browser; the rest of
   stage 2 and stages 3 to 6 (cog is still in). To try on a laptop: log-out, power-off and restart with two windows and
   several tabs; Super+Left/Right with Super held.
+
+## Stage 5: the earlier browser removed from the code (30 Dec 2026, v0.77.0 in preparation)
+
+Stage 5 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md): OSYR Browser is the only browser. **Code and tests only: no
+image with it has been built or booted.**
+
+- **Removed:** cog's engine in the browser application (tabs, scopes, placement), the tab bar (`falken-tabbar`, tab
+  strip, icons, `falken-tabs`), cog's ten patches and its web extension, the file chooser (`osyr-file-pick`), the
+  certificate helper (`osyr-vault-cert`) and the vault's old `certificate` request, `osyr-web.slice`, the
+  `osyr browser engine` switch, the keys Super+Shift+O and Super+Shift+P, and the second browser entry in the list of
+  applications. `browser.open` with only the browser's name opens it, and it can be moved to any desktop.
+- **The link** lives as long as the browser runs, so filled passwords stay masked.
+- **Two security fixes from the independent review:** reading a window aloud takes no picture while the screen is not
+  to be pictured (code `A11Y_HIDDEN`), and the yes to see the tab list ends when another browser is accepted.
+  `NO_SCREEN` is kept for a call with no graphical session.
+- **Not carried over:** the earlier browser's open tabs. Its profile folder and `history.tsv` stay on disk for one
+  version.
+- **Owed:** stage 6 (WPE and cog out of the image: `external.mk` and the defconfig still name them, so no image builds
+  until then); read aloud of a web page as text; a memory limit for the browser; `tests/vm-checks.sh`; a real laptop.

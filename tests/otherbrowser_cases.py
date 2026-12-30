@@ -852,16 +852,17 @@ def image_cases():
 
 def doc_cases():
     help_md = read(os.path.join(OVERLAY, "usr/share/osyr/help.md"))
-    sect = help_md.split("## The other browser", 1)[1].split("\n## ", 1)[0] if "## The other browser" in help_md else ""
-    check("help-section", bool(sect))
-    # (a folder path may name it, and so may the person's own command that names the engine; and the ONE sentence of 21 Dec
-    # 2026 that tells the assistant and the person that "Firefox" means this browser: people and models ask for it by that
-    # name, and nothing else in OSYR said so)
-    said = ("It is OSYR's build of Mozilla's Firefox ESR: \"open Firefox\" to the\nassistant, or `osyr app run Firefox`, opens this one "
-            "(it is not installed with apt, so `which firefox` finds nothing).")
-    check("help-says-firefox-once", sect.count(said) == 1, "")
-    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", re.sub(
-        r"`osyr browser engine firefox (on|off)`", "", sect.replace(said, "")), re.I), "")
+    sect = help_md.split("## The web browser", 1)[1].split("\n## ", 1)[0] if "## The web browser" in help_md else ""
+    check("help-section", bool(sect) and "## The other browser" not in help_md)
+    # (a folder path may name it, and so may the two sentences that say what it is built from and that "Firefox" means
+    # this browser: people and models ask for it by that name)
+    said = ("built by OSYR from the source of\nMozilla's Firefox ESR and not associated with Mozilla.",
+            "Asking for\n\"Firefox\" or \"Chrome\" opens it too (it is not installed with apt, so `which firefox` finds nothing).")
+    rest = sect
+    for one in said:
+        rest = rest.replace(one, "")
+    check("help-says-firefox-once", all(sect.count(one) == 1 for one in said), "")
+    check("help-no-marks", not re.search(r"firefox|(?<![./])mozilla", rest, re.I), "")
     check("help-key", "| Super+Shift+B |" in help_md)
     check("help-says-the-assistant-asks-first", "asks you first" in sect)
     check("help-says-certificates-stay", "certificate" in sect)
@@ -873,7 +874,7 @@ def doc_cases():
     check("launcher-texts-no-marks", shown and not any(re.search(r"firefox|mozilla", s, re.I) for s in shown),
           str([s for s in shown if re.search(r"firefox|mozilla", s, re.I)]))
     sec = read(os.path.join(ROOT, "docs/SECURITY.md"))
-    check("security-section", "### 17. The other browser" in sec)
+    check("security-section", "### 17. The browser: OSYR Browser" in sec)
     study = read(os.path.join(ROOT, "docs/BROWSER-ENGINE-STUDY.md"))
     check("study-status", "Phase A" in study.split("\n## 1.", 1)[0], "")
 
