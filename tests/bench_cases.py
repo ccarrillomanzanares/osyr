@@ -583,7 +583,7 @@ def other_browser_families(tmp):
             listed = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "list"], capture_output=True, text=True,
                                     stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "PYTHONPATH": os.path.join(
                                         ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")}).stdout
-            check(f"other-browser-stand-in-{how}-list", "OSYR Browser (osyr-browser) — Firefox, installed" in listed, listed)
+            check(f"other-browser-stand-in-{how}-list", "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed" in listed, listed)
             check(f"other-browser-stand-in-{how}", out.get("ok") and out["data"]["id"] == "osyr-browser" and mark, (out, mark))
     finally:
         driver.HOME = home

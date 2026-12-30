@@ -747,6 +747,9 @@ def launch_firefox(args=(), stay=False):
     code, what it said). The assistant never gives it an address (the launcher refuses one too). stay: the quiet mode,
     nothing moves the person."""
     ob = other_module()
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        # (as before OSYR Browser was the only one: with no screen the answer is NO_SCREEN, which News and Maps pass on)
+        raise BrowserError("NO_SCREEN", "Run it from the graphical session.")
     env = dict(os.environ)
     env.pop(ob.STAY_ENV, None)
     if stay:
@@ -776,7 +779,10 @@ def show_firefox(stay=False):
     """"Open the browser": shown (started if need be), with no address; `osyr app run`'s own answer. stay (the quiet
     mode): started if need be, and the person not moved."""
     if stay:
-        code, said = launch_firefox((), stay=True)
+        try:
+            code, said = launch_firefox((), stay=True)
+        except BrowserError as e:
+            return fail(e.code, e.hint)
         if code == 0:
             return ok({"id": "osyr-browser"}, hint=FX_STAY_HINT)
         return fail("BROWSER_NOT_OPEN", said or "The browser could not be started.")
@@ -1649,7 +1655,10 @@ def open_(target=None, new_tab=False, screen=False):
 def person_open(url, stay=False):
     """The person's own open (Super+O, a terminal's link, `osyr browser open`, a view's button): the launcher's, which
     starts the browser or gives the address to the copy that runs."""
-    code, said = launch_firefox(("--open", url), stay=stay)
+    try:
+        code, said = launch_firefox(("--open", url), stay=stay)
+    except BrowserError as e:
+        return fail(e.code, e.hint, {"address": url[:200]})
     if code == 0:
         return ok({"url": url, "engine": "firefox"}, say="Opened in the browser.")
     if code == 4:   # (other_browser.NOT_HANDED: the person was told by the launcher's notice)
