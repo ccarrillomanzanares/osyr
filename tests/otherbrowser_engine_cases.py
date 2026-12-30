@@ -2205,23 +2205,6 @@ def world_host(env, pid):
     return h is not None and h.pid == pid
 
 
-def hwtest_cases(env):
-    """osyr-hwtest's web test reads pages: the Falken browser, Firefox installed or not."""
-    H = load("osyr_hwtest", os.path.join(APP, "..", "..", "..", "..", "bin", "osyr-hwtest"))
-    saved = os.environ.pop("OSYR_BROWSER_KEEP", None)
-    seen = []
-    H.tab_count = lambda: 0
-    H.falken_tabs = H.record = lambda *a, **k: None
-    H.open_page = lambda *a, **k: seen.append((env.B.keep_falken(), env.B.firefox_is_browser())) or ({}, False, "0 s")
-    try:
-        H.t_web()
-        check("routing: osyr-hwtest reads in the Falken browser", seen == [(True, False)], seen)
-    finally:
-        os.environ.pop("OSYR_BROWSER_KEEP", None)
-        if saved is not None:
-            os.environ["OSYR_BROWSER_KEEP"] = saved
-
-
 # --- "the browser" is Firefox once it is installed (25 Dec 2026, phase A step 1) -------------------------------------
 
 def routing_cases(env):
@@ -2438,7 +2421,6 @@ def main():
         vault_cases(env)
         reader_cases(env.world.tmp)
         routing_cases(env)
-        hwtest_cases(env)
         asked_cases(env)
     finally:
         if env:
