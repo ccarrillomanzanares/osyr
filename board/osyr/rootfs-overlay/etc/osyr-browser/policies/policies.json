@@ -33,7 +33,8 @@
       "devtools.chrome.enabled": {"Value": false, "Status": "locked"},
       "extensions.enabledScopes": {"Value": 5, "Status": "locked"},
       "datareporting.policy.dataSubmissionPolicyBypassNotification": {"Value": true, "Status": "locked"},
-      "security.default_personal_cert": {"Value": "Ask Every Time", "Status": "locked"}
+      "security.default_personal_cert": {"Value": "Ask Every Time", "Status": "locked"},
+      "dom.ipc.processPriorityManager.enabled": {"Value": false, "Status": "locked"}
     }
   }
 }
