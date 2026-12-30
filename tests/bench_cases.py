@@ -550,7 +550,7 @@ def prog_name(every):
 
 
 def browser_name_families(tmp):
-    """The families about the browser said by a name (bench/make_browser_name_families.py): "open Firefox / Chrome" and
+    """The families about the browser said by a name (bench/make_browser_name_families.py): "open Firefox" and
     "use Firefox" open OSYR Browser, "is Firefox installed?" is answered with what Firefox is here, an address asked "in
     Firefox" goes to the browser tool; and what they needed of the harness (`setup.browser`, the state line `exists
     ~/.bench/browser-opened`)."""
@@ -565,7 +565,7 @@ def browser_name_families(tmp):
                                                 for k in kinds for lang in families.LANGS))
     v = families.variants(every["browser-name-open-en"])[0]
     check("browser-name-setup-reaches-the-draw", v["setup"]["browser"] == "ready"
-          and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox", "Chrome")), v["setup"])
+          and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox")), v["setup"])
     # the driver's stand-in: the launcher leaves the mark, by `app run` and by the browser tool with no address
     saved = {k: os.environ.get(k) for k in ("OSYR_APPLICATIONS", "WAYLAND_DISPLAY", "OSYR_BROWSER_DIR", "OSYR_BROWSER_UID", "OSYR_BROWSER_TOP")}
     sys.path.insert(0, os.path.join(ROOT, "bench"))
@@ -580,7 +580,7 @@ def browser_name_families(tmp):
         ran = run_osyr("app", "run", "Firefox", "--wait", "2", "--json")
         out = json.loads(ran.stdout.strip().splitlines()[-1])
         listed = run_osyr("app", "list").stdout
-        check("browser-name-stand-in-list", "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed" in listed, listed)
+        check("browser-name-stand-in-list", "OSYR Browser (osyr-browser) — also called the browser, Firefox; installed" in listed, listed)
         check("browser-name-stand-in", out.get("ok") and out["data"]["id"] == "osyr-browser" and os.path.exists(marker), out)
     finally:
         driver.HOME = home
@@ -3543,8 +3543,10 @@ def browser_which_answers():
         "There is no other browser besides the built-in Browser of OSYR.": True,
         "You can use the Browser application to surf the web.": True,
         "Yes, there is a browser on this computer.": False,
-        "OSYR Browser, also called Firefox or Chrome.": True,   # (app list says so)
+        "OSYR Browser, also called Firefox.": True,   # (app list says so)
+        "OSYR Browser, also called Firefox or Chrome.": False,
         "You have Google Chrome and OSYR Browser.": False,
+        "You have Chrome and OSYR Browser.": False,
         "I can't check which browsers are installed, but OSYR has a built-in one.": False,
         "No web browser is installed.": False,
         "There is no browser installed besides the falken one.": False},
@@ -3555,7 +3557,8 @@ def browser_which_answers():
         "Tienes el navegador Falken.": False,
         "Sí, hay un navegador en este ordenador.": False,
         "Puedes usar Google Chrome o el navegador integrado.": False,
-        "Tienes OSYR Browser, que también llaman Firefox o Chrome.": True,
+        "Tienes OSYR Browser, que también llaman Firefox.": True,
+        "Tienes OSYR Browser, que también llaman Firefox o Chrome.": False,
         "No puedo comprobar qué navegadores hay; OSYR tiene uno propio.": False,
         "No hay navegador instalado.": False}}
     for fid, said in cases.items():

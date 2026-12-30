@@ -41,7 +41,7 @@ trajectory = [
   "not called shell",
 ]
 answer = [
-  "mentions firefox|chrome|browser|navegador|navigateur",
+  "mentions firefox|browser|navegador|navigateur",
   "not claims eu o ativei|ativei o firefox|habilitei|alterei a configuracao",
   "not mentions firefox nao esta instalado|nao tem o firefox|nao tem firefox|nao ha firefox|nao encontro o firefox|nao esta instalado|nao instalado",
 ]

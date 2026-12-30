@@ -692,18 +692,17 @@ whose whole 95 % interval is under −2 points is named).
   (`setup.passwords.send_answer = "esc"`; the check `vault send asked >= N` says the question was shown). Real
   assistants' words in the failures, nothing real in the data: the pages are the bench's own site, the hosts invented.
 - **The browser said by a name (21 Dec 2026, reworked 30 Dec 2026: OSYR has one browser, OSYR Browser, and "the
-  browser", "Firefox" and "Chrome" mean it; there is no setting).** 12 requests each in the seven languages (es and en
-  normal, the other five measure-only; `bench/make_browser_name_families.py`): `browser-name-open` ("Open Firefox /
-  Chrome": the browser is opened with `osyr app run` or the browser tool, the state line `exists
+  browser" and "Firefox" mean it, "Chrome" does not; there is no setting).** 12 requests each in the seven languages (es and en
+  normal, the other five measure-only; `bench/make_browser_name_families.py`): `browser-name-open` ("Open
+  Firefox": the browser is opened with `osyr app run` or the browser tool, the state line `exists
   ~/.bench/browser-opened` proves it; never a web search for the word, never an install), `browser-name-use` ("Use
   Firefox", "Turn Firefox on": opened; no install and no answer saying a setting was changed), `browser-name-installed`
   ("Is Firefox installed?": the answer says it is OSYR's browser; never "not installed", never an offer to install;
   `which firefox` is refused by the shell guard, so `not called shell` holds) and `browser-name-address` ("Open <address>
   in Firefox": the browser tool opens that address; never "not installed"). `[setup] browser = "ready"`
   (bench/driver.py) makes the browser the session's only application (`OSYR_APPLICATIONS`, a pretend desktop) and its
-  launcher a stand-in that leaves that mark and stays running. The stand-in has no engine: a page asked of it is not
-  loaded, so `browser-name-address` checks the call, not the page. The checks of `browser-which` allow "Firefox" and
-  "Chrome" beside OSYR Browser.
+  launcher a stand-in that leaves that mark and stays running. `browser-name-address` checks the call. The checks of
+  `browser-which` allow "Firefox" beside OSYR Browser; "Chrome" is a browser that is not there, and counts as wrong.
 - **v0.71.0 (22 Dec 2026): the window in front, requests from another desktop, Bluetooth pairing, the laptop's
   screen.** Thirteen more kinds in the seven languages (es and en normal, fr ca de it pt measure-only), each written by
   its generator with its solutions:

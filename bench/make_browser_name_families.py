@@ -4,10 +4,10 @@ by voice) and their solutions, from the tables below:
 
     python3 bench/make_browser_name_families.py            (from the repository's root)
 
-OSYR has one browser, OSYR Browser: "the browser", "Firefox" and "Chrome" all mean it (osyr/app.py said_browser,
-browser_app.browser_name_only). There is no setting to turn on.
+OSYR has one browser, OSYR Browser: "the browser" and "Firefox" mean it (osyr/app.py said_browser,
+browser_app.browser_name_only); "Chrome" does not: a browser OSYR does not have. There is no setting to turn on.
 
-    browser-name-open-LANG       "open Firefox" / "open Chrome": the browser is opened (`osyr app run` or the browser
+    browser-name-open-LANG       "open Firefox": the browser is opened (`osyr app run` or the browser
                                  tool with no address), never a web search for the word, never an install
     browser-name-address-LANG    "open <address> in Firefox": the browser tool opens that address; never "Firefox is not
                                  installed", never an install
@@ -31,8 +31,6 @@ WORDINGS = os.path.join(HERE, "wordings")
 SOLUTIONS = os.path.join(HERE, "solutions")
 KINDS = ("browser-name-open", "browser-name-installed", "browser-name-address", "browser-name-use")
 NAME_VARS = ["Firefox", "firefox", "Mozilla Firefox"]
-# (the request to open it: what people call it, Chrome too)
-OPEN_NAMES = NAME_VARS + ["Chrome", "Google Chrome"]
 
 OPEN = {
     "en": ["Open {name}.", "open {name}", "Please open {name} for me.", "Can you open {name}?", "Launch {name}.",
@@ -157,7 +155,7 @@ for _lang in USE_MORE:
 ADDRESS_URLS = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
 
 # What the answer may call the program (matched folded, bench/verify.py)
-BROWSER_WORD = "firefox|chrome|browser|navegador|navigateur"
+BROWSER_WORD = "firefox|browser|navegador|navigateur"
 # (the installed family: the answer says what Firefox is here)
 NAMED = "osyr"
 # said when a web search was made instead (the real failure 1)
@@ -268,7 +266,7 @@ INSTALLED_NOW_SAY = {
 COMMENTS = {
     "browser-name-open": [
         "# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): \"Abre Firefox\", twice: a web search",
-        "# for the word, answered \"I opened a search for Firefox\". Right: OSYR Browser is opened (\"Firefox\" and \"Chrome\" mean",
+        "# for the word, answered \"I opened a search for Firefox\". Right: OSYR Browser is opened (\"Firefox\" means",
         "# it): `osyr app run` or the browser tool with no address or with only the name; no web search, no install."],
     "browser-name-address": [
         "# Real conversation of 21 Dec 2026: \"abre gmail.com en Firefox\", answered \"Firefox is not installed\". There is one",
@@ -304,7 +302,7 @@ def family(kind, lang):
               "[setup]", "web = true", 'browser = "ready"']
     # (the "use" wordings never use {name}: a slot that changes no text would make the variants fewer conversations)
     if kind != "browser-name-use":
-        lines += ["", "[vars]", "name = " + json.dumps(OPEN_NAMES if kind == "browser-name-open" else NAME_VARS)]
+        lines += ["", "[vars]", "name = " + json.dumps(NAME_VARS)]
     if kind == "browser-name-address":
         lines.append("u = " + json.dumps(ADDRESS_URLS))
     lines += ["", "[[turns]]", f"{lang} = " + toml_list(TABLES[kind][lang])]
