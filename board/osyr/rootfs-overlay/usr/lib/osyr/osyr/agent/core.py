@@ -1133,8 +1133,6 @@ class Context:
 
 # --- A conversation ---------------------------------------------------------------
 
-# The first words of the shell guard's Firefox hint (shellguard.FIREFOX_HINT), as they are in a tool result
-SHELL_FIREFOX_MARK = shellguard.FIREFOX_HINT[:60]
 # What a page of OSYR Browser needs (browser_app.NEEDS_GRANT), and the capabilities of the browser that show or move a
 # page: for those the question about the tab is the question for a remote provider (ruling 7)
 NEEDS_GRANT = "NEEDS_GRANT"
@@ -3561,7 +3559,7 @@ class Agent:
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
-        sess.read_outside = False   # (front and engine_request: refused once this turn read outside text)
+        sess.read_outside = False   # (front: refused once this turn read outside text)
         sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
         saved_grant = self.begin_grants(sess)
         home = (sess.provider, sess.ctx, sess.tools)
