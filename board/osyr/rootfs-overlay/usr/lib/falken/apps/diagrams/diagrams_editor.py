@@ -18,15 +18,13 @@ the editor shows the diagram. What protects what:
   plugins, no service worker and no storage services (embed=1&proto=json, and package/drawio's PreConfig.js); this
   helper serves its own js/PostConfig.js, which opens no link (window.open, a link's click, draw.io's openLink: the
   person is told the address instead), so a link in a diagram cannot replace the editor's page.
-- The engine: OSYR Browser (BROWSER_DIR), the browser in the image; cog (OSYR's WPE WebKit) only on a system
-  without it (FALKEN_DIAGRAMS_ENGINE names another cog-like program). A browser that is there but that someone else
-  could change is not started, and cog is not used instead.
-  Common to both: this helper is its proxy; only the environment it needs (its display, the language, folders of
-  its own in the runtime folder, removed at the end or by the next launch) and no session bus (the runtime folder it
-  is given is an empty one of its own); and, with Landlock ABI 4, a domain of its own that is TCP only: it may
-  connect by TCP to this helper's port alone and bind none. Unix sockets (its display) are not limited, nor is UDP,
-  and no file rules (they stop WebKit's bubblewrap; the browser's sandbox needs user namespaces too).
-  OSYR Browser: a second copy of the person's program with a throw-away profile and HOME for this run (nothing of
+- The engine: OSYR Browser (BROWSER_DIR), the browser in the image. A browser that someone else could change is not
+  started. This helper is its proxy; only the environment it needs (its display, the language, folders of its own in
+  the runtime folder, removed at the end or by the next launch) and no session bus (the runtime folder it is given is
+  an empty one of its own); and, with Landlock ABI 4, a domain of its own that is TCP only: it may connect by TCP to
+  this helper's port alone and bind none. Unix sockets (its display) are not limited, nor is UDP, and no file rules
+  (the browser's sandbox needs user namespaces).
+  It is a second copy of the person's program with a throw-away profile and HOME for this run (nothing of
   their profile, ~/.mozilla or settings is read or written), its own window name, never their running copy
   (--no-remote --new-instance). The profile's user.js (PREFS) sends everything through the proxy with no bypass,
   turns name lookups, UDP protocols (WebRTC, HTTP/3, WebTransport) and its background requests off, and does not
@@ -39,7 +37,6 @@ the editor shows the diagram. What protects what:
   shows, so there is a way back.
   Its file dialog (draw.io's import) is GTK's, in the browser's process, which has no file rules: it reaches every
   file the person can, not only Documents. HOME being the run's own, it has a bookmark to their Documents folder.
-  cog: its main barrier is WebKit's own sandbox (web processes in bubblewrap); --ignore-host=127.0.0.1:<port>.
 - The helper itself, once the engine has started, confines itself with Landlock (a kernel without it is logged and
   shown in edit's answer as confined: 0): it may read the system's files, draw.io's and its own code, write only in
   Documents and its runtime folder, make no TCP connection and bind no port (ABI 4), and with ABI 6 neither reach an
@@ -189,15 +186,11 @@ USER_CHROME = (f':root:has(.tabbrowser-tab[selected][label$="{TITLE_SUFFIX}"])'
                ':not(:has(.tabbrowser-tab:not([selected]))) #navigator-toolbox { visibility: collapse !important; }\n')
 # What the engine is given of the environment (and its profile's folders). No session bus: the engine gets a runtime
 # folder of its own inside its profile (0700, empty: no bus socket for GLib to find there) and the compositor's socket
-# by its full path, and no DBUS_SESSION_BUS_ADDRESS; cog's GApplication then runs as a non-unique application
-# (GLib's gapplicationimpl-dbus.c: "If we can't connect to the session bus, proceed as a normal non-unique
-# application"); WebKit's accessibility bus goes with it. (An address that does not exist is not enough: WebKit's
-# bubblewrap then fails to start its D-Bus proxy and cog aborts; seen on the laptop, 13 Dec 2026.) Only with
-# FALKEN_DIAGRAMS_TEST=1 (the tests' stand-in for cog) are the names in FALKEN_DIAGRAMS_ENGINE_ENV and WebKit's
-# switch that turns its sandbox off passed on.
+# by its full path, and no DBUS_SESSION_BUS_ADDRESS.
 ENGINE_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TZ", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR",
               "XDG_SESSION_TYPE", "FONTCONFIG_FILE", "FONTCONFIG_PATH")
-TEST_ONLY_ENV = ("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS",)
+# (installed() and the helper say this when there is no browser to show the editor)
+NO_BROWSER = "the browser that shows the editor could not be started"
 
 
 def log(*words):
@@ -237,15 +230,10 @@ def trusted_browser(program):
 
 
 def engine():
-    """(kind, program): what shows the editor. kind "browser" (the browser in the image) or "cog"; program None when
-    that one cannot be used (a browser that is there but not to be trusted never gives way to cog)."""
-    other = os.environ.get("FALKEN_DIAGRAMS_ENGINE")
-    if other:
-        return "cog", shutil.which(other)
+    """The program that shows the editor: the browser in the image. None when it cannot be used (not there, or one
+    that someone else could change)."""
     program = os.path.join(BROWSER_DIR, BROWSER_PROGRAMS[0])
-    if os.path.lexists(program):
-        return "browser", program if trusted_browser(program) else None
-    return "cog", shutil.which("cog")
+    return program if trusted_browser(program) else None
 
 
 def has_screen():
@@ -266,10 +254,9 @@ def installed():
     root = drawio_dir()
     if not (os.path.isfile(os.path.join(root, "index.html")) and os.path.isfile(os.path.join(root, "js", "app.min.js"))):
         return "the draw.io editor is not installed on this system"
-    kind, program = engine()
     # (the browser is only started inside a Landlock domain for TCP: ABI 4)
-    if not program or kind == "browser" and landlock_abi() < 4:
-        return "the browser that shows the editor could not be started"
+    if not engine() or landlock_abi() < 4:
+        return NO_BROWSER
     return None
 
 
@@ -544,7 +531,7 @@ def confine(read_only, read_write):
 
 def confine_engine(port):
     """Landlock for the engine, in its process before it runs (a preexec): TCP connections to this helper's port
-    only, no bind; nothing else (file rules would stop WebKit's bubblewrap). True when applied."""
+    only, no bind; nothing else (no file rules: the browser's sandbox is its own). True when applied."""
     try:
         if landlock_abi() < 4:
             return False
@@ -1075,14 +1062,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 # --- The helper ------------------------------------------------------------------------------------
 
-def engine_command(kind, program, app_id, origin, profile):
-    """The engine's command line, without the address to show (the caller adds it last): a window named app_id, with
-    origin (the helper) as its proxy."""
-    if kind == "browser":   # (its proxy is in the profile: write_profile)
-        return [program, "--profile", os.path.join(profile, "browser"), "--no-remote", "--new-instance",
-                "--name", app_id, "--class", app_id]
-    return [program, f"--gapplication-app-id={app_id}", f"--proxy={origin}/",
-            f"--ignore-host={origin.split('//', 1)[1]}"]
+def engine_command(program, app_id, profile):
+    """The engine's command line, without the address to show (the caller adds it last): a window named app_id (its
+    proxy, the helper, is in the profile: write_profile)."""
+    return [program, "--profile", os.path.join(profile, "browser"), "--no-remote", "--new-instance",
+            "--name", app_id, "--class", app_id]
 
 
 def write_profile(profile, port, documents):
@@ -1103,12 +1087,8 @@ def write_profile(profile, port, documents):
             fh.write(text)
 
 
-def engine_env(profile, kind="cog", app_id=""):
+def engine_env(profile, app_id):
     env = {k: v for k, v in os.environ.items() if k in ENGINE_ENV or k.startswith("LC_")}
-    if os.environ.get("FALKEN_DIAGRAMS_TEST") == "1":
-        for k in TEST_ONLY_ENV + tuple((os.environ.get("FALKEN_DIAGRAMS_ENGINE_ENV") or "").split()):
-            if k in os.environ:
-                env[k] = os.environ[k]
     env.pop("DBUS_SESSION_BUS_ADDRESS", None)
     env.pop("DBUS_SYSTEM_BUS_ADDRESS", None)
     display = env.get("WAYLAND_DISPLAY")
@@ -1120,10 +1100,9 @@ def engine_env(profile, kind="cog", app_id=""):
     env["XDG_RUNTIME_DIR"] = run
     env.update(XDG_DATA_HOME=os.path.join(profile, "data"), XDG_CACHE_HOME=os.path.join(profile, "cache"),
                XDG_CONFIG_HOME=os.path.join(profile, "config"))
-    if kind == "browser":
-        # HOME: nothing of the person's ~/.mozilla is read, nothing is written there. The remoting name is the
-        # window's app id on Wayland, never the person's browser's.
-        env.update(BROWSER_SET_ENV, HOME=os.path.join(profile, "home"), MOZ_APP_REMOTINGNAME=app_id)
+    # HOME: nothing of the person's ~/.mozilla is read, nothing is written there. The remoting name is the
+    # window's app id on Wayland, never the person's browser's.
+    env.update(BROWSER_SET_ENV, HOME=os.path.join(profile, "home"), MOZ_APP_REMOTINGNAME=app_id)
     return env
 
 
@@ -1272,7 +1251,7 @@ def run(pid, lib):
     for sub in ("data", "cache", "config"):
         os.mkdir(os.path.join(profile, sub), 0o700)
     app_id = f"{APP_ID}.e{secrets.token_hex(4)}"
-    kind, program = engine()
+    program = engine()
     sway, before, ws = Sway(), None, None
 
     def not_started(why):
@@ -1280,12 +1259,12 @@ def run(pid, lib):
         shutil.rmtree(profile, ignore_errors=True)
         return fail(f"the browser engine did not start ({why})")
     if program is None:   # (changed since installed() looked)
-        return not_started("it is not there, or not to be trusted")
-    if kind == "browser":
-        try:
-            write_profile(profile, srv.port, D.documents_dir())
-        except OSError as e:
-            return not_started(e)
+        shutil.rmtree(profile, ignore_errors=True)
+        return fail(NO_BROWSER)
+    try:
+        write_profile(profile, srv.port, D.documents_dir())
+    except OSError as e:
+        return not_started(e)
     before, ws = sway.to_free_workspace()
     err = host.error_pipe("diagrams-engine")
     port = srv.port
@@ -1293,22 +1272,20 @@ def run(pid, lib):
     def child():
         ctypes.CDLL(None).prctl(1, signal.SIGTERM, 0, 0, 0)   # PR_SET_PDEATHSIG
         # (when memory runs out, a web engine goes before the session: 800, as the browser's tab on show, inherited
-        # by WebKit's processes; the editor keeps what was saved and offers the rest back. OSYR's osyr/memorder.py)
+        # by the browser's processes; the editor keeps what was saved and offers the rest back. OSYR's osyr/memorder.py)
         try:
             with open("/proc/self/oom_score_adj", "w") as fh:
                 fh.write(str(ENGINE_OOM_ADJ))
         except OSError:
             pass
-        if not confine_engine(port):
-            if kind == "browser":   # (never outside the domain: its proxy setting alone would not hold it)
-                raise OSError("no Landlock domain")
-            os.write(2, b"diagrams-editor: the engine is not confined to the helper's port (no Landlock ABI 4)\n")
+        if not confine_engine(port):   # (never outside the domain: its proxy setting alone would not hold it)
+            raise OSError("no Landlock domain")
 
     try:
-        proc = subprocess.Popen([*engine_command(kind, program, app_id, srv.origin, profile), srv.url()],
+        proc = subprocess.Popen([*engine_command(program, app_id, profile), srv.url()],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL if err is None else err,
-                                env=engine_env(profile, kind, app_id), preexec_fn=child, cwd=profile)
+                                env=engine_env(profile, app_id), preexec_fn=child, cwd=profile)
     except (OSError, subprocess.SubprocessError) as e:
         return not_started(e)
     finally:
