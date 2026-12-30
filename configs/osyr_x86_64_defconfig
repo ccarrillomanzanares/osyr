@@ -215,7 +215,8 @@ BR2_PACKAGE_BARESIP=y
 BR2_PACKAGE_LIBRE=y
 BR2_PACKAGE_OPUS=y
 # Private calls (docs/CALLS-PLAN.md 4.3.1): the media helper osyr-call-rtc (libdatachannel, Opus, frames sealed
-# with OpenSSL), ~3 MB; WPE has no working Encoded Transform. json-for-modern-cpp is header-only (build only).
+# with OpenSSL), ~3 MB (docs/CALLS-PLAN.md says why the voice does not go through the call page). json-for-modern-cpp is
+# header-only (build only).
 BR2_PACKAGE_LIBDATACHANNEL=y
 BR2_PACKAGE_OSYR_CALL_RTC=y
 # Video in private calls (docs/VIDEO-CALLS-PLAN.md 8.2): the camera and screen capture, and the call's video window
@@ -361,44 +362,17 @@ BR2_PACKAGE_LIBQRENCODE_TOOLS=y
 
 # --- Firewall: nothing comes in except replies (osyr-firewall) -------------------
 BR2_PACKAGE_NFTABLES=y
-# Browser: WPE WebKit (Safari's engine, native Wayland) + cog, used by the Falken browser (no
-# WebDriver: the old osyr web was retired on 9 Dec 2026). Multimedia via GStreamer; sound goes out
-# through pulsesink to pipewire-pulse.
-BR2_PACKAGE_WPEWEBKIT=y
-BR2_PACKAGE_WPEWEBKIT_SANDBOX=y
-BR2_PACKAGE_WPEWEBKIT_MULTIMEDIA=y
-BR2_PACKAGE_COG=y
-# Browser engine supports (19 Dec 2026; wpewebkit.mk turns each on when its package is there):
-# - WOFF2 web fonts: without it WebKit is built with -DUSE_WOFF2=OFF and a site's woff2 fonts are
-#   refused, so icon fonts show as empty boxes (seen on claude.ai). Brings brotli.
-# - AVIF images (-DUSE_AVIF=ON): libavif with the dav1d decoder (selected by libavif).
-# - JPEG XL images (-DUSE_JPEGXL=ON): libjxl; brings brotli and highway (lcms2 is already there).
-# Not here: spell checking (WPE WebKit 2.50 has no Enchant spell checker: TextCheckerEnchant is built
-# for the GTK port only) and the pages' speech synthesis (flite speaks English only; OSYR speaks 7
-# languages, with its own voices).
-BR2_PACKAGE_WOFF2=y
-BR2_PACKAGE_LIBAVIF=y
-BR2_PACKAGE_LIBJXL=y
-# HTTPS in the browser: without this libsoup has no TLS ("TLS support is not
-# available") and only http and file pages open. Brings glib-networking
-# (GIO TLS module) and gnutls, which uses /etc/ssl/certs/ca-certificates.crt.
-BR2_PACKAGE_LIBSOUP3_SSL=y
-BR2_PACKAGE_COG_PLATFORM_FDO=y
-# The Falken browser (docs/BROWSER-PLAN.md): cog without automation, read and acted
-# on through this web extension (package/falken-browser-ext) and apps/browser
-BR2_PACKAGE_FALKEN_BROWSER_EXT=y
-# Its own tab bar (package/falken-tabbar, docs/BROWSER-PLAN.md section 14): one tab on show on workspace 2,
-# the others in sway's scratchpad
-BR2_PACKAGE_FALKEN_TABBAR=y
-# The draw.io editor, offline, for Diagrams: "open it so I can edit it" (package/drawio, in cog through
+# What the old browser engine's libraries also gave to other programs, named so that it stays now that the engine
+# has left the image (v0.77.0): HTTP/2, the public suffix list (which cookies a site may set) and brotli in curl and
+# git (brotli also in freetype's WOFF2 fonts, gnutls and libass), and AV1 video in ffmpeg and mpv (dav1d: ffmpeg's
+# own AV1 decoder only drives hardware)
+BR2_PACKAGE_NGHTTP2=y
+BR2_PACKAGE_LIBPSL=y
+BR2_PACKAGE_BROTLI=y
+BR2_PACKAGE_DAV1D=y
+# The draw.io editor, offline, for Diagrams: "open it so I can edit it" (package/drawio, in OSYR Browser through
 # apps/diagrams/diagrams_editor.py on 127.0.0.1 only)
 BR2_PACKAGE_DRAWIO=y
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_PULSE=y
-# The parsers WebKit asks for on video sites (20 Dec 2026, on the laptop: YouTube's player logged vp9parse and
-# aacparse as missing), and Opus, the sound of most WebM video
-BR2_PACKAGE_GST1_PLUGINS_GOOD_PLUGIN_AUDIOPARSERS=y
-BR2_PACKAGE_GST1_PLUGINS_BAD_PLUGIN_VIDEOPARSERS=y
-BR2_PACKAGE_GST1_PLUGINS_BASE_PLUGIN_OPUS=y
 # What OSYR Browser (package/osyr-browser, our build of Firefox ESR; docs/FIREFOX-MAIN-PLAN.md) links and the image
 # lacked (first read with readelf of Mozilla's 153.9.0esr, 20 Dec 2026):
 # libgtk-3, libgdk-3, libgdk_pixbuf-2.0, libatk-1.0 (at-spi2-core) and the X11 client libraries libXcomposite,
@@ -417,7 +391,7 @@ BR2_PACKAGE_XLIB_LIBXI=y
 BR2_PACKAGE_ADWAITA_ICON_THEME=y
 # OSYR Browser (docs/FIREFOX-MAIN-PLAN.md): our own build of the same source, installed from the recipe's tarball
 # (package/osyr-browser) with Falken's extension. It needs the GTK 3 and X11 libraries above. Buildroot's strip leaves
-# its folder alone (the path is relative to the target): what is in the image is what was pinned. cog stays beside it until it is removed.
+# its folder alone (the path is relative to the target): what is in the image is what was pinned.
 BR2_PACKAGE_OSYR_BROWSER=y
 BR2_PACKAGE_OSYR_BROWSER_EXT=y
 # The password vault as the browser's PKCS#11 module, for personal certificates (stage 4b; the key stays in the vault)
@@ -436,7 +410,7 @@ BR2_PACKAGE_POPPLER_UTILS=y
 BR2_PACKAGE_QPDF=y
 # Backups of the home folder (osyr backup)
 BR2_PACKAGE_RSYNC=y
-# MIME types: without them WebKit opens local .html files as plain text
+# MIME types: how a file's kind is known (without them a local .html file opens as plain text)
 BR2_PACKAGE_SHARED_MIME_INFO=y
 # Containers for installing software (osyr box): podman without root, one box per
 # user. It brings shadow (newuidmap, useradd with subordinate ids) with it; the range

@@ -467,7 +467,7 @@ def edits_of_an_update():
 
 
 def dirclean_for_an_incremental_build():
-    changed = ["package/falken-browser-ext/firefox/src/content.js", "package/falken-browser-ext/cog/0011-x.patch",
+    changed = ["package/falken-browser-ext/firefox/src/content.js", "package/falken-browser-ext/src/reader.js",
                "board/osyr/patches/wmenu/0002-y.patch", "package/osyr-call-rtc/src/main.c",
                "package/greetd/greetd.mk", "external.mk", "board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py",
                "configs/osyr_x86_64_defconfig"]
@@ -476,7 +476,7 @@ def dirclean_for_an_incremental_build():
                                  {"falken-browser-ext": ["falken-browser-ext"], "shaderc": ["host-shaderc"]})
     real = wb.package_targets(ROOT)
     # M8: every changed package of package/ (greetd is not a local package), host- for a host-only one
-    return (pk == ["cog", "greetd", "host-shaderc", "osyr-browser", "osyr-browser-ext",
+    return (pk == ["greetd", "host-shaderc", "osyr-browser", "osyr-browser-ext",
                    "osyr-call-rtc", "wmenu"]
             and len(notes) == 3 and any("greetd.mk" in n for n in notes)
             and real.get("shaderc") == ["host-shaderc"] and real.get("greetd") == ["greetd"]

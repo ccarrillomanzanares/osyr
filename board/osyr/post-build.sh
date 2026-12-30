@@ -49,10 +49,16 @@ install -m 0644 "$ROOT_DIR/scripts/sign-release.sh" "$TARGET_DIR/usr/lib/osyr/si
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# --- The old osyr web browser's WebDriver (retired 9 Dec 2026) -------------
-# Buildroot does not delete target files when a package option is turned off: an incremental build
-# would still ship it, and it listens on a local port when started.
-rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"
+# --- The old browser engine is not in the image (docs/FIREFOX-MAIN-PLAN.md, stage 6) ------------------------
+# cog and WPE WebKit left the configuration in v0.77.0 and Buildroot does not delete the files of a package taken out:
+# an output folder built before still holds them (and, from before v0.47.0, the WebDriver, which listens on a local
+# port when started). Such a folder is not cleaned up here: the image is built from a clean target.
+old_engine=$(find "$TARGET_DIR/usr/bin" "$TARGET_DIR/usr/lib" \( -name cog -o -name cogctl -o -name WPEWebDriver \
+    -o -name 'libcog*' -o -name 'libwpe*' -o -name 'libWPE*' -o -name 'wpe-webkit-*' \) 2>/dev/null | head -5 | tr '\n' ' ')
+if [ -n "$old_engine" ]; then
+    echo "post-build: ERROR: the old browser engine is still in the target: $old_engine(an output folder built before" \
+         "v0.77.0: 'make clean', then 'make'; README.md, build notes)" >&2; exit 1
+fi
 
 # --- llama.cpp: CPU backends in a single place ------------------------------
 # With GGML_BACKEND_DL the variants (libggml-cpu-haswell.so, -skylakex...) are
