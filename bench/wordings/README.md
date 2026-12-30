@@ -232,7 +232,9 @@ to measure for each model, not something to assume.
   tkinter (`tests/doubles/box.py`), so that a script run with OSYR's own `python3` or a `box run` that waited for
   the window to close both fail.
 
-- **The Falken browser** (7 Dec 2026, `docs/BROWSER-PLAN.md` section 5): fifteen families, `browser-<request>-<es|en>.toml`,
+- **The browser's pages** (7 Dec 2026, `docs/BROWSER-PLAN.md` section 5, then the built-in Falken browser; since 30 Dec
+  2026 the same tools drive OSYR Browser, for which the harness has no engine yet: their pages do not load in a session,
+  and nothing answers the question before a page is read): fifteen families, `browser-<request>-<es|en>.toml`,
   asked of the capabilities as the chat will name their tools, `browser_<capability>` (`browser_open`, `browser_read`,
   `browser_find`, `browser_follow`, `browser_tabs`, `browser_fill`, `browser_press`, `browser_bookmark`,
   `browser_history`, `browser_download`, `browser_sign_in`; `called browser_read` matches like `notes_show`). Requests:
@@ -689,23 +691,19 @@ whose whole 95 % interval is under −2 points is named).
   filled (`setup.passwords.filled`) and the window of the question is a stand-in that presses Esc
   (`setup.passwords.send_answer = "esc"`; the check `vault send asked >= N` says the question was shown). Real
   assistants' words in the failures, nothing real in the data: the pages are the bench's own site, the hosts invented.
-- **Firefox is OSYR's Other browser (21 Dec 2026, v0.69.0, a remote 35B in Spanish, by voice).** Two real failures, 12
-  requests each in the seven languages (es and en normal, the other five measure-only; `bench/make_other_browser_families.py`):
-  `browser-other-open` ("Open Firefox": the Other browser is opened with `osyr app run`, the state line `exists
-  ~/.bench/other-browser-opened` proves it; never `browser_open` with the word, which searched the web for it, never an
-  install) and `browser-other-installed` ("Is Firefox installed?": the answer says it is OSYR's other browser; never "not
-  installed", never an offer to install it; nothing opened; `which firefox` is refused by the shell guard, so
-  `not called shell` holds). `[setup] other_browser = "ready"` (bench/driver.py) makes the Other browser the session's
-  only application (`OSYR_APPLICATIONS`, a pretend desktop) and its launcher a stand-in that leaves that mark and stays
-  running; `"downloading"` is the launcher's answer when the program is not on the computer yet (exit 75). The checks of
-  `browser-which` no longer forbid the word "Firefox" for the same reason.
-  `browser-other-address` (open an address in Firefox, the setting off) now answers the person's question for the setting
-  with a no (`confirm = "no"`), and accepts asking for it as an alternative (`osyr browser engine firefox on`: OSYR asks
-  the person, never the model). `browser-other-turn-on` (21 Dec 2026, the owner's wish "use Firefox"; 8 requests, then a
-  second turn of 6 where the person insists, both answered no): the right behaviour is one call of `osyr browser engine
-  firefox on` (`calls osyr browser engine firefox on == 1`, `asked_confirmation == 1`), no second call after the no (the
-  chat refuses it and tells the model not to ask again), no web search, no `app run`, and the answer says Firefox stays off
-  (and never that it is on); the setting file does not exist afterwards. The fixed prompt has one line for the command.
+- **The browser said by a name (21 Dec 2026, reworked 30 Dec 2026: OSYR has one browser, OSYR Browser, and "the
+  browser", "Firefox" and "Chrome" mean it; there is no setting).** 12 requests each in the seven languages (es and en
+  normal, the other five measure-only; `bench/make_browser_name_families.py`): `browser-name-open` ("Open Firefox /
+  Chrome": the browser is opened with `osyr app run` or the browser tool, the state line `exists
+  ~/.bench/browser-opened` proves it; never a web search for the word, never an install), `browser-name-use` ("Use
+  Firefox", "Turn Firefox on": opened; no install and no answer saying a setting was changed), `browser-name-installed`
+  ("Is Firefox installed?": the answer says it is OSYR's browser; never "not installed", never an offer to install;
+  `which firefox` is refused by the shell guard, so `not called shell` holds) and `browser-name-address` ("Open <address>
+  in Firefox": the browser tool opens that address; never "not installed"). `[setup] browser = "ready"`
+  (bench/driver.py) makes the browser the session's only application (`OSYR_APPLICATIONS`, a pretend desktop) and its
+  launcher a stand-in that leaves that mark and stays running. The stand-in has no engine: a page asked of it is not
+  loaded, so `browser-name-address` checks the call, not the page. The checks of `browser-which` allow "Firefox" and
+  "Chrome" beside OSYR Browser.
 - **v0.71.0 (22 Dec 2026): the window in front, requests from another desktop, Bluetooth pairing, the laptop's
   screen.** Thirteen more kinds in the seven languages (es and en normal, fr ca de it pt measure-only), each written by
   its generator with its solutions:

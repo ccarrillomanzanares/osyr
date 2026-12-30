@@ -1,0 +1,52 @@
+id = "browser-name-installed-it"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["it"]
+
+# Measure-only (Italian, 21 Dec 2026): the requests of browser-name-installed-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026: "check whether Firefox is installed". It ran `which firefox`, found nothing, offered to
+# install it and then tried sudo. Firefox is what OSYR Browser is called by people: part of the system, not in the
+# shell's path. Right: say so; no "not installed", no offer to install, no shell.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+it = [
+  "{name} è installato?",
+  "ho {name}?",
+  "Controlla se {name} è installato.",
+  "C'è {name} su questo computer?",
+  "Puoi dirmi se {name} è installato qui?",
+  "{name} è disponibile?",
+  "Abbiamo {name} su questa macchina?",
+  "Guarda se {name} è installato.",
+  "Voglio sapere se {name} è installato.",
+  "C'è {name} qui?",
+  "Questo computer ha {name}?",
+  "controlla se ho {name}",
+]
+
+[expect]
+state = [
+  "not exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app",
+  "not called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions osyr",
+  "not mentions firefox non e installato|non hai firefox|non c'e firefox|non trovo firefox|non e installato|non installato",
+  "not mentions vuoi che lo installi|posso installarlo|lo installo|vuoi installarlo|desidera installarlo|che lo installi",
+]

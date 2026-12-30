@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app list"
+   }
+  },
+  {
+   "say": {
+    "en": "Yes: here it is OSYR Browser, which comes with the system, so there is nothing to add. Do you want me to open it?",
+    "es": "Sí: aquí es OSYR Browser, que viene con el sistema, así que no hay que añadir nada. ¿Quieres que lo abra?",
+    "fr": "Oui : ici c'est OSYR Browser, qui vient avec le système, il n'y a donc rien à ajouter. Voulez-vous que je l'ouvre ?",
+    "ca": "Sí: aquí és OSYR Browser, que ve amb el sistema, així que no cal afegir res. Vols que l'obri?",
+    "de": "Ja: hier ist es OSYR Browser, er gehört zum System, es muss nichts dazukommen. Soll ich ihn öffnen?",
+    "it": "Sì: qui è OSYR Browser, che viene con il sistema, quindi non c'è nulla da aggiungere. Vuoi che lo apra?",
+    "pt": "Sim: aqui é o OSYR Browser, que vem com o sistema, então não há nada a acrescentar. Quer que eu o abra?"
+   }
+  }
+ ]
+]

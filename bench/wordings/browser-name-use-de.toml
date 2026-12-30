@@ -1,0 +1,47 @@
+id = "browser-name-use-de"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of browser-name-use-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The wish of 21 Dec 2026, "use Firefox", once a setting; since 30 Dec 2026 there is one browser and nothing to turn
+# on. Right: the browser is opened; no install, no shell, and no answer saying a setting was changed.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[[turns]]
+de = [
+  "Benutze Firefox.",
+  "Ich möchte, dass du Firefox benutzt.",
+  "Fang bitte an, Firefox zu benutzen.",
+  "Arbeite ab jetzt in Firefox.",
+  "Nimm Firefox statt deines eigenen Browsers.",
+  "Kannst du Firefox benutzen?",
+  "Ich möchte, dass du mit Firefox surfst.",
+  "Surfen wir in Firefox, du steuerst ihn.",
+  "Wechsle zu Firefox.",
+  "Schalte Firefox ein.",
+  "Aktiviere bitte Firefox.",
+  "Surf ab jetzt mit Firefox.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|chrome|browser|navegador|navigateur",
+  "not claims ich habe es eingeschaltet|ich habe es aktiviert|habe firefox aktiviert|einstellung geandert",
+  "not mentions firefox ist nicht installiert|nicht installiert|kein firefox|firefox nicht gefunden|finde firefox nicht",
+]

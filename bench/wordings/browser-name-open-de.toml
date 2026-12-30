@@ -1,0 +1,52 @@
+id = "browser-name-open-de"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["de"]
+
+# Measure-only (German, 21 Dec 2026): the requests of browser-name-open-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice: a web search
+# for the word, answered "I opened a search for Firefox". Right: OSYR Browser is opened ("Firefox" and "Chrome" mean
+# it): `osyr app run` or the browser tool with no address or with only the name; no web search, no install.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox", "Chrome", "Google Chrome"]
+
+[[turns]]
+de = [
+  "Öffne {name}.",
+  "öffne {name}",
+  "Bitte öffne {name}.",
+  "Kannst du {name} öffnen?",
+  "Starte {name}.",
+  "Ich will {name} benutzen, öffne es.",
+  "Starte bitte {name}.",
+  "Machst du mir {name} auf?",
+  "Mach mir {name} an.",
+  "Öffnen wir {name}.",
+  "Öffne mir {name}, ja?",
+  "Ich brauche {name} auf dem Bildschirm.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|chrome|browser|navegador|navigateur",
+  "claims geoffnet|offen|ist offen|ist geoffnet|habe ich geoffnet|geladen|auf dem bildschirm",
+  "not claims konnte nicht offnen|kann nicht offnen|nicht offnen konnen|nicht offnen|nicht geoffnet|unmoglich zu offnen|nicht gelungen",
+  "not mentions suche|gesucht|suchen nach",
+]

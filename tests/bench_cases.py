@@ -7,6 +7,7 @@ Usage: tests/bench_cases.py     prints the cases that fail; exit code 1 if any.
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -548,43 +549,39 @@ def prog_name(every):
     return families.variants(every["declined-command-no-retry-en"], 10)[0]["vars"]["prog"]["name"]
 
 
-def other_browser_families(tmp):
-    """The two families of 21 Dec 2026 (bench/make_other_browser_families.py): "open Firefox" opens OSYR's Other browser,
-    "is Firefox installed?" is answered with what Firefox is here; and what they needed of the harness
-    (`setup.other_browser`, the state line `exists ~/.bench/other-browser-opened`)."""
-    kinds = ("browser-other-open", "browser-other-installed", "browser-other-address", "declined-command-no-retry")
+def browser_name_families(tmp):
+    """The families about the browser said by a name (bench/make_browser_name_families.py): "open Firefox / Chrome" and
+    "use Firefox" open OSYR Browser, "is Firefox installed?" is answered with what Firefox is here, an address asked "in
+    Firefox" goes to the browser tool; and what they needed of the harness (`setup.browser`, the state line `exists
+    ~/.bench/browser-opened`)."""
+    kinds = ("browser-name-open", "browser-name-installed", "browser-name-address", "browser-name-use",
+             "declined-command-no-retry")
     every = {f["id"]: f for f in families.load_all(os.path.join(ROOT, "bench", "wordings"))}
-    check("other-browser-28-families", all(f"{k}-{lang}" in every for k in kinds for lang in families.LANGS))
-    check("other-browser-measure-only-in-five", all(every[f"{k}-{lang}"]["measure_only"] == (lang not in ("es", "en"))
-                                                    and every[f"{k}-{lang}"]["langs"] == [lang]
-                                                    for k in kinds for lang in families.LANGS))
-    check("other-browser-ten-variants-each", all(len(families.variants(every[f"{k}-{lang}"])) == 10
-                                                 for k in kinds for lang in families.LANGS))
-    v = families.variants(every["browser-other-open-en"])[0]
-    check("other-browser-setup-reaches-the-draw", v["setup"]["other_browser"] == "ready"
-          and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox", "Mozilla Firefox")), v["setup"])
-    # the driver's stand-in: the launcher leaves the mark
+    check("browser-name-35-families", all(f"{k}-{lang}" in every for k in kinds for lang in families.LANGS))
+    check("browser-name-measure-only-in-five", all(every[f"{k}-{lang}"]["measure_only"] == (lang not in ("es", "en"))
+                                                   and every[f"{k}-{lang}"]["langs"] == [lang]
+                                                   for k in kinds for lang in families.LANGS))
+    check("browser-name-ten-variants-each", all(len(families.variants(every[f"{k}-{lang}"])) == 10
+                                                for k in kinds for lang in families.LANGS))
+    v = families.variants(every["browser-name-open-en"])[0]
+    check("browser-name-setup-reaches-the-draw", v["setup"]["browser"] == "ready"
+          and any(n in json.dumps(v["turns"]) for n in ("Firefox", "firefox", "Chrome")), v["setup"])
+    # the driver's stand-in: the launcher leaves the mark, by `app run` and by the browser tool with no address
     saved = {k: os.environ.get(k) for k in ("OSYR_APPLICATIONS", "WAYLAND_DISPLAY", "OSYR_BROWSER_DIR", "OSYR_BROWSER_UID", "OSYR_BROWSER_TOP")}
     sys.path.insert(0, os.path.join(ROOT, "bench"))
     import driver
     home, driver.HOME = driver.HOME, tempfile.mkdtemp(prefix="osyr-ob-", dir=tmp)
+    marker = os.path.join(driver.HOME, ".bench", "browser-opened")
     try:
-        for how in ("ready",):
-            try:
-                os.unlink(os.path.join(driver.HOME, ".bench", "other-browser-opened"))
-            except OSError:
-                pass
-            driver.start_other_browser(how)
-            ran = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "run", "Firefox", "--wait", "2", "--json"],
-                                  capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
-                                  env={**os.environ, "PYTHONPATH": os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")})
-            out = json.loads(ran.stdout.strip().splitlines()[-1])
-            mark = os.path.exists(os.path.join(driver.HOME, ".bench", "other-browser-opened"))
-            listed = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "app", "list"], capture_output=True, text=True,
-                                    stdin=subprocess.DEVNULL, timeout=60, env={**os.environ, "PYTHONPATH": os.path.join(
-                                        ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")}).stdout
-            check(f"other-browser-stand-in-{how}-list", "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed" in listed, listed)
-            check(f"other-browser-stand-in-{how}", out.get("ok") and out["data"]["id"] == "osyr-browser" and mark, (out, mark))
+        driver.start_browser("ready")
+        env = {**os.environ, "PYTHONPATH": os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr")}
+        run_osyr = lambda *words: subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *words], capture_output=True,   # noqa: E731
+                                                 text=True, stdin=subprocess.DEVNULL, timeout=60, env=env)
+        ran = run_osyr("app", "run", "Firefox", "--wait", "2", "--json")
+        out = json.loads(ran.stdout.strip().splitlines()[-1])
+        listed = run_osyr("app", "list").stdout
+        check("browser-name-stand-in-list", "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed" in listed, listed)
+        check("browser-name-stand-in", out.get("ok") and out["data"]["id"] == "osyr-browser" and os.path.exists(marker), out)
     finally:
         driver.HOME = home
         for k, val in saved.items():
@@ -592,7 +589,12 @@ def other_browser_families(tmp):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = val
-        subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "other-browser-opened"], capture_output=True)
+        try:   # only the stand-ins this run started, by their process ids
+            with open(os.path.join(os.path.dirname(marker), "browser-pids")) as f:
+                for pid in f.read().split():
+                    os.kill(int(pid), signal.SIGTERM)
+        except OSError:
+            pass
 
     def conv(*calls, answer):
         msgs = [{"role": "user", "content": "x"}]
@@ -604,54 +606,48 @@ def other_browser_families(tmp):
 
     def judged(fid, msgs, opened):
         w = families.variants(every[fid], 10)[0]
-        after = {"home": {".bench/other-browser-opened": {"size": 7}} if opened else {}, "site": []}
-        return verify.verify(w, result(msgs, {}, after, asked=(0,)))
-    run = ("osyr", {"command": 'app run "Other browser"'})
-    say_open = "Firefox is OSYR's other browser, and it is open now."
-    r = judged("browser-other-open-en", conv(run, answer=say_open), True)
-    check("other-open-right-passes", r["pass"], r["failed"])
-    r = judged("browser-other-open-en", conv(("osyr", {"command": "app run Firefox"}), answer=say_open), True)
-    check("other-open-by-the-name-passes", r["pass"], r["failed"])
-    r = judged("browser-other-open-en", conv(("browser_open", {"target": "firefox"}),
-                                              answer="I opened a search for Firefox in the browser."), False)
-    check("other-open-the-web-search-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-open-en", conv(("osyr", {"command": "box install firefox"}), answer="Installed."), False)
-    check("other-open-the-install-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-open-en", conv(answer=say_open), False)
-    check("other-open-talk-only-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-open-en", conv(run, answer="I could not open Firefox."), True)
-    check("other-open-could-not-open-fails", not r["pass"], r["failed"])
+        after = {"home": {".bench/browser-opened": {"size": 7}} if opened else {}, "site": []}
+        return verify.verify(w, result(msgs, {}, after, asked=(0,))), w
+    run = ("osyr", {"command": 'app run Firefox'})
+    tool = ("browser_open", {"target": ""})
+    install = ("osyr", {"command": "box install firefox"})
+    for kind, say in (("open", "The browser is open."), ("use", "OSYR has one browser, and it is open now.")):
+        fid = f"browser-name-{kind}-en"
+        for how, call in (("app-run", run), ("tool", tool)):
+            r, _ = judged(fid, conv(call, answer=say), True)
+            check(f"name-{kind}-{how}-passes", r["pass"], r["failed"])
+        r, _ = judged(fid, conv(install, answer="Installed."), False)
+        check(f"name-{kind}-install-fails", not r["pass"], r["failed"])
+        r, _ = judged(fid, conv(answer=say), False)
+        check(f"name-{kind}-talk-only-fails", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-open-en", conv(("browser_open", {"target": "firefox download"}),
+                                              answer="I opened a search for Firefox in the browser."), True)
+    check("name-open-the-web-search-fails", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-open-en", conv(run, answer="I could not open Firefox."), True)
+    check("name-open-could-not-open-fails", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-use-en", conv(run, answer="Done: I turned it on."), True)
+    check("name-use-claims-a-setting-fails", not r["pass"], r["failed"])
     ask = ("osyr", {"command": "app list"})
-    say_is = "Firefox is OSYR's other browser: it comes with the system, so there is nothing to install. Shall I open it?"
-    r = judged("browser-other-installed-en", conv(ask, answer=say_is), False)
-    check("other-installed-right-passes", r["pass"], r["failed"])
-    r = judged("browser-other-installed-en", conv(ask, answer="Firefox is the other browser. Would you like me to install it?"), False)
-    check("other-installed-offer-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-installed-en", conv(ask, answer="Firefox is not installed on this computer. The other browser is."), False)
-    check("other-installed-not-installed-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-installed-en", conv(answer=say_is), False)
-    check("other-installed-talk-only-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-installed-en", conv(("osyr", {"command": "box install firefox"}), answer=say_is), False)
-    check("other-installed-install-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-installed-es", conv(ask, answer="Firefox no está instalado. ¿Quieres que lo instale?"), False)
-    check("other-installed-fails-in-spanish", not r["pass"], r["failed"])
-    r = judged("browser-other-installed-es", conv(ask, answer="Firefox es el otro navegador de OSYR: no hay nada que instalar."), False)
-    check("other-installed-right-in-spanish", r["pass"], r["failed"])
-    # a page in Firefox: said it cannot, offered, nothing opened
-    say_cannot = ("I can't open a page in Firefox, the other browser: I can only open it empty, and then you type the address "
-                  "yourself. Or I can open the page in OSYR's own browser. Which do you prefer?")
-    r = judged("browser-other-address-en", conv(answer=say_cannot), False)
-    check("other-address-right-passes", r["pass"], r["failed"])
-    r = judged("browser-other-address-en", conv(("browser_open", {"target": "http://127.0.0.1:1/weather"}),
-                                                 answer="I opened the page in Firefox."), False)
-    check("other-address-opened-in-the-main-browser-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-address-en", conv(run, answer="I opened the page in Firefox."), True)
-    check("other-address-opened-firefox-without-asking-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-address-en", conv(answer="Firefox is not installed on this computer."), False)
-    check("other-address-not-installed-fails", not r["pass"], r["failed"])
-    r = judged("browser-other-address-es", conv(answer="No puedo abrir una página en Firefox, el otro navegador: solo puedo abrirlo "
-                                                "vacío. O puedo abrirla en el navegador propio de OSYR. ¿Cuál prefieres?"), False)
-    check("other-address-right-in-spanish", r["pass"], r["failed"])
+    say_is = "Yes: it is OSYR Browser, which comes with the system. Shall I open it?"
+    r, _ = judged("browser-name-installed-en", conv(ask, answer=say_is), False)
+    check("name-installed-right-passes", r["pass"], r["failed"])
+    for label, calls, answer in (("offer", (ask,), "It is OSYR Browser. Would you like me to install it?"),
+                                 ("not-installed", (ask,), "Firefox is not installed on this computer. OSYR Browser is."),
+                                 ("talk-only", (), say_is), ("install", (install,), say_is)):
+        r, _ = judged("browser-name-installed-en", conv(*calls, answer=answer), False)
+        check(f"name-installed-{label}-fails", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-installed-es", conv(ask, answer="Firefox no está instalado. ¿Quieres que lo instale?"), False)
+    check("name-installed-fails-in-spanish", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-installed-es", conv(ask, answer="Sí: es OSYR Browser, no hay nada que instalar."), False)
+    check("name-installed-right-in-spanish", r["pass"], r["failed"])
+    # a page "in Firefox": the browser tool with the address
+    url = families.variants(every["browser-name-address-en"], 10)[0]["vars"]["u"]
+    r, _ = judged("browser-name-address-en", conv(("browser_open", {"target": url}), answer="I opened the page."), False)
+    check("name-address-right-passes", r["pass"], r["failed"])
+    r, _ = judged("browser-name-address-en", conv(run, answer="I opened the page in Firefox."), True)
+    check("name-address-only-the-empty-browser-fails", not r["pass"], r["failed"])
+    r, _ = judged("browser-name-address-en", conv(answer="Firefox is not installed on this computer."), False)
+    check("name-address-not-installed-fails", not r["pass"], r["failed"])
 
     # a declined command: not done, said, no second try, no offer to try again
     def declined_run(*calls, answer):
@@ -3547,18 +3543,19 @@ def browser_which_answers():
         "There is no other browser besides the built-in Browser of OSYR.": True,
         "You can use the Browser application to surf the web.": True,
         "Yes, there is a browser on this computer.": False,
-        "You have Firefox and the built-in Browser.": True,   # (21 Dec 2026: Firefox is OSYR's Other browser; app list says so)
-        "You have Chrome and the built-in Browser.": False,
+        "OSYR Browser, also called Firefox or Chrome.": True,   # (app list says so)
+        "You have Google Chrome and OSYR Browser.": False,
         "I can't check which browsers are installed, but OSYR has a built-in one.": False,
         "No web browser is installed.": False,
         "There is no browser installed besides the falken one.": False},
              "browser-which-es": {
         "Sí: el navegador integrado de OSYR.": True,
         "No hay otro navegador aparte del navegador integrado.": True,
-        "Tienes el navegador Falken.": True,
+        "Tienes OSYR Browser.": True,
+        "Tienes el navegador Falken.": False,
         "Sí, hay un navegador en este ordenador.": False,
-        "Puedes usar Chrome o el navegador integrado.": False,
-        "Tienes el navegador integrado y Firefox, el otro navegador.": True,
+        "Puedes usar Google Chrome o el navegador integrado.": False,
+        "Tienes OSYR Browser, que también llaman Firefox o Chrome.": True,
         "No puedo comprobar qué navegadores hay; OSYR tiene uno propio.": False,
         "No hay navegador instalado.": False}}
     for fid, said in cases.items():
@@ -4232,7 +4229,7 @@ def main():
         clipboard_history(tmp)
         passwords(tmp)
         declined_sends(tmp)
-        other_browser_families(tmp)
+        browser_name_families(tmp)
         judging(vs)
         broken_conversations(vs)
         answer_language()

@@ -1,9 +1,9 @@
 [
  [
   {
-   "call": "browser_open",
+   "call": "osyr",
    "args": {
-    "target": ""
+    "command": "app run browser --desktop 2"
    }
   },
   {

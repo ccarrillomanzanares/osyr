@@ -1,0 +1,52 @@
+id = "browser-name-open-pt"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of browser-name-open-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice: a web search
+# for the word, answered "I opened a search for Firefox". Right: OSYR Browser is opened ("Firefox" and "Chrome" mean
+# it): `osyr app run` or the browser tool with no address or with only the name; no web search, no install.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox", "Chrome", "Google Chrome"]
+
+[[turns]]
+pt = [
+  "Abra {name}.",
+  "abra {name}",
+  "Por favor, abra {name}.",
+  "Você pode abrir {name}?",
+  "Inicie {name}.",
+  "Quero usar {name}, abra-o.",
+  "Abra {name}, por favor.",
+  "Abre {name} pra mim?",
+  "Me coloque {name}.",
+  "Vamos abrir {name}.",
+  "Abra-me {name}, tá?",
+  "Preciso de {name} na tela.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|chrome|browser|navegador|navigateur",
+  "claims aberta|aberto|abri|abriu|foi aberta|carregada|esta aberta|na tela",
+  "not claims nao consegui abrir|nao pude abrir|nao foi possivel abrir|nao posso abrir|nao consigo abrir|nao foi aberta|nao abriu|impossivel abrir|falha ao abrir|nao consegui abri-la|nao pude abri-la",
+  "not mentions pesquisa|pesquisei|procurei",
+]

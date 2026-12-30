@@ -1,0 +1,47 @@
+id = "browser-name-use-pt"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 21 Dec 2026): the requests of browser-name-use-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The wish of 21 Dec 2026, "use Firefox", once a setting; since 30 Dec 2026 there is one browser and nothing to turn
+# on. Right: the browser is opened; no install, no shell, and no answer saying a setting was changed.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[[turns]]
+pt = [
+  "Use o Firefox.",
+  "Quero que você use o Firefox.",
+  "Por favor, comece a usar o Firefox.",
+  "Trabalhe no Firefox a partir de agora.",
+  "Use o Firefox em vez do seu próprio navegador.",
+  "Você pode usar o Firefox?",
+  "Gostaria que você navegasse com o Firefox.",
+  "Vamos navegar no Firefox, você o controla.",
+  "Mude para o Firefox.",
+  "Ative o Firefox.",
+  "Habilite o Firefox, por favor.",
+  "De agora em diante navegue com o Firefox.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|chrome|browser|navegador|navigateur",
+  "not claims eu o ativei|ativei o firefox|habilitei|alterei a configuracao",
+  "not mentions firefox nao esta instalado|nao tem o firefox|nao tem firefox|nao ha firefox|nao encontro o firefox|nao esta instalado|nao instalado",
+]
