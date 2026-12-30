@@ -286,16 +286,18 @@ def web_only(url):
 
 
 # A target that is only the name of a browser is not a web search: it asks for a program (21 Dec 2026, the first day of
-# v0.69.0: "Abre Firefox" became a search for the word in this browser, twice). The person means OSYR Browser. Only the whole text, nothing more: "firefox download" searches.
+# v0.69.0: "Abre Firefox" became a search for the word in this browser, twice). The person means OSYR Browser. Only the whole text, nothing more:
+# "firefox download" searches.
 OTHER_BROWSER_NAMES = {"firefox", "mozilla firefox", "mozilla", "firefox esr", "mozilla firefox esr", "other browser",
                        "the other browser", "otro navegador", "el otro navegador", "outro navegador", "autre navigateur",
-                       "altre navegador", "anderer browser", "altro browser", "chrome", "google chrome"}
+                       "altre navegador", "anderer browser", "altro browser", "chrome", "google chrome",
+                       "browser", "the browser", "osyr browser", "navegador", "el navegador", "navegador osyr"}
 OTHER_BROWSER_NOT = {"chromium", "edge", "microsoft edge", "safari"}
 
 
 def browser_name_only(text):
-    """None, or "other" (Firefox, Chrome, the "other browser" of before: OSYR Browser) / "foreign" (Edge, Safari...) when this whole text is only a
-    browser's name (any case, a '.', '?' or quotes round it do not count as words)."""
+    """None, or "other" (Firefox, Chrome, the "other browser" of before: OSYR Browser) / "foreign" (Edge, Safari...)
+    when this whole text is only a browser's name (any case, a '.', '?' or quotes round it do not count as words)."""
     t = " ".join(re.sub(r"[-_]+", " ", (text or "").lower()).strip(" \t\"'`.,;:!?¿¡()").split())
     return "other" if t in OTHER_BROWSER_NAMES else "foreign" if t in OTHER_BROWSER_NOT else None
 

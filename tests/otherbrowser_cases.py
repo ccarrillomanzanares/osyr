@@ -75,7 +75,6 @@ def trust_cases(tmp):
     with stand_in(tmp) as (root, top):
         v, prog = ob.installed()
         check("installed-ok", v == "153.9.0" and prog == os.path.join(top, "osyr-browser"), (v, prog))
-        check("looks-installed", ob.looks_installed())
 
         def refused(label, want="UNSAFE_INSTALL"):
             try:
@@ -118,7 +117,6 @@ def trust_cases(tmp):
         os.chmod(os.path.join(top, "osyr-browser-bin"), 0o755)
         os.rename(os.path.join(top, "osyr-browser"), os.path.join(top, "x"))
         refused("no-program", "NOT_INSTALLED")
-        check("not-looks-installed-without-program", not ob.looks_installed())
         os.rename(os.path.join(top, "x"), os.path.join(top, "osyr-browser"))
         check("installed-again", ob.installed()[0] == "153.9.0")
     check("fixed-place", ob.base() == "/usr/lib/osyr-browser" and ob.owner_uid() == 0 and ob.folders()

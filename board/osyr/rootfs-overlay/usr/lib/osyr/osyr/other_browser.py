@@ -297,15 +297,6 @@ def moved(args=None):
     return Result(False, "COMMAND_MOVED", text=MOVED)
 
 
-def looks_installed():
-    """A cheap look, for `osyr passwords status`: the browser's program is in the image (installed() checks more)."""
-    try:
-        st = os.lstat(os.path.join(base(), PROGRAM))
-        return stat.S_ISREG(st.st_mode) and st.st_uid == owner_uid()
-    except Exception:  # noqa: BLE001
-        return False
-
-
 def register(sub):
     p = sub.add_parser("browser", help="the browser: its version, and whether it is old")
     s = p.add_subparsers(dest="ob_action", required=True)
