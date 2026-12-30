@@ -75,7 +75,6 @@ def trust_cases(tmp):
     with stand_in(tmp) as (root, top):
         v, prog = ob.installed()
         check("installed-ok", v == "153.9.0" and prog == os.path.join(top, "osyr-browser"), (v, prog))
-        check("looks-installed", ob.looks_installed() and ob.the_browser() == "firefox")
 
         def refused(label, want="UNSAFE_INSTALL"):
             try:
@@ -93,7 +92,6 @@ def trust_cases(tmp):
                 os.chmod(path, 0o755)
         os.environ["OSYR_BROWSER_UID"] = str(os.getuid() + 1)
         refused("other-owner")
-        check("looks-installed-other-owner", not ob.looks_installed())
         os.environ["OSYR_BROWSER_UID"] = str(os.getuid())
         for name in ("osyr-browser", "osyr-browser-bin"):
             path = os.path.join(top, name)
@@ -118,7 +116,6 @@ def trust_cases(tmp):
         os.chmod(os.path.join(top, "osyr-browser-bin"), 0o755)
         os.rename(os.path.join(top, "osyr-browser"), os.path.join(top, "x"))
         refused("no-program", "NOT_INSTALLED")
-        check("the-browser-cog-without-program", ob.the_browser() == "cog")
         os.rename(os.path.join(top, "x"), os.path.join(top, "osyr-browser"))
         check("installed-again", ob.installed()[0] == "153.9.0")
     check("fixed-place", ob.base() == "/usr/lib/osyr-browser" and ob.owner_uid() == 0 and ob.folders()
@@ -271,8 +268,7 @@ def profile_cases(tmp):
 
                 def wait(self, timeout=None):
                     raise subprocess.TimeoutExpired("x", timeout)
-            saved = (ob.say, ob.subprocess.Popen, ob.running, ob.place, ob.browser_desktop, ob.remind_at_launch,
-                     dict(os.environ))
+            saved = (ob.say, ob.subprocess.Popen, ob.running, ob.place, dict(os.environ))
             try:
                 os.environ.update(HOME=home, WAYLAND_DISPLAY="wayland-x", XDG_RUNTIME_DIR=tempfile.mkdtemp(dir=tmp),
                                   MOZ_ALLOW_DOWNGRADE="1")
@@ -282,8 +278,6 @@ def profile_cases(tmp):
                 ob.subprocess.Popen = lambda cmd, **kw: started.append((cmd, kw["env"])) or Child()
                 ob.running = lambda *a, **k: None
                 ob.place = lambda *a, **k: True
-                ob.browser_desktop = lambda app: 2
-                ob.remind_at_launch = lambda: False
                 prof = ob.profile_dir()
                 os.mkdir(os.path.join(prof, "extensions"))
                 copy = os.path.join(prof, "extensions", "falken-browser@osyr.org.xpi")
@@ -292,8 +286,8 @@ def profile_cases(tmp):
                 rc = ob.launch([])
                 check("launch-newer-profile-refused", rc == 1 and not started and os.path.exists(copy)
                       and said[-1][1] and "damage" in said[-1][0], (rc, started, said))
-                check("launch-newer-profile-open-falls-back", ob.launch(["--open", "https://example.org/"])
-                      == ob.UNUSABLE and not started)
+                check("launch-newer-profile-open-refused-too", ob.launch(["--open", "https://example.org/"])
+                      == 1 and not started)
                 open(os.path.join(prof, "compatibility.ini"), "w").write("[Compatibility]\nLastVersion=153.1.0_1/1\n")
                 rc = ob.launch([])
                 cmd, env = started[-1] if started else ([], {})
@@ -302,9 +296,9 @@ def profile_cases(tmp):
                 check("launch-never-downgrades", "--allow-downgrade" not in cmd and "MOZ_ALLOW_DOWNGRADE" not in env)
                 check("app-id", cmd[cmd.index("--class") + 1] == "osyr-browser" == cmd[cmd.index("--name") + 1], cmd)
             finally:
-                ob.say, ob.subprocess.Popen, ob.running, ob.place, ob.browser_desktop, ob.remind_at_launch = saved[:6]
+                ob.say, ob.subprocess.Popen, ob.running, ob.place = saved[:4]
                 os.environ.clear()
-                os.environ.update(saved[6])
+                os.environ.update(saved[4])
 
         for label, line, want in (("none", None, True), ("restore", "3", True), ("home", "1", False),
                                   ("blank", "0", False), ("spaces", " 3 ", True), ("odd", '"3"', False)):
@@ -508,103 +502,6 @@ def name_cases():
         check(f"closable-{name}", slow.closable(row, "p") is None and slow.friendly(name) == "OSYR Browser")
         check(f"watched-{name}", name in memorder.WATCHED and name in slow.BROWSER_TABS)
     check("osyr-programs-still-kept", slow.closable({"name": "osyr-vault", "args": "x", "pid": 500, "user": "p"}, "p"))
-
-
-def vault_reminder_cases(tmp):
-    """fx-fill (the owner's decision, 22 Dec 2026): one switch, and a once-only reminder of it."""
-    from osyr import notify
-    from osyr.passwords import cli as pcli, vault as pvault
-    state = tempfile.mkdtemp(dir=tmp)
-    world = {"vault": True, "on": False, "installed": True}
-    shown = []
-    saved = (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, os.environ.get("XDG_STATE_HOME"),
-             pcli.call, pvault.exists, ob.looks_installed)
-    looked = []
-    ob.vault_exists = lambda: world["vault"]
-    ob.firefox_setting_on = lambda: world["on"]
-    ob.is_installed = lambda: world["installed"]
-    ob.looks_installed = lambda: looked.append(1) or world["installed"]
-    notify.send = lambda *a, **k: shown.append((a, k)) or True
-    os.environ["XDG_STATE_HOME"] = state
-    try:
-        t = ob.VAULT_REMINDER
-        check("reminder-text", "osyr browser engine firefox on" in t and "osyr browser engine firefox off" in t
-              and "read and act in Firefox's pages" in t and "osyr passwords copy NAME" in t, t)
-        check("reminder-first-launch", ob.remind_at_launch() and len(shown) == 1 and shown[0][0][1] == t
-              and shown[0][1].get("replace") == ob.VAULT_REMINDER_TAG and os.path.exists(ob.reminder_marker()), shown)
-        check("reminder-once", not ob.remind_at_launch() and len(shown) == 1, shown)
-        os.unlink(ob.reminder_marker())
-        world["on"] = True
-        check("reminder-not-when-on", not ob.remind_at_launch() and len(shown) == 1)
-        world["on"], world["vault"] = False, False
-        check("reminder-not-without-vault", not ob.remind_at_launch() and len(shown) == 1)
-        world["vault"] = True
-        shown.clear()
-        check("reminder-vault-made-installed", ob.vault_made() and len(shown) == 1, shown)
-        # review of 22 Dec 2026: truly once, also across vault creations and imports
-        check("reminder-vault-made-once", not ob.vault_made() and not ob.remind_at_launch() and len(shown) == 1, shown)
-        os.unlink(ob.reminder_marker())
-        world["installed"] = False
-        shown.clear()
-        check("reminder-vault-made-not-installed", not ob.vault_made() and not shown
-              and not os.path.exists(ob.reminder_marker()), shown)
-        check("reminder-then-first-launch", ob.remind_at_launch() and len(shown) == 1, shown)
-        os.unlink(ob.reminder_marker())
-        # the marker cannot be written (a file where its folder goes): once a session, by the runtime flag
-        bad_state = tempfile.mkdtemp(dir=tmp)
-        with open(os.path.join(bad_state, "osyr"), "w") as f:
-            f.write("not a folder")
-        run = tempfile.mkdtemp(dir=tmp)
-        saved_run = os.environ.get("XDG_RUNTIME_DIR")
-        os.environ["XDG_STATE_HOME"], os.environ["XDG_RUNTIME_DIR"] = bad_state, run
-        try:
-            shown.clear()
-            check("reminder-unwritable-marker-once-a-session", ob.remind_at_launch() and not ob.remind_at_launch()
-                  and not ob.vault_made() and len(shown) == 1 and os.path.exists(ob.reminder_session_flag()), shown)
-            os.environ.pop("XDG_RUNTIME_DIR")
-            shown.clear()
-            check("reminder-nothing-writable-not-shown", not ob.remind_at_launch() and not ob.vault_made() and not shown,
-                  shown)
-        finally:
-            os.environ["XDG_STATE_HOME"] = state
-            if saved_run is None:
-                os.environ.pop("XDG_RUNTIME_DIR", None)
-            else:
-                os.environ["XDG_RUNTIME_DIR"] = saved_run
-        check("reminder-line-not-installed", ob.vault_reminder_line() is None)
-        world["installed"] = True
-        check("reminder-line-off", ob.vault_reminder_line() == t)
-        # status looks at the switch first, then only a cheap look (never the whole check of every file)
-        full = []
-        ob.is_installed = lambda: full.append(1) or world["installed"]
-        looked.clear()
-        world["on"] = True
-        check("reminder-line-switch-first", ob.vault_reminder_line() is None and not looked and not full, (looked, full))
-        world["on"] = False
-        check("reminder-line-cheap-look", ob.vault_reminder_line() == t and looked and not full, (looked, full))
-        ob.is_installed = lambda: world["installed"]
-        pcli.call = lambda req, timeout=None: None
-        pvault.exists = lambda: True
-        r = pcli.status(None)
-        check("reminder-passwords-status-off", t in (r.text or "") and r.data.get("firefox_switch_off") is True,
-              (r.text, r.data))
-        world["on"] = True
-        r = pcli.status(None)
-        check("reminder-passwords-status-on", t not in (r.text or "") and r.data.get("firefox_switch_off") is False,
-              (r.text, r.data))
-        csrc = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/passwords/cli.py"))
-        check("reminder-on-create-and-import", "firefox_reminder()" in csrc.split("def master_session(", 1)[1]
-              .split("\ndef ", 1)[0] and "firefox_reminder()" in csrc.split("def import_(", 1)[1].split("\ndef ", 1)[0])
-        launch_src = read(os.path.join(OVERLAY, "usr/lib/osyr/osyr/other_browser.py")).split("def launch(", 1)[1]
-        check("reminder-in-launch-after-start", "remind_at_launch()" in launch_src
-              and launch_src.index("trace(\"start\"") < launch_src.index("remind_at_launch()"))
-    finally:
-        (ob.vault_exists, ob.firefox_setting_on, ob.is_installed, notify.send, old_state, pcli.call,
-         pvault.exists, ob.looks_installed) = saved
-        if old_state is None:
-            os.environ.pop("XDG_STATE_HOME", None)
-        else:
-            os.environ["XDG_STATE_HOME"] = old_state
 
 
 def zones_cases():
@@ -939,7 +836,7 @@ def image_cases():
     entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-browser.desktop"))
     check("desktop-entry", "Name=OSYR Browser\n" in entry and "Name[es]=Navegador OSYR\n" in entry
           and "StartupWMClass=osyr-browser\n" in entry and "Exec=/usr/lib/osyr/osyr-other-browser %u" in entry)
-    check("app-id-not-cog-rule", "cog" not in ob.APP_ID.lower() and not ob.APP_ID.startswith("falken-browser"))
+    check("app-id-not-the-old-browser-s", not ob.APP_ID.startswith("falken-browser"))
     sway = read(os.path.join(OVERLAY, "etc/sway/config"))
     check("sway-key", "bindsym $mod+Shift+b exec /usr/lib/osyr/osyr-other-browser" in sway)
     check("sway-key-once", len(re.findall(r"(?im)^bindsym\s+\$mod\+Shift\+b\b", sway)) == 1)
@@ -951,7 +848,6 @@ def image_cases():
                 "# BR2_PACKAGE_LIBGTK3_BROADWAY is not set", "BR2_PACKAGE_XLIB_LIBXCOMPOSITE=y",
                 "BR2_PACKAGE_XLIB_LIBXCURSOR=y", "BR2_PACKAGE_XLIB_LIBXI=y", "BR2_PACKAGE_GNUPG2=y"):
         check(f"defconfig-{sym}", sym in defconfig.splitlines())
-    check("cog-stays", "BR2_PACKAGE_COG=y" in defconfig.splitlines() and "BR2_PACKAGE_WPEWEBKIT=y" in defconfig.splitlines())
 
 
 def doc_cases():
@@ -983,17 +879,17 @@ def doc_cases():
 
 
 def browser_cases(tmp):
-    """"The browser" is Firefox once installed (25 Dec 2026): the one decision and what the launcher does with it."""
+    """What the launcher does with the person's addresses, and with an image that has no browser."""
     from osyr import app
     check("ascii-url", ob.ascii_url("HTTPS://es.wikipedia.org/wiki/Espa\u00f1a?a=b%20c#\u00e9")
           == "https://es.wikipedia.org/wiki/Espa%C3%B1a?a=b%20c#%C3%A9"
           and ob.SITE.fullmatch(ob.ascii_url("https://b\u00fccher.example:8443/x y")), ob.ascii_url("https://b\u00fccher.example/x"))
     state = tempfile.mkdtemp(dir=tmp)
-    world = {"browser": "cog", "on": False, "running": 0}
+    world = {"running": 0}
     said, handed, started, sent, asked, copied = [], [], [], [], [], []
     from osyr import falkencli
-    saved = (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
-             ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.condition, app.sway, dict(os.environ))
+    saved = (ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+             ob.subprocess.run, ob.subprocess.Popen, ob.condition, app.sway, dict(os.environ))
     kept_module = falkencli.browser_module
 
     class NoLink:   # (a link that does not serve it: nothing is started by these cases)
@@ -1007,7 +903,6 @@ def browser_cases(tmp):
         copied.append((cmd, kw.get("input")))
         return subprocess.CompletedProcess(cmd, 0)
     try:
-        ob.the_browser = lambda: world["browser"]
         ob.installed = lambda: ("153.9.0", "/bin/false")
         ob.condition = lambda v: {"state": "ok", "version": v}
         ob.profile_dir = lambda home=None: os.path.join(state, "profile")
@@ -1015,7 +910,6 @@ def browser_cases(tmp):
         ob.foreign_files = lambda env=None: []
         ob.say = lambda title, text, urgent=False: said.append(text)
         ob.running = lambda program, profile, proc="/proc": world["running"]
-        ob.firefox_setting_on = lambda: world["on"]
         falkencli.browser_module = lambda name: NoLink()
         ob.subprocess.run = run
         ob.subprocess.Popen = lambda *a, **k: started.append(a)
@@ -1026,16 +920,15 @@ def browser_cases(tmp):
         def none_in_image():
             raise ob.Refused("NOT_INSTALLED", "not in this image")
         ob.installed, kept_installed = none_in_image, ob.installed
-        rc = ob.launch(["--link", "https://example.org/"])
-        check("link-not-installed-to-falken", rc == 0 and not said and not started and len(copied) == 1
-              and copied[0][0] == ["osyr", "browser", "open", "--target=https://example.org/", "--new-tab"],
-              (rc, said, copied))
-        check("link-not-installed-bad-address", ob.launch(["--link", "file:///etc/passwd"]) == 1 and len(copied) == 1,
-              copied)
+        for n, args in enumerate((["--link", "https://example.org/"], ["--open", "https://example.org/"], []), 1):
+            rc = ob.launch(args)
+            check(f"not-installed-said-{args[:1]}", rc == 1 and len(said) == n and not started and not copied,
+                  (rc, said, copied))
+        check("not-installed-bad-address", ob.launch(["--link", "file:///etc/passwd"]) == 1 and not copied, copied)
         ob.installed = kept_installed
         copied.clear()
         said.clear()
-        world.update(browser="firefox", running=4242)
+        world.update(running=4242)
         rc = ob.launch(["--open", "https://example.org/"])
         check("open-running-not-served", rc == ob.NOT_HANDED and not started and sent == ["[pid=4242] focus"]
               and not copied and said[-1].endswith("type the address in its window."), (rc, sent, copied, said))
@@ -1049,49 +942,13 @@ def browser_cases(tmp):
         check("refused-open-from-assistant", ob.launch(["--open", "https://example.org/"]) == 1 and not started)
         os.environ.pop("OSYR_CHAT_SESSION")
 
-        def tree(nodes):
-            return json.dumps({"type": "root", "nodes": [{"type": "workspace", "num": 2, "nodes": nodes}]})
-        app_free, app.free_workspace = app.free_workspace, lambda: 3
-        try:
-            app.sway = lambda *a: tree([{"app_id": "foot"}])
-            empty = ob.browser_desktop(app)
-            app.sway = lambda *a: tree([{"app_id": "falken-browser.t1"}])
-            taken = ob.browser_desktop(app)
-        finally:
-            app.free_workspace = app_free
-        check("browser-desktop", (empty, taken) == (2, 3), (empty, taken))
     finally:
-        (ob.the_browser, ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
-         ob.firefox_setting_on, ob.subprocess.run, ob.subprocess.Popen, ob.condition, app.sway) = saved[:12]
+        (ob.installed, ob.profile_dir, ob.cache_dir, ob.foreign_files, ob.say, ob.running,
+         ob.subprocess.run, ob.subprocess.Popen, ob.condition, app.sway) = saved[:10]
         falkencli.browser_module = kept_module
         os.environ.clear()
-        os.environ.update(saved[12])
+        os.environ.update(saved[10])
 
-    saved = ob.looks_installed
-    try:
-        for there, want in ((True, "firefox"), (False, "cog")):
-            ob.looks_installed = lambda: there
-            check(f"the-browser-{want}", ob.the_browser() == want and app.firefox_is_browser() is there)
-        ob.looks_installed = lambda: True
-        from osyr import desks, front
-        classify, order = front.classify, desks.focus_order
-        try:
-            front.classify = lambda n: (n["kind"], {})
-            desks.focus_order = lambda tree: [n["id"] for n in tree]
-
-            class View:
-                def __init__(self, *kinds):
-                    self.windows = self.tree = [{"id": i, "ws": "2", "kind": k} for i, k in enumerate(kinds)]
-            for label, view in (("no-browser-window", View("terminal")), ("cog-window", View("browser")),
-                                ("no-sway", None)):
-                check(f"browser-meant-installed-{label}", app.browser_meant(view) == "other")
-                ob.looks_installed = lambda: False
-                check(f"browser-meant-not-installed-{label}", app.browser_meant(view) == "own")
-                ob.looks_installed = lambda: True
-        finally:
-            front.classify, desks.focus_order = classify, order
-    finally:
-        ob.looks_installed = saved
     entry = read(os.path.join(OVERLAY, "usr/share/applications/osyr-link.desktop"))
     check("link-handler", "Exec=/usr/lib/osyr/osyr-other-browser --link %u\n" in entry and "NoDisplay=true" in entry
           and "x-scheme-handler/https=osyr-link.desktop" in read(os.path.join(OVERLAY, "etc/xdg/mimeapps.list")))
@@ -1104,8 +961,8 @@ def launcher_path_cases(tmp):
     state = tempfile.mkdtemp(dir=tmp)
     world = {"pid": None, "refuse": None, "windows": {}}
     said, started, sway, ran, made = [], [], [], [], []
-    names = ("the_browser", "installed", "profile_dir", "cache_dir", "foreign_files", "say", "running", "place",
-             "browser_desktop", "firefox_setting_on", "trace", "log_path", "remind_at_launch", "HAND_WAIT", "condition")
+    names = ("installed", "profile_dir", "cache_dir", "foreign_files", "say", "running", "place",
+             "trace", "log_path", "HAND_WAIT", "condition")
     kept = [getattr(ob, n) for n in names]
     others = ob.subprocess.run, ob.subprocess.Popen, app.sway, app.sway_windows, falkencli.browser_module, dict(os.environ)
 
@@ -1145,7 +1002,6 @@ def launcher_path_cases(tmp):
                 return {"ok": True}
             return {"ok": False, "error": a}
     try:
-        ob.the_browser = lambda: "firefox"
         ob.installed = installed
         ob.condition = lambda v: {"state": "ok", "version": v}
         ob.profile_dir = lambda home=None: os.path.join(state, "profile")
@@ -1153,11 +1009,8 @@ def launcher_path_cases(tmp):
         ob.foreign_files = lambda env=None: []
         ob.say = lambda title, text, urgent=False: said.append(text)
         ob.running = lambda program, profile, proc="/proc": world["pid"]
-        ob.browser_desktop = lambda a: 2
         ob.trace = lambda *a, **k: None
         ob.log_path = lambda: os.path.join(state, "log")
-        ob.remind_at_launch = lambda: False
-        ob.firefox_setting_on = lambda: True
         ob.subprocess.Popen = popen
         ob.subprocess.run = lambda cmd, **kw: ran.append((cmd, kw.get("env", {}).get("OSYR_BROWSER_KEEP"))) \
             or subprocess.CompletedProcess(cmd, 0)
@@ -1166,27 +1019,25 @@ def launcher_path_cases(tmp):
         for v in ("OSYR_CHAT_SESSION", ob.STAY_ENV, ob.DESKTOP_ENV):
             os.environ.pop(v, None)
 
-        # the running copy: the same one way with the setting on and off
+        # the running copy: one way only
         world["pid"] = 4242
-        for on in (True, False):
-            ob.firefox_setting_on = lambda on=on: on
-            for label, link, wait, want, looks in (
-                    ("third-try", Link("HOST_GONE", "HOST_GONE", "ok"), 5.0, 0, 3),
-                    ("never", Link("HOST_GONE"), 0.7, ob.NOT_HANDED, None),
-                    ("not-the-launcher", Link("NOT_THE_LAUNCHER"), 5.0, ob.NOT_HANDED, 1),
-                    ("too-many", Link("TOO_MANY"), 5.0, ob.NOT_HANDED, 1),
-                    ("no-link", Link("OSError"), 5.0, ob.NOT_HANDED, 1)):
-                falkencli.browser_module = lambda name, link=link: link
-                ob.HAND_WAIT = wait
-                said.clear()
-                rc = ob.launch(["--open", "https://example.org/"])
-                name = f"hand-over-{label}-{'on' if on else 'off'}"
-                check(name, rc == want and link.tabs == (["https://example.org/"] if want == 0 else [])
-                      and link.started == 1 and link.asked[0] == {"op": "firefox", "tabs": "person-open",
-                                                                 "url": "https://example.org/"}
-                      and [t.endswith("type the address in its window.") for t in said].count(True) == (want != 0),
-                      (rc, link.asked, link.tabs, said))
-                check(f"{name}-tries", len(link.asked) == looks if looks else len(link.asked) >= 2, len(link.asked))
+        for label, link, wait, want, looks in (
+                ("third-try", Link("HOST_GONE", "HOST_GONE", "ok"), 5.0, 0, 3),
+                ("never", Link("HOST_GONE"), 0.7, ob.NOT_HANDED, None),
+                ("not-the-launcher", Link("NOT_THE_LAUNCHER"), 5.0, ob.NOT_HANDED, 1),
+                ("too-many", Link("TOO_MANY"), 5.0, ob.NOT_HANDED, 1),
+                ("no-link", Link("OSError"), 5.0, ob.NOT_HANDED, 1)):
+            falkencli.browser_module = lambda name, link=link: link
+            ob.HAND_WAIT = wait
+            said.clear()
+            rc = ob.launch(["--open", "https://example.org/"])
+            name = f"hand-over-{label}"
+            check(name, rc == want and link.tabs == (["https://example.org/"] if want == 0 else [])
+                  and link.started == 1 and link.asked[0] == {"op": "firefox", "tabs": "person-open",
+                                                             "url": "https://example.org/"}
+                  and [t.endswith("type the address in its window.") for t in said].count(True) == (want != 0),
+                  (rc, link.asked, link.tabs, said))
+            check(f"{name}-tries", len(link.asked) == looks if looks else len(link.asked) >= 2, len(link.asked))
         link = Link("ok")
         falkencli.browser_module = lambda name: link
         ob.launch(["--link", "https://es.wikipedia.org/wiki/Espa\u00f1a"])
@@ -1196,8 +1047,7 @@ def launcher_path_cases(tmp):
         rc = ob.launch(["https://es.wikipedia.org/wiki/Espa\u00f1a"])
         check("bare-address-handed-over-ascii", rc == 0 and link.tabs == ["https://es.wikipedia.org/wiki/Espa%C3%B1a"],
               (rc, link.tabs))
-        # an @ after the host's end and a _ in a name are plain addresses (26 Dec 2026: they were refused, and the
-        # built-in browser opened them)
+        # an @ after the host's end and a _ in a name are plain addresses (26 Dec 2026: they were refused)
         for url in ("https://a.example?m=x@y.z", "http://my_nas/"):
             for mode in ("--open", "--link"):
                 link.tabs.clear()
@@ -1247,13 +1097,12 @@ def launcher_path_cases(tmp):
         started.clear()
         for code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "NOT_INSTALLED"):
             world["refuse"] = code
-            said.clear()
             ran.clear()
-            rc = ob.launch(["--open", "https://example.org/"])
-            check(f"unusable-open-{code}", rc == ob.UNUSABLE and len(said) == 1 and not ran and not started, (rc, said))
-            rc = ob.launch(["--link", "https://example.org/"])
-            check(f"unusable-link-{code}", rc == 0 and ran == [(["osyr", "browser", "open",
-                  "--target=https://example.org/", "--new-tab"], "cog")] and not started, (rc, ran))
+            for mode in ("--open", "--link"):
+                said.clear()
+                rc = ob.launch([mode, "https://example.org/"])
+                check(f"refused-{mode}-{code}", rc == 1 and said == ["refused for a reason"] and not ran and not started,
+                      (rc, said, ran))
     finally:
         for n, v in zip(names, kept):
             setattr(ob, n, v)
@@ -1282,7 +1131,6 @@ def main():
     launcher_cases(tmp)
     browser_cases(tmp)
     launcher_path_cases(tmp)
-    vault_reminder_cases(tmp)
     zones_cases()
     name_cases()
     policy_cases()

@@ -1347,7 +1347,7 @@ def other_browser_windows():
 def quiet_start():
     """A restore's start shows no notice; every other start shows what it showed."""
     names = ("installed", "condition", "profile_dir", "cache_dir", "foreign_files", "running", "say", "place",
-             "remind_at_launch", "memory_place")
+             "memory_place")
     real = {n: getattr(ob, n) for n in names}
 
     class Child:
@@ -1355,7 +1355,7 @@ def quiet_start():
 
         def wait(self, timeout=None):
             raise subprocess.TimeoutExpired("x", timeout)
-    for case in ("unsafe", "old", "vault", "foreign"):
+    for case in ("unsafe", "old", "foreign"):
         for restoring in (True, False):
             reset()
             told = []
@@ -1370,7 +1370,6 @@ def quiet_start():
             ob.foreign_files = lambda env=None: ["/x"] if case == "foreign" else []
             ob.running, ob.place = lambda *a, **k: None, lambda *a, **k: True
             ob.say = lambda *a, **k: told.append(a[1])
-            ob.remind_at_launch = lambda: told.append("vault") if case == "vault" else False
             os.environ.update({"WAYLAND_DISPLAY": "wayland-x", ob.DESKTOP_ENV: "3", ob.STAY_ENV: "1"})
             if restoring:
                 os.environ[ob.RESTORE_ENV] = "1"

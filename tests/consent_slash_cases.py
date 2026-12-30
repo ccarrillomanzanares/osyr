@@ -78,25 +78,5 @@ typed.clear()
 check("ask_yes-yes", reply("y", chat.ask_yes, "Go ahead?") is True and reply("nope", chat.ask_yes, "Go ahead?") is False
       and typed == [])
 
-# --- `browser engine firefox on|off`: there is no such setting any more (docs/FIREFOX-MAIN-PLAN.md, stage 3) ---
-# (the person's yes is now asked for each request and tab: tests/grant_cases.py)
-from osyr import falkencli  # noqa: E402
-asked = []
-
-
-def fake_input(prompt=""):
-    asked.append(prompt)
-    return "y"
-
-
-for words in (["firefox", "on"], ["firefox", "off"], ["firefox"], ["cog", "on"], ["--setting=firefox on"]):
-    builtins.input = fake_input
-    try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            r = chat.engine_request(["browser", "engine", *words], None)
-    finally:
-        builtins.input = real_input
-    check(f"engine-{words}-changes-nothing-and-asks-nothing", r == {"ok": True, "code": "OK", "data": {},
-          "say": falkencli.ENGINE_GONE} and asked == [], (r, asked))
 print("FAILED: " + ", ".join(FAILED) if FAILED else "all cases pass")
 sys.exit(1 if FAILED else 0)

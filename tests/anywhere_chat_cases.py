@@ -416,8 +416,7 @@ def chat_cases(chat):
     finally:
         front.still_there, front.classify, front.is_locked, front.screen_guard = real
     # browser tabs' probe fields never reach the model
-    stripped = chat.without_probe({"ok": True, "code": "OK", "data": {"tabs": [], "engine": "firefox",
-                                                                      "firefox": True, "looked_pid": 130}})
+    stripped = chat.without_probe({"ok": True, "code": "OK", "data": {"tabs": [], "looked_pid": 130}})
     check("front-probe-fields-stripped", stripped["data"] == {"tabs": []}, stripped)
     os.environ["FALKEN_STAY"] = "1"
     os.environ["FALKEN_FRONT"] = "1"

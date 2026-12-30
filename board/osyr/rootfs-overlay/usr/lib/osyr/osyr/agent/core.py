@@ -1133,8 +1133,6 @@ class Context:
 
 # --- A conversation ---------------------------------------------------------------
 
-# The first words of the shell guard's Firefox hint (shellguard.FIREFOX_HINT), as they are in a tool result
-SHELL_FIREFOX_MARK = shellguard.FIREFOX_HINT[:60]
 # What a page of OSYR Browser needs (browser_app.NEEDS_GRANT), and the capabilities of the browser that show or move a
 # page: for those the question about the tab is the question for a remote provider (ruling 7)
 NEEDS_GRANT = "NEEDS_GRANT"
@@ -2201,7 +2199,7 @@ class Agent:
             return None
         one = len(doubtful) == 1
         self.ui.say(f"  The assistant wrote {'this address' if one else 'these addresses'}; a page was read in "
-                    "Firefox in this conversation:" + "".join(f"\n  {url}" for url in doubtful))
+                    "the browser in this conversation:" + "".join(f"\n  {url}" for url in doubtful))
         answer, said = self.ui.ask("Let it be used?" if one else "Let them be used?")
         if answer == "no":
             return declined("using this address", said)
@@ -2221,7 +2219,7 @@ class Agent:
             "other": "you did not type its site:",
             "single": "its site is a word you typed, not the full name of a site:",
             "odd": "it is written in a way that does not show plainly which site it opens:",
-            "firefox": "a page was read in Firefox in this conversation:"}[why]
+            "firefox": "a page was read in the browser in this conversation:"}[why]
             + f"\n  {url}"
             + (f"\n  {also}" if also else "")
             + (f"\n  A yes also opens other pages of {self.origin_of(url).split('://', 1)[1].rsplit(':', 1)[0]}"
@@ -2347,7 +2345,7 @@ class Agent:
         D, R = self.ui.DIM, self.ui.RESET
         if space == "memory" and not sess.provider["local"]:
             return None
-        said = TAINTED_SAID if getattr(sess, "tainted", False) else "A page was read in Firefox in this conversation."
+        said = TAINTED_SAID if getattr(sess, "tainted", False) else "A page was read in the browser in this conversation."
         self.ui.say(f"{D}  {said}{R}")
         if space == "memory":
             self.ui.say(f"{D}  It wants to remember this in every later conversation:{R}\n  {kept}")
@@ -3561,7 +3559,7 @@ class Agent:
         # (outside content read in this turn (1.2): until the person's next typed message. A heard turn
         # starts tainted, as if it had read outside content: what would then ask asks)
         sess.tainted = bool(heard)
-        sess.read_outside = False   # (front and engine_request: refused once this turn read outside text)
+        sess.read_outside = False   # (front: refused once this turn read outside text)
         sess.changed = []     # what the applications changed in a tainted turn, told at its end (F.5)
         saved_grant = self.begin_grants(sess)
         home = (sess.provider, sess.ctx, sess.tools)

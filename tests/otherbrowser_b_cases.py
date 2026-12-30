@@ -725,7 +725,7 @@ def link_cases(world):
     check("docs event: the tab's page key", wait_for(lambda: link.answer({"op": "pages", "tab": "f12"})["pages"]
                                                      == [key], 3))
     check("docs event: other tabs have no pages", link.answer({"op": "pages", "tab": "f13"})["pages"] == [])
-    check("a cog tab name is not a Firefox tab", link.answer({"op": "pages", "tab": "t12"})["pages"] == [])
+    check("a name that is not a tab's of this browser has no pages", link.answer({"op": "pages", "tab": "t12"})["pages"] == [])
     out = link.answer({"op": "ask", "page": key, "req": {"op": "hello"}, "timeout": 5})
     check("ask hello through the host", out.get("ok") and out["answer"].get("url") == "https://evil.example/", out)
     out = world.control({"op": "ask", "page": key, "req": {"op": "read", "max": 2200, "items": 30}, "timeout": 5})
@@ -1505,7 +1505,7 @@ def opening_busy_cases(world):
     finally:
         bl.launcher_peer = saved
     check("person-open: the link is busy while it serves one, and not after", out == {"ok": True} and seen == [True]
-          and link.opening == 0 and link.last_busy > 0 and (bl.tabs() or not link.busy()), (out, seen))
+          and link.opening == 0 and link.last_busy > 0, (out, seen))
 
 
 def hello_deadline_cases(world):
@@ -1570,67 +1570,88 @@ def launcher_tie_cases(world):
               bl.firefox_args_ok(args, prog) is launcher_ok, launcher_ok)
 
 
-def exposed_unchanged_cases(world):
-    """With no host connected, the link answers byte for byte as the link before phase B (1da672aa), with a cog
-    tab and its pages: exposed in every case of Link.exposed, pages, ask, forget."""
+def no_host_cases(world):
+    """With no host connected: no pages, every request refused at once, and whether a filled site may be on the screen
+    is not known (null: who asks decides), never a "no"."""
+    bl, me = world.bl, os.getpid()
+    for label, origins, filled, want in (
+            ("nothing filled", [], set(), {"ok": True, "exposed": False}),
+            ("a site filled, the asker's list", ["https://bank.example"], set(), {"ok": True, "exposed": None}),
+            ("a site filled, the link's own list", [], {"https://bank.example"}, {"ok": True, "exposed": None})):
+        link = bl.Link()
+        ungate(bl, link)
+        link.filled = set(filled)
+        check(f"no host: exposed, {label}", link.answer({"op": "exposed", "origins": origins}) == want,
+              link.answer({"op": "exposed", "origins": origins}))
+        for tab in ("t1", "f1", ""):
+            check(f"no host: pages of {tab!r}, {label}", link.answer({"op": "pages", "tab": tab}) == {"ok": True, "pages": []})
+        for page in ("fx.1." + doc(1), f"{me}.1", ""):
+            out = link.answer({"op": "ask", "page": page, "req": {"op": "hello"}, "timeout": 1})
+            check(f"no host: a request to {page[:6]!r} is refused, {label}", out.get("ok") is False and out.get("error"), out)
+        check(f"no host: forget empties the link's list, {label}", link.answer({"op": "forget"}) == {"ok": True}
+              and link.answer({"op": "exposed", "origins": []}) == {"ok": True, "exposed": False})
+
+
+def lifetime_cases(world):
+    """The link's life (Link.busy): the browser that connected still runs, a yes of the person's, an opening; a browser
+    that ended, or a pid that is another process now, holds nothing."""
     bl = world.bl
-    old_src = subprocess.run(["git", "-C", ROOT, "show",
-                              "1da672aa:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py"],
-                             capture_output=True, check=True).stdout
-    old_path = os.path.join(world.tmp, "browser_link_before.py")
-    with open(old_path, "wb") as fh:
-        fh.write(old_src)
-    old = load("browser_link_before", old_path)
-    me = os.getpid()
-    tabs_path = os.path.join(bl.browser_dir(), "tabs.json")
+    link = bl.Link()
+    check("lifetime: a link nobody uses has nothing to live for", link.busy() is False)
+    link.grants[("r", 1)] = {"kind": "read", "origin": "https://a.example", "until": time.monotonic() + 60, "who": None}
+    check("lifetime: a grant holds it (a slow model between the yes and the read)", link.busy() is True)
+    link.grants[("r", 1)]["until"] = time.monotonic() - 1
+    link.sweep()
+    check("lifetime: a grant past its time does not", link.busy() is False and not link.grants, link.grants)
+    link.lists["r"] = {"until": time.monotonic() + 60, "who": None}
+    check("lifetime: a yes for the list of tabs holds it", link.busy() is True)
+    link.lists.clear()
+    child = subprocess.Popen(["sleep", "60"])
+    CHILDREN.append(child)
+    seen = bl.proc_stat(child.pid)[1]
+    link.browser = (child.pid, seen)
+    check("lifetime: the browser that connected runs, with no host now (between two): held", link.firefox() is None
+          and link.busy() is True)
+    link.browser = (child.pid, seen + 1)
+    check("lifetime: the same pid, another process: not held", link.busy() is False)
+    link.browser = (child.pid, seen)
+    child.kill()
+    check("lifetime: the browser ended, not even reaped by its parent: not held", wait_for(lambda: not link.busy(), 3))
+    child.wait(5)
+    check("lifetime: ... nor once it is gone", link.busy() is False)
 
-    def page(link, mod, behaviour):
-        a, b = socket.socketpair()
-        b.sendall(b'{"page": 7}\n')
-
-        def serve():
-            f = b.makefile("rwb")
-            for line in f:
-                if behaviour == "silent":
-                    continue
-                o = {"ok": True, "url": "https://bank.example/", "origin": "https://bank.example",
-                     "hidden": behaviour == "hidden", "shown": behaviour != "hidden", "stamp": 1, "title": "t"}
-                if behaviour == "other":
-                    o.update(url="https://other.example/", origin="https://other.example")
-                f.write(json.dumps(o).encode() + b"\n")
-                f.flush()
-        threading.Thread(target=serve, daemon=True).start()
-        link.page_came(a)
-        return b
-
-    scenarios = [("no tab, nothing filled", None, [], set()), ("no tab, a filled site", None, [], {"https://bank.example"}),
-                 ("a tab with no page", "none", ["https://bank.example"], set()),
-                 ("a page of the filled site", "shown", ["https://bank.example"], set()),
-                 ("a page of the filled site, the vault's list", "shown", [], {"https://bank.example"}),
-                 ("a page of another site", "other", ["https://bank.example"], set()),
-                 ("a page kept for back", "hidden", ["https://bank.example"], set()),
-                 ("a page that does not answer", "silent", ["https://bank.example"], set())]
-    for label, behaviour, origins, filled in scenarios:
-        outs = []
-        for mod in (old, bl):
-            with open(tabs_path, "w") as fh:
-                json.dump({"tabs": [{"id": "t1", "pid": me, "start": bl.proc_stat(me)[1]}] if behaviour else []}, fh)
-            link = mod.Link()
-            if mod is bl:
-                ungate(bl, link)
-            link.filled = set(filled)
-            ends = [page(link, mod, behaviour)] if behaviour not in (None, "none") else []
-            time.sleep(0.05)
-            res = [link.answer({"op": "exposed", "origins": origins}),
-                   link.answer({"op": "pages", "tab": "t1"}),
-                   link.answer({"op": "pages", "tab": "f1"}),
-                   link.answer({"op": "ask", "page": "fx.1." + doc(1), "req": {"op": "hello"}, "timeout": 1}),
-                   link.answer({"op": "forget"}), link.answer({"op": "exposed", "origins": []})]
-            outs.append(json.dumps(res).replace(str(me), "PID"))
-            for e in ends:
-                e.close()
-        check(f"no host: answers identical to the link before phase B: {label}", outs[0] == outs[1], outs)
-    os.unlink(tabs_path)
+    # the program itself, its idle time short: it stays while a browser with its host connected is there, whatever the
+    # requests, and ends by itself, its sockets gone, once that browser has
+    run = tempfile.mkdtemp(prefix="life-", dir=world.tmp)
+    code = ("import sys, os\nsys.dont_write_bytecode = True\nsys.path.insert(0, %r)\nimport browser_link as L\n"
+            "L.IDLE_END = 1.5\nreal = L.Link.__init__\n"
+            "def init(self):\n    real(self)\n    pid = int(os.environ['LIFE_PID'])\n"
+            "    self.browser = (pid, L.proc_stat(pid)[1]) if pid else None\n"
+            "L.Link.__init__ = init\nL.main()\n" % APP)
+    for label, with_browser in (("no browser", False), ("a browser that runs", True)):
+        for name in os.listdir(run):
+            shutil.rmtree(os.path.join(run, name), ignore_errors=True)
+        child = subprocess.Popen(["sleep", "60"])
+        CHILDREN.append(child)
+        env = dict(os.environ, XDG_RUNTIME_DIR=run, FALKEN_STATE=os.path.join(run, "state"),
+                   LIFE_PID=str(child.pid if with_browser else 0))
+        env.pop("SWAYSOCK", None)
+        p = subprocess.Popen([sys.executable, "-I", "-c", code], env=env, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        CHILDREN.append(p)
+        sock = os.path.join(run, "falken", "browser", "control.sock")
+        check(f"lifetime, the program, {label}: it listens", wait_for(lambda: os.path.exists(sock), 10),
+              p.stderr.read() if p.poll() is not None else "")
+        if with_browser:
+            time.sleep(4.5)
+            check("lifetime, the program: with a browser that runs, no request for three idle times: it stays",
+                  p.poll() is None and os.path.exists(sock))
+            child.kill()
+            child.wait(5)
+        check(f"lifetime, the program, {label}: it ends by itself, its sockets gone",
+              wait_for(lambda: p.poll() is not None, 10) and p.returncode == 0 and not os.path.exists(sock), p.poll())
+        child.kill()
+        child.wait(5)
 
 
 def framing_cases(world):
@@ -1669,15 +1690,9 @@ def framing_cases(world):
     check("no broken host is left as the link's host", wait_for(lambda: world.link.firefox() is None, 3))
 
 
-def link_unchanged_cases(bl):
-    """With phase B present and no extension, the link's other answers are what they were."""
+def link_rule_cases(bl):
     link = bl.Link()
-    check("unchanged: unknown request", link.answer({"op": "nope"}) == {"ok": False, "error": "unknown request"})
-    check("unchanged: pages of a cog tab with no pages", link.answer({"op": "pages", "tab": "t1"})
-          == {"ok": True, "pages": []})
-    check("unchanged: a cog page that is gone", link.answer({"op": "ask", "page": "123.1", "req": {}})["ok"] is False)
-    check("unchanged: exposed with no filled site", link.answer({"op": "exposed", "origins": []})
-          == {"ok": True, "exposed": False})
+    check("link: unknown request", link.answer({"op": "nope"}) == {"ok": False, "error": "unknown request"})
 
 
 # --- the vault's fill (docs/OTHER-BROWSER-PHASE-B.md 11): rules.js's checks, mirrored for the fake Firefox -----------
@@ -2838,9 +2853,10 @@ def main():
         replaced_program_cases(bl)
         xpi_cases(tmp)
         world = World(bl)
-        link_unchanged_cases(bl)
+        link_rule_cases(bl)
         launcher_tie_cases(world)
-        exposed_unchanged_cases(world)
+        no_host_cases(world)
+        lifetime_cases(world)
         hello_deadline_cases(world)
         opening_busy_cases(world)
         link_cases(world)

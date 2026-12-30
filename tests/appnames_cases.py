@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OSYR — the names people say for the Other browser ("Firefox"): osyr app run/list/stop, and the answer's words.
+"""OSYR — the names people say for the browser ("Firefox"): osyr app run/list/stop, and the answer's words.
 
 Usage: tests/appnames_cases.py     prints the cases that fail; exit code 1 if any.
 Real failure, 21 Dec 2026 (the first day of v0.69.0): "Abre Firefox" and "is Firefox installed?" found nothing, because
@@ -58,31 +58,31 @@ def said_text(*args):
 
 
 # Whatever the person says for it
-for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefox", "Mozilla", "firefox esr",
-             "Firefox-ESR-", "Mozilla Firefox ESR", "  firefox  ", "the other browser", "The Other Browser",
+for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefox", "Mozilla",
+             "Firefox-ESR-", "Mozilla Firefox ESR", "chrome", "Google Chrome", "the browser", "el navegador", "Navegador OSYR", "  firefox  ", "the other browser", "The Other Browser",
              "otro navegador", "el otro navegador", "Other browser", "other-browser"):
     if said in ("Firefox-ESR-",):
         continue   # (not a name: checked below)
     r = osyr("app", "run", said, "--wait", "1")
     check(f"opens-{said!r}", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
     t = said_text("app", "run", said, "--wait", "1")
-    if "irefox" in said or "ozilla" in said:
+    if "hrome" in said:
+        check(f"says-what-it-is-{said!r}", t.startswith("Chrome is OSYR Browser: it is open"), t)
+    elif "irefox" in said or "ozilla" in said:
         check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR Browser: it is open"), t)
 for said in ("OSYR Browser", "osyr-browser"):
     t = said_text("app", "run", said, "--wait", "1")
     check(f"own-name-as-before-{said}", t.startswith("OSYR Browser is open.") and "Firefox" not in t, t)
 
 # Not names for it
-for said in ("firefox beta", "firefox nightly", "chrome", "firefoxes", "mozilla thunderbird"):
+for said in ("firefox beta", "firefox nightly", "chromium", "firefoxes", "mozilla thunderbird"):
     r = osyr("app", "run", said, "--wait", "1")
     check(f"not-it-{said!r}", r.get("code") == "APP_NOT_FOUND", r)
-# ("the browser" is OSYR's own browser, never the Other browser: since the desktops work it says so, 22 Dec 2026)
-r = osyr("app", "run", "the browser", "--wait", "1")
-check("not-it-'the browser'", r.get("code") == "APP_BUILT_IN", r)
-
 # An exact id wins: the box's or the system's own Firefox is opened by its id
 r = osyr("app", "run", "firefox-esr", "--wait", "1")
 check("exact-id-wins", r.get("ok") and r["data"]["id"] == "firefox-esr" and "OSYR's" not in r.get("text", ""), r)
+r = osyr("app", "run", "Firefox ESR", "--wait", "1")
+check("exact-name-wins", r.get("ok") and r["data"]["id"] == "firefox-esr", r)
 r = osyr("app", "run", "firefox", "--wait", "1")
 check("firefox-is-still-the-other-browser", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
 
@@ -90,9 +90,11 @@ check("firefox-is-still-the-other-browser", r.get("ok") and r["data"]["id"] == "
 r = osyr("app", "list")
 listed = said_text("app", "list")
 line = next((x for x in listed.splitlines() if x.startswith("OSYR Browser")), "")
-check("list-line", line.startswith("OSYR Browser (osyr-browser) — Firefox"), listed)
+check("list-line", line.startswith("OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome"), listed)
 ob = next((a for a in r.get("data", {}).get("applications", []) if a["id"] == "osyr-browser"), {})
-check("list-data", ob.get("also_called") == "Firefox", r)
+check("list-data", ob.get("also_called") == "the browser, Firefox, Chrome", r)
+check("list-one-browser", not any(a["id"] == "browser" for a in r["data"].get("built_in", []))
+      and r["data"]["applications"][0]["id"] == "osyr-browser", r)
 check("list-others-unchanged", all("Firefox" not in x for x in listed.splitlines()
                                    if not x.startswith(("OSYR Browser", "Firefox ESR"))), listed)
 
@@ -107,7 +109,7 @@ def browser_line():
     return next((x for x in said_text("app", "list").splitlines() if x.startswith("OSYR Browser")), "")
 
 
-check("list-not-in-the-image", browser_line() == "OSYR Browser (osyr-browser) — Firefox", browser_line())
+check("list-not-in-the-image", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome", browser_line())
 ob = next((a for a in osyr("app", "list")["data"]["applications"] if a["id"] == "osyr-browser"), {})
 check("list-not-in-the-image-data", "state" not in ob and ob.get("running") is False, ob)
 os.makedirs(FF)
@@ -117,7 +119,7 @@ for name, text in (("osyr-browser", "#!/bin/sh\nexit 0\n"), ("osyr-browser-bin",
     with open(os.path.join(FF, name), "w") as f:
         f.write(text)
     os.chmod(os.path.join(FF, name), 0o755)
-check("list-installed", browser_line() == "OSYR Browser (osyr-browser) — Firefox, installed", browser_line())
+check("list-installed", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed", browser_line())
 # one that others could change is not called installed
 os.chmod(os.path.join(FF, "osyr-browser"), 0o777)
 line = browser_line()
@@ -132,7 +134,7 @@ check("75-is-a-failure-too", r.get("code") == "APP_FAILED", r)
 desktop("OSYR Browser", "osyr-browser", 'sh -c "echo refused >&2; exit 1"')
 r = osyr("app", "run", "Firefox", "--wait", "2")
 check("a-failure-is-a-failure", r.get("code") == "APP_FAILED", r)
-# Another program that exits 75 is a failure: only the Other browser's launcher uses it that way
+# Another program that exits 75 is a failure: only the browser's launcher uses it that way
 desktop("Image Viewer", "viewer", 'sh -c "exit 75"')
 r = osyr("app", "run", "viewer", "--wait", "2")
 check("75-of-another-program-is-a-failure", r.get("code") == "APP_FAILED", r)

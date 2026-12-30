@@ -1,23 +1,23 @@
-"""The browser, OSYR Browser: its launcher (/usr/lib/osyr/osyr-other-browser, Super+Shift+B, `osyr app run "Other
-browser"`), whether it is old (osyr update browser status|notice) and its closing at the end of a session.
+"""The browser, OSYR Browser: its launcher (/usr/lib/osyr/osyr-other-browser, Super+Shift+B, `osyr app run "OSYR
+Browser"`), whether it is old (osyr update browser status|notice) and its closing at the end of a session.
 
 What it is (developers' note): our own build of Mozilla's Firefox ESR source (browser-build/), shipped inside the
 image in /usr/lib/osyr-browser, root's and read-only, and updated only by an OSYR image update
-(docs/FIREFOX-MAIN-PLAN.md). Nothing is downloaded and no network is used here. Where it is in place it is "the
-browser" (the_browser).
+(docs/FIREFOX-MAIN-PLAN.md). Nothing is downloaded and no network is used here. It is OSYR's one browser. (This file and
+its paths say "other browser" from when OSYR had one of its own beside it, cog, until v0.77.0.)
 
 The launcher, every time:
 - refuses a program it cannot trust: /usr/lib/osyr-browser, every folder above it and its two programs must be
   root's, real (no links) and writable by nobody else;
 - runs it with the person's own profile in ~/.local/share/falken/other-browser (a folder the assistant's file
-  tools and box never see, like the Falken browser's), with --no-remote (no other program can hand it an address
+  tools and box never see), with --no-remote (no other program can hand it an address
   or a command through the session bus), on Wayland, with a cleaned environment (no debugging or automation
   variables, no preloaded libraries);
 - before it starts one: takes out of the profile the copy of OSYR's extension that the policy of v0.69.0 to
   v0.76.0 put there, and does not start on a profile last used by a newer major version (never --allow-downgrade);
-- opens it on workspace 2, the browser's (the first free one from 3 while a Falken browser window is there);
+- opens it on workspace 2, the browser's;
 - takes an address only from the person: started by the assistant (OSYR_CHAT_SESSION is set) it opens with no
-  address (phase A: the assistant may start it, never send it to a page);
+  address (the assistant opens addresses through the browser's link, with the person's grants, never here);
 - says when the version that runs is old (condition).
 """
 import calendar
@@ -43,14 +43,13 @@ BROWSER_DIR = "/usr/lib/osyr-browser"  # the one place of the program: inside th
 PROGRAM, PROGRAM_BIN = "osyr-browser", "osyr-browser-bin"   # the stub, and what it becomes
 RELEASE_FILE = "/usr/share/osyr/browser/release.json"   # version, source hash, recipe commit, Mozilla's signature date
 SESSION_ENV = "OSYR_CHAT_SESSION"      # set by osyr-chat for its tools (osyr/memory.py)
-DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # `osyr app run Other browser --desktop N`: the desktop its window goes to
+DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # `osyr app run OSYR Browser --desktop N`: the desktop its window goes to
                                             # (the launcher is the one placer of its window: app.run reads it after)
 STALE_DAYS = 35                        # signed by Mozilla longer ago than this: newer ESR releases should exist
 EXT_COPY = "falken-browser@osyr.org.xpi"   # (the copy the policy of v0.69.0 to v0.76.0 left in the profile)
 TAG = "other-browser"                  # the notices' tag
-BROWSER_DESKTOP = 2                    # the desktop of "the browser" (app.BROWSER_DESKTOP)
+BROWSER_DESKTOP = 2                    # the desktop of the browser
 NOT_HANDED = 4                         # `--open`: the running copy could not be given the address (the person was told)
-UNUSABLE = 5                           # `--open`: this copy cannot be used (said): the Falken browser instead
 STAY_ENV = "OSYR_OTHER_BROWSER_STAY"   # the quiet mode: the person's screen and focus are not moved
 RESTORE_ENV = "OSYR_OTHER_BROWSER_RESTORE"  # started by osyr/restore.py at login: no notice of any kind
 HAND_WAIT = 8.0                        # seconds the running copy's host is waited for
@@ -70,7 +69,7 @@ CODE_DIRS = ("native-messaging-hosts", "pkcs11-modules", "managed-storage", "ext
 
 def foreign_files(env=None):
     """What lies in the folders where the browser would find programs to start or load for an extension (and
-    extensions to side-load): in ~/.mozilla and in $XDG_CONFIG_HOME/mozilla (zones.BROWSER_CODE_DIRS). The other
+    extensions to side-load): in ~/.mozilla and in $XDG_CONFIG_HOME/mozilla (zones.BROWSER_CODE_DIRS). The
     browser ships none, so anything there was put by someone else. Returns their paths (at most 5)."""
     env = os.environ if env is None else env
     home = env.get("HOME") or os.path.expanduser("~")
@@ -298,131 +297,6 @@ def moved(args=None):
     return Result(False, "COMMAND_MOVED", text=MOVED)
 
 
-# --- The vault and the other browser: one switch, and a reminder of it (the owner's decision, 22 Dec 2026) ----------
-# The vault fills Firefox only while the assistant's use of Firefox (browser.engine.firefox) is on: no second switch.
-# So the person is told once, ever: the first time the other browser opens while a vault exists and the switch is
-# off, or, if that comes first, when a vault is made or imported while the other browser is installed and the switch is
-# off. A marker in ~/.local/state/osyr says it was shown; if it cannot be written (a full or read-only disk), a flag in
-# $XDG_RUNTIME_DIR keeps it to once a session, and with neither it is not shown. `osyr passwords status` says it too,
-# every time, while the switch is off and the other browser is installed.
-
-VAULT_REMINDER = ("Your password vault fills sign-in pages in OSYR Browser only while the assistant's "
-                  "use of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when "
-                  "you ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
-                  "browser engine firefox off). Without it, copy a password with: osyr passwords copy NAME.")
-VAULT_REMINDER_TAG = "vault-firefox"
-
-
-def reminder_marker():
-    d = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "osyr")
-    return os.path.join(d, "vault-firefox-reminded")
-
-
-def reminder_session_flag():
-    """The once-a-session flag, for when the marker cannot be written: in $XDG_RUNTIME_DIR (gone at logout), or None."""
-    run = os.environ.get("XDG_RUNTIME_DIR") or ""
-    return os.path.join(run, "osyr", "vault-firefox-reminded") if run.startswith("/") else None
-
-
-def reminded():
-    """The reminder was shown already: the marker (ever) or the session's flag."""
-    flag = reminder_session_flag()
-    return os.path.lexists(reminder_marker()) or bool(flag and os.path.lexists(flag))
-
-
-def firefox_setting_on():
-    """The person's switch browser.engine.firefox, read as the browser's link reads it (off when anything is wrong)."""
-    from . import falkencli
-    return falkencli.engine_firefox_on()
-
-
-def vault_exists():
-    try:
-        from .passwords import vault
-        return vault.exists()
-    except Exception:  # noqa: BLE001 (no vault that can be told: no reminder)
-        return False
-
-
-def is_installed():
-    try:
-        installed()
-        return True
-    except Exception:  # noqa: BLE001 (NOT_INSTALLED, an unsafe install: not one the vault could fill)
-        return False
-
-
-def looks_installed():
-    """A cheap look, for `osyr passwords status`: the browser's program is in the image (installed() checks more)."""
-    try:
-        st = os.lstat(os.path.join(base(), PROGRAM))
-        return stat.S_ISREG(st.st_mode) and st.st_uid == owner_uid()
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def the_browser():
-    """THE one decision of which browser "the browser" is (the owner, 25 Dec 2026): "firefox" when the image has it,
-    "cog" (the Falken browser, as before) otherwise. A cheap look: the launcher checks it before it starts anything,
-    and refuses a copy it cannot trust."""
-    return "firefox" if looks_installed() else "cog"
-
-
-def vault_reminder_line():
-    """The reminder for `osyr passwords status`, or None: the switch off (looked at first) and the other browser
-    installed (a cheap look)."""
-    if firefox_setting_on():
-        return None
-    return VAULT_REMINDER if looks_installed() else None
-
-
-def _mark(path):
-    try:
-        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(time.strftime("%Y-%m-%dT%H:%M:%S") + "\n")
-        return True
-    except OSError:
-        return False
-
-
-def show_vault_reminder():
-    """The reminder as a desktop notice (not a question), once: never when it was shown already (reminded), and only
-    after the marker, or failing that the session's flag, is written. True if shown."""
-    if reminded():
-        return False
-    flag = reminder_session_flag()
-    if not _mark(reminder_marker()) and not (flag and _mark(flag)):
-        trace("vault-reminder-unmarked")   # (neither could be written: not shown, or it would come every time)
-        return False
-    trace("vault-reminder")
-    try:
-        from . import notify
-        return bool(notify.send("OSYR passwords", VAULT_REMINDER, timeout_ms=0, replace=VAULT_REMINDER_TAG,
-                                app="OSYR passwords"))
-    except Exception:  # noqa: BLE001 (a notice is a help)
-        return False
-
-
-def remind_at_launch():
-    """The launcher, after the other browser opened: the reminder once, when a vault exists and the switch is off."""
-    if reminded() or not vault_exists() or firefox_setting_on():
-        return False
-    return show_vault_reminder()
-
-
-def vault_made():
-    """A vault was just made or filled by an import: the reminder now, once, when the other browser is installed and
-    the switch is off; otherwise it is left for the other browser's first opening."""
-    try:
-        if not reminded() and not firefox_setting_on() and is_installed():
-            return show_vault_reminder()
-    except OSError:
-        pass
-    return False
-
-
 def register(sub):
     p = sub.add_parser("browser", help="the browser: its version, and whether it is old")
     s = p.add_subparsers(dest="ob_action", required=True)
@@ -436,7 +310,7 @@ def register(sub):
 # --- the launcher ---------------------------------------------------------------------------------------------
 
 def check_address(url, environ):
-    """None, or Refused. An address must be a plain http(s) one; never from the assistant in phase A."""
+    """None, or Refused. An address must be a plain http(s) one; never from the assistant."""
     if url is None:
         return None
     if environ.get(SESSION_ENV):
@@ -466,7 +340,7 @@ def ascii_url(url):
 
 def hand_over(url):
     """The address to the copy that runs, as a new tab, through the extension and its host (the only way in: it is
-    started with --no-remote), whatever the person's setting browser.engine.firefox says: the link's "person-open",
+    started with --no-remote): the link's "person-open",
     which serves only this launcher started with that address, with --open, --link or neither. True when the browser
     made the tab."""
     try:
@@ -493,27 +367,6 @@ def not_handed():
     say(NAME, f"{NAME} is already open: type the address in its window.")
 
 
-def open_in_falken(url):
-    """Another program's link when this copy cannot be used: a tab of the Falken browser."""
-    try:
-        return subprocess.run(["osyr", "browser", "open", f"--target={url}", "--new-tab"], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
-                              env=dict(os.environ, OSYR_BROWSER_KEEP="cog")).returncode
-    except (OSError, subprocess.TimeoutExpired) as e:
-        trace("falken-failed", error=type(e).__name__)
-        return 1
-
-
-def unusable(mode, url):
-    """The launcher's answer when the copy cannot be used (the person was told why): 1; for `--open` UNUSABLE, so
-    that its caller opens the Falken browser; for `--link` that is done here."""
-    if mode == "--open":
-        return UNUSABLE
-    if mode == "--link" and url:
-        return open_in_falken(url)
-    return 1
-
-
 @contextlib.contextmanager
 def start_lock():
     """One launcher at a time looks for a running copy and starts one: two links at once would start two copies on
@@ -533,22 +386,6 @@ def start_lock():
     finally:
         if fd is not None:
             os.close(fd)
-
-
-def browser_desktop(app):
-    """The browser's desktop, or a free one while a window of the Falken browser is on it."""
-    try:
-        stack = [(json.loads(app.sway("-t", "get_tree") or ""), None)]
-    except (ValueError, TypeError):
-        return BROWSER_DESKTOP
-    while stack:
-        node, num = stack.pop()
-        if node.get("type") == "workspace":
-            num = node.get("num")
-        if num == BROWSER_DESKTOP and str(node.get("app_id") or "").startswith("falken-browser."):
-            return app.free_workspace()
-        stack += [(c, num) for c in (node.get("nodes") or []) + (node.get("floating_nodes") or [])]
-    return BROWSER_DESKTOP
 
 
 def kept_name(name):
@@ -836,7 +673,7 @@ def _ours(proc="/proc"):
 
 
 def quit_in_order(wait=QUIT_WAIT):
-    """The person's Firefox closed in an orderly way before their screen goes, so that its windows come back (see
+    """The person's browser closed in an orderly way before their screen goes, so that its windows come back (see
     above). Waits at most `wait` seconds. {"code": NOT_RUNNING | OK (it closed by itself) | TERMINATED (after SIGTERM)
     | STILL_RUNNING, "s": seconds}; traced (codes and counts) unless it was not running."""
     t0 = time.monotonic()
@@ -896,7 +733,7 @@ def quit_in_order(wait=QUIT_WAIT):
 
 
 def asked_desktop(environ):
-    """The desktop `osyr app run Other browser --desktop N` asked for (DESKTOP_ENV): its number, or its name when it
+    """The desktop `osyr app run OSYR Browser --desktop N` asked for (DESKTOP_ENV): its number, or its name when it
     is one a sway command may carry (osyr/desks.py NAME); None when not asked or not a desktop."""
     from . import desks
     said = str(environ.get(DESKTOP_ENV) or "").strip()
@@ -972,10 +809,9 @@ def memory_place():
 
 
 def launch(argv):
-    """The launcher's work. Exit codes: 0 open (or shown), 1 refused or failed, NOT_HANDED, UNUSABLE.
-    --open ADDRESS: the person's address from the Falken browser's entry points (browser_app.open_): NOT_HANDED when
-    the running copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop): a tab of
-    the Falken browser when the image does not have the browser.
+    """The launcher's work. Exit codes: 0 open (or shown), 1 refused or failed (the person was told), NOT_HANDED.
+    --open ADDRESS: the person's address from OSYR's own entry points (browser_app.open_): NOT_HANDED when the running
+    copy could not be given it. --link ADDRESS: a link of another program (osyr-link.desktop).
     --quit: closes it in order instead (quit_in_order: osyr-session, osyr-other-browser-quit@.service); 0, or 1 when it
     is still running."""
     if argv == ["--quit"]:
@@ -1004,10 +840,10 @@ def launch(argv):
                 raise
             if quiet:   # (a restore: nothing is said)
                 trace("not-installed-quiet")
-                return 1
-            if mode != "--link":   # (a link goes to the Falken browser with nothing said)
+            else:
+                trace("refused", code=e.code)
                 note(NAME, e.text)
-            return unusable(mode, url) if mode else 1
+            return 1
         c = condition(version)
         if c["state"] == "late" and not quiet:
             say(NAME, words(c), urgent=True)
@@ -1028,9 +864,9 @@ def launch(argv):
                 restoring = restores(profile)     # (before it starts: see restores)
                 # (asked for a desktop: `osyr app run` has shown it already, and the window goes there; else the
                 # browser's)
-                ws = asked_desktop(os.environ) or browser_desktop(app)
+                ws = asked_desktop(os.environ) or BROWSER_DESKTOP
                 with open(log_path(), "a", encoding="utf-8") as log:
-                    # (its place when memory runs out: a web browser's, like the Falken browser's tab on show, never
+                    # (its place when memory runs out: a web browser's, never
                     # the session's -100 that Super+Shift+B's sway exec would give it; its processes inherit it)
                     child = subprocess.Popen(command(program, profile, url), env=clean_env(os.environ),
                                              cwd=os.path.expanduser("~"), stdin=subprocess.DEVNULL, stdout=log,
@@ -1049,19 +885,14 @@ def launch(argv):
             trace("ended-at-once", code=child.returncode)
             note(NAME, f"{NAME} closed right after starting (exit {child.returncode}); the log is "
                       "~/.local/state/osyr/other-browser.log", urgent=True)
-            return unusable(mode, url)
+            return 1
         except subprocess.TimeoutExpired:
             pass
         if not place(child.pid, ws, restoring=restoring, stay=stay):
             trace("no-window", pid=child.pid)
-        if not quiet:
-            remind_at_launch()
         return 0
     except Refused as e:
         trace("refused", code=e.code)
         note(NAME, e.text, urgent=e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES",
                                              "OTHER_BROWSER_NEWER_PROFILE"))
-        if e.code in ("UNSAFE_INSTALL", "OTHER_BROWSER_FOREIGN_FILES", "OTHER_BROWSER_BAD_FOLDER",
-                      "OTHER_BROWSER_NEWER_PROFILE"):
-            return unusable(mode, url)
         return 1
