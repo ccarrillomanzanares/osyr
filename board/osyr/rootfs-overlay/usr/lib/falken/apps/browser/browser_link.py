@@ -1143,6 +1143,10 @@ class Link:
             if old is not None and old.alive() and (old.ff, old.ff_start) != (host.ff, host.ff_start):
                 old = False
             else:
+                if self.browser != (host.ff, host.ff_start):
+                    # (another browser than the one a request was let list the tabs of: that yes was for the tabs of
+                    # the one that ran then. The same browser's host connecting again keeps it; review of 30 Dec 2026)
+                    self.lists.clear()
                 self.host = host
                 self.browser = (host.ff, host.ff_start)
                 if old is not None:
