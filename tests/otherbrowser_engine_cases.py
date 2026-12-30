@@ -1579,7 +1579,7 @@ def vault_cases(env):
         tid = login_tab()
         out, err = fill(req={"op": "fill", "tab": "f999999"})
         check("vault B6: a tab asked about that is not the one on show: refused (PAGE_GONE), nothing asked",
-              err == ("PAGE_GONE", "The tab asked about is not the one on show in the other browser: nothing was "
+              err == ("PAGE_GONE", "The tab asked about is not the one on show in the browser: nothing was "
                                    "filled.") and not asked and not env.fox.fill_seen, err)
         out, err = fill(req={"op": "fill", "tab": "t1"})
         check("vault B6: a tab asked about that is no tab of the browser's: refused, nothing filled",

@@ -364,11 +364,12 @@ def traces_cases():
           "2026-12-07T10:00:00 falken.view crashed\nTraceback (most recent call last):\n"
           f'  File "/home/someone/{CANARY}/view.py", line 77, in draw\n    show({CANARY!r})\n'
           f"ValueError: {CANARY}\n")
-    write(os.path.join(fstate, "browser-engine.err"), f"WebKit: could not load https://{CANARY}.example/\n")
+    write(os.path.join(fstate, "browser-link.err"), f"link: could not load https://{CANARY}.example/\n")
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     write(os.path.join(fstate, "browser-link.log"),
-          json.dumps({"t": now, "event": "page_refused", "why": "no_hello"}) + "\n" +
-          json.dumps({"t": now, "event": "page_linked"}) + "\n" +
+          json.dumps({"t": now, "event": "engine_refused", "why": "no_hello"}) + "\n" +
+          json.dumps({"t": now, "event": "engine_linked"}) + "\n" +
+          json.dumps({"t": now, "event": "open_refused", "why": f"https://{CANARY}.example/"}) + "\n" +
           json.dumps({"t": now, "event": CANARY, "why": CANARY}) + "\n")
     write(os.path.join(fstate, "office.log"),
           json.dumps({"t": now, "pid": 7, "event": "ok", "step": "chart_png", "kind": "bar", "app": "slides",
@@ -407,9 +408,18 @@ def traces_cases():
     check("traces-bad-words-out", any(e["tool"] == "?" and e["code"] == "?" for e in log), log)
     errors = text.get("apps/errors.txt", "")
     check("traces-falken-view", "views: view.py:77 draw ; ValueError" in errors, errors)
-    check("traces-falken-engine", "browser-engine: 1 line(s) of error output" in errors, errors)
+    check("traces-falken-link", "browser-link: 1 line(s) of error output" in errors, errors)
     link = text.get("apps/browser-link.txt", "")
-    check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
+    check("traces-browser-link", "engine_refused (no_hello): 1" in link and "engine_linked: 1" in link
+          and "open_refused: 1" in link, link)
+    # (the report counts every event the link writes: its EVENTS)
+    src = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps", "browser",
+                            "browser_link.py"), encoding="utf-8").read()
+    events = set(re.findall(r'"([a-z_]+)"', re.search(r"^EVENTS = \{(.*?)\}", src, re.M | re.S).group(1)))
+    diag_src = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "osyr", "osyr",
+                                 "appsdiag.py"), encoding="utf-8").read()
+    kept = set(re.findall(r'"([a-z_]+)"', re.search(r"^LINK_EVENTS = \{(.*?)\}", diag_src, re.M | re.S).group(1)))
+    check("traces-browser-link-events", events and kept == events, events ^ kept)
     dls = text.get("apps/browser-downloads.txt", "")
     check("traces-browser-download", "done OK s=0.4 kb=12 status=200 kind=pdf" in dls and "refused TOO_BIG s=0.1" in dls
           and "failed ?" in dls and "browser-download.log" not in text, dls)

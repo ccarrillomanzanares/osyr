@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
-"""OSYR — opens the other browser (osyr/other_browser.py says what it checks first). Super+Shift+B, the menu's
-"Other browser", or `osyr app run "Other browser" [address]`.
+"""OSYR — opens OSYR Browser (osyr/other_browser.py says what it checks first). Super+Shift+B, the menu's
+"OSYR Browser", or `osyr app run "OSYR Browser" [address]`.
 
     osyr-other-browser [address]
 """

@@ -1,5 +1,5 @@
 [Unit]
-Description=OSYR: close the other browser of user %i in order when the computer stops
+Description=OSYR: close the browser of user %i in order when the computer stops
 Documentation=file:/usr/lib/osyr/osyr/other_browser.py
 # At a power-off or a restart, however it was asked for (the power key, `systemctl poweroff`, an update), systemd sends
 # SIGTERM to sway and Firefox together: Firefox then dies without writing its open windows down. This unit is stopped

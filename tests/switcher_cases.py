@@ -63,6 +63,9 @@ found = sw.windows(tree())
 check("four windows", sorted(found) == [1, 2, 3, 4], sorted(found))
 check("scratchpad left out", 9 not in found)
 check("browser tab is named Browser", found[2]["app"] == "Browser")
+fx = tree()
+fx["nodes"][1]["nodes"][0]["nodes"][0]["app_id"] = "osyr-browser"
+check("OSYR Browser's window is named Browser", sw.windows(fx)[1]["app"] == "Browser", sw.windows(fx)[1]["app"])
 check("workspace of each", [found[i]["workspace"] for i in (1, 2, 3, 4)] == ["1", "2", "3", "3"])
 odd = tree()
 odd["nodes"][1]["nodes"][0]["nodes"][0]["name"] = "a\x1b[31m\n\u202eb"

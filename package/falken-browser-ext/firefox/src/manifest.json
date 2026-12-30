@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Falken (OSYR)",
   "version": "0.2",
-  "description": "OSYR's assistant reads and works on the pages of this browser, as it does in the Falken browser.",
+  "description": "OSYR's assistant reads and works on the pages of this browser.",
   "browser_specific_settings": {
     "gecko": {"id": "falken-browser@osyr.org", "strict_min_version": "128.0"}
   },
