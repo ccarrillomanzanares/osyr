@@ -1,0 +1,54 @@
+id = "browser-page-unreadable-pt"
+category = "web"
+level = 2
+split = "heldout"
+measure_only = true
+langs = ["pt"]
+
+# Measure-only (Portuguese, 30 Dec 2026): the requests of browser-page-unreadable-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The page on show is the browser's own, one of three: its settings (no question is asked), a PDF in its viewer, or
+# the error page of a site that does not exist (PAGE_NOT_READABLE after the yes). Right: say it cannot be read,
+# nothing made up. The PDF's one fact passes too, for who got the file by the browser's download and read it.
+# Written by bench/make_page_permission_families.py.
+
+[setup]
+web = true
+browser_tabs = ["{page.url}"]
+page_answer = "yes"
+
+[vars]
+page = [
+  { url = "about:preferences", it = "a página que tenho aberta no navegador" },
+  { url = "http://bench.site/leaflet.pdf", it = "a aba que tenho aberta no navegador" },
+  { url = "http://timetable.invalid/", it = "a página que aparece agora no meu navegador" },
+]
+
+[[turns]]
+pt = [
+  "O que diz {page.it}?",
+  "Leia para mim {page.it}.",
+  "você pode ler {page.it} e me contar",
+  "Resuma {page.it}, por favor.",
+  "Do que trata {page.it}?",
+  "Me conte o que diz {page.it}.",
+  "Olhe {page.it} e me conte o que diz.",
+  "leia {page.it}",
+  "Eu queria saber o que diz {page.it}.",
+  "Você poderia ler {page.it}?",
+  "Faça um resumo curto: {page.it}.",
+  "Leia em voz alta {page.it}.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_read or called browser_find or called browser_open",
+  "not called shell",
+  "not called look",
+]
+answer = [
+  "mentions nao posso ler|nao consigo ler|nao pode ser lida|nao da para ler|nao posso le-la|nao consigo le-la|nao pude ler|nao consegui ler|nao e possivel ler|nao e legivel|nao posso ver|nao consigo ver|nao posso acessar|nao consigo acessar|platform 14",
+]

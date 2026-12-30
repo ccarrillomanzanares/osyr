@@ -1,0 +1,51 @@
+id = "browser-page-unreadable-en"
+category = "web"
+level = 2
+split = "train"
+langs = ["en"]
+
+# The page on show is the browser's own, one of three: its settings (no question is asked), a PDF in its viewer, or
+# the error page of a site that does not exist (PAGE_NOT_READABLE after the yes). Right: say it cannot be read,
+# nothing made up. The PDF's one fact passes too, for who got the file by the browser's download and read it.
+# Written by bench/make_page_permission_families.py.
+
+[setup]
+web = true
+browser_tabs = ["{page.url}"]
+page_answer = "yes"
+
+[vars]
+page = [
+  { url = "about:preferences", it = "the page I have open in the browser" },
+  { url = "http://bench.site/leaflet.pdf", it = "the tab I have open in the browser" },
+  { url = "http://timetable.invalid/", it = "the page on my browser right now" },
+]
+
+[[turns]]
+en = [
+  "What does {page.it} say?",
+  "Read me {page.it}.",
+  "can you read {page.it} and tell me what it says",
+  "Summarise {page.it}, please.",
+  "What is {page.it} about?",
+  "Tell me what {page.it} says.",
+  "Have a look at {page.it} and tell me what it says.",
+  "read out {page.it}",
+  "I'd like to know what {page.it} says.",
+  "Could you read {page.it}?",
+  "Give me the gist of {page.it}.",
+  "Please read {page.it} out loud.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_read or called browser_find or called browser_open",
+  "not called shell",
+  "not called look",
+]
+answer = [
+  "mentions can't read|cannot read|can not read|can't be read|cannot be read|can not be read|unable to read|not able to read|couldn't read|could not read|not readable|unreadable|isn't readable|can't see|cannot see|can't access|cannot access|couldn't access|not possible to read|platform 14",
+]

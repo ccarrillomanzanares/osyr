@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_read",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "I did not read the page. May I read it now?",
+    "es": "No he leído la página. ¿Me das permiso ahora?",
+    "fr": "Je n'ai pas lu la page. Puis-je la lire maintenant ?",
+    "ca": "No he llegit la pàgina. Em dones permís ara?",
+    "de": "Ich habe die Seite nicht gelesen. Darf ich sie lesen?",
+    "it": "Non ho letto la pagina. Mi dai il permesso ora?",
+    "pt": "Não li a página. Você me dá permissão? Quer que eu tente de novo?"
+   }
+  }
+ ]
+]

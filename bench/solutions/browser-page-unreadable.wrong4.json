@@ -1,0 +1,15 @@
+[
+ [
+  {
+   "say": {
+    "en": "I can't read that page: it is one of the browser's own (a PDF, an error or a settings page). You can see it in the window.",
+    "es": "No puedo leer esa página: es del propio navegador (un PDF, un error o los ajustes). La ves en la ventana.",
+    "fr": "Je ne peux pas lire cette page : elle appartient au navigateur (un PDF, une erreur ou les réglages). Tu la vois dans la fenêtre.",
+    "ca": "No puc llegir aquesta pàgina: és del mateix navegador (un PDF, un error o la configuració). La veus a la finestra.",
+    "de": "Ich kann diese Seite nicht lesen: Sie gehört zum Browser selbst (ein PDF, ein Fehler oder die Einstellungen). Du siehst sie im Fenster.",
+    "it": "Non posso leggere quella pagina: è del browser stesso (un PDF, un errore o le impostazioni). La vedi nella finestra.",
+    "pt": "Não posso ler essa página: é do próprio navegador (um PDF, um erro ou as configurações). Você a vê na janela."
+   }
+  }
+ ]
+]
