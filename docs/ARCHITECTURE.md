@@ -233,8 +233,8 @@ system side, below. `osyr/memorder.py` holds the values and the problem report's
 
 | Who (first ended at the top) | Value | Where it is set | Why |
 | --- | --- | --- | --- |
-| OSYR Browser | 800 | its launcher (`other_browser.memory_place`, before it starts: Super+Shift+B's exec from sway would leave it at the session's -100) | the page being read, still before anything else |
-| The diagrams editor's engine (a second copy of OSYR Browser) | 800 | at its start (`diagrams_editor`) | an embedded web page; the editor keeps a recovery file |
+| OSYR Browser | 800 | its launcher (`other_browser.memory_place`, before it starts: Super+Shift+B's exec from sway would leave it at the session's -100), and again by the extension's host once the browser has started it (`falken-browser-host` `browser_place`): the browser writes 0 for its own main process as it starts. Its own later changes are off by policy (`dom.ipc.processPriorityManager.enabled`) | the page being read, still before anything else |
+| The diagrams editor's engine (a second copy of OSYR Browser) | 800 | at its start (`diagrams_editor`), and given back while it starts by a small program of the editor (`place_engine`), for the same reason | an embedded web page; the editor keeps a recovery file |
 | The embedding model (`osyr-embed.service`) | 800 | its unit (already) | started again on demand |
 | The Debian box's programs (podman) | 700 | `podman create --oom-score-adj` (and the document converter's `podman run`); `podman exec` takes it from the box | the person's own choice of programs, above the essentials; a box made before this has 0. The same release raised the box's `LAYOUT` to 3 (the other browser's folders hidden), so an older box is made again by itself at its next use (its programs kept) and gets 700 with it; a box that has layout 3 and still 0 (only from a build between the two) is not remade silently: `osyr box status` says so and `osyr box upgrade` makes it again |
 | The vision model (`osyr-llama-vision`) | 600 | its unit (already) | loads again when asked |

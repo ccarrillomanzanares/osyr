@@ -204,6 +204,41 @@ def drawio_dir():
 
 
 ENGINE_OOM_ADJ = 800   # the engine's place when memory runs out (OSYR's osyr/memorder.py: web pages go first)
+# The browser writes 0 for its own main process as it starts, whatever it was given, and its first processes take
+# that (seen on image 7, 30 Dec 2026): a small program of its own, started before this helper closes the files to
+# itself, gives the place back to every process of this person whose program is in the browser's folder, a few times
+# while the engine starts, and ends. (The person's own browser gets it from the extension's host, which the editor's
+# copy does not run. Only ever raised; the browser's own later changes are off by policy.)
+ENGINE_PLACE_AT = (3, 7, 20, 30, 60, 120)   # seconds between its passes (the last one four minutes after the start)
+ENGINE_PLACER = r"""
+import os, sys, time
+base, place = sys.argv[1] + "/", int(sys.argv[2])
+for wait in sys.argv[3:]:
+    time.sleep(float(wait))
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            if os.stat("/proc/" + name).st_uid != os.getuid() or not os.readlink("/proc/" + name + "/exe").startswith(base):
+                continue
+            with open("/proc/" + name + "/oom_score_adj") as fh:
+                if int(fh.read().strip()) >= place:
+                    continue
+            with open("/proc/" + name + "/oom_score_adj", "w") as fh:
+                fh.write(str(place))
+        except (OSError, ValueError):
+            pass
+"""
+
+
+def place_engine():
+    """Starts the program that gives the engine's processes their place back (ENGINE_PLACER). Never fails the editor."""
+    try:
+        subprocess.Popen([sys.executable, "-I", "-B", "-c", ENGINE_PLACER, BROWSER_DIR, str(ENGINE_OOM_ADJ),
+                          *map(str, ENGINE_PLACE_AT)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, cwd="/", env={"PATH": "/usr/bin:/bin"})
+    except (OSError, subprocess.SubprocessError) as e:
+        log(f"the engine's place when memory runs out was not given back ({type(e).__name__})")
 
 
 def trusted_browser(program):
@@ -1292,6 +1327,7 @@ def run(pid, lib):
         if err is not None:
             os.close(err)
     keep_alive = reaper(proc.pid)
+    place_engine()   # (before confine: under it nothing in /proc can be written)
     for k in ("SWAYSOCK", "I3SOCK", "DBUS_SESSION_BUS_ADDRESS", "WAYLAND_DISPLAY"):
         os.environ.pop(k, None)
     put(app_id=app_id, engine=proc.pid, workspace=ws, engine_net_confined=landlock_abi() >= 4)

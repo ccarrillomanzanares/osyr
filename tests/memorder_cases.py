@@ -97,6 +97,12 @@ def units():
           and M.BOX == 700)
     dia = read("board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py")
     check("the diagrams editor's engine at 800", "ENGINE_OOM_ADJ = 800" in dia and "fh.write(str(ENGINE_OOM_ADJ))" in dia)
+    check("and it is given back while the engine starts, before the editor closes the files to itself",
+          dia.index("    place_engine()") < dia.index("        abi = confine([d for d in")
+          and "str(ENGINE_OOM_ADJ)" in dia.split("def place_engine():")[1].split("\ndef ")[0])
+    host = read("board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host")
+    check("the browser's place is given back by the extension's host, at the same value",
+          f"BROWSER_PLACE = {M.TAB_SHOWN} " in host and "    placed = browser_place(os.getppid())\n" in host)
     check("the order of the table", M.TAB_SHOWN >= M.ENGINE > M.BOX > 600 > 500 > M.USER_SERVICES > 0
           > M.SESSION > M.LOCKER)
 

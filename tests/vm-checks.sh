@@ -4749,6 +4749,11 @@ while s:
             && other=$(echo "$mine" | awk -v p="127.0.0.1:$port" '$5 != p') && ulp=$(grep -E "$pids" /tmp/diaged-udp; true) \
             && [ -z "$other$ulp" ] && pass "diaged-$1-talks-to-the-helper-only" \
             || fail "diaged-$1-talks-to-the-helper-only" "port $port, lines $(wc -l < /tmp/diaged-tcp): $(echo "$mine" | head -n 5 | tr '\n' ' ') $(grep -E "$pids" /tmp/diaged-udp | head -n 3 | tr '\n' ' ')"
+        # its place when memory runs out: the browser writes 0 for itself as it starts; the editor gives 800 back
+        i=0; while [ $i -lt 50 ] && [ "$(cat "/proc/$pid/oom_score_adj" 2>/dev/null)" != 800 ]; do sleep 3; i=$((i + 1)); done
+        deall=$(for p in $pid $kids; do cat "/proc/$p/oom_score_adj" 2>/dev/null; done | sort -n | uniq -c | awk '{print $2 "x" $1}' | tr '\n' ' ')
+        [ "$(cat "/proc/$pid/oom_score_adj" 2>/dev/null)" = 800 ] && pass "diaged-$1-memory-place" || fail "diaged-$1-memory-place" "value x count: $deall"
+        echo "INFO diaged-$1 memory place after $((i * 3)) s more, value x count: $deall"
         swaymsg "[app_id=\"$app\"] focus" >/dev/null; sleep 5
         wtype -M ctrl -k a -m ctrl; sleep 1; wtype -k Right -k Right -k Right; sleep 2; wtype -M ctrl -k s -m ctrl; sleep 5
         i=0; while [ $i -lt 30 ] && ! [ "$(deget saves)" -ge 1 ] 2>/dev/null; do sleep 2; i=$((i + 1)); done
