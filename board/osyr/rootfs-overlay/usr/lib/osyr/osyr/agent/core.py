@@ -2201,7 +2201,7 @@ class Agent:
             return None
         one = len(doubtful) == 1
         self.ui.say(f"  The assistant wrote {'this address' if one else 'these addresses'}; a page was read in "
-                    "Firefox in this conversation:" + "".join(f"\n  {url}" for url in doubtful))
+                    "the browser in this conversation:" + "".join(f"\n  {url}" for url in doubtful))
         answer, said = self.ui.ask("Let it be used?" if one else "Let them be used?")
         if answer == "no":
             return declined("using this address", said)
@@ -2221,7 +2221,7 @@ class Agent:
             "other": "you did not type its site:",
             "single": "its site is a word you typed, not the full name of a site:",
             "odd": "it is written in a way that does not show plainly which site it opens:",
-            "firefox": "a page was read in Firefox in this conversation:"}[why]
+            "firefox": "a page was read in the browser in this conversation:"}[why]
             + f"\n  {url}"
             + (f"\n  {also}" if also else "")
             + (f"\n  A yes also opens other pages of {self.origin_of(url).split('://', 1)[1].rsplit(':', 1)[0]}"
@@ -2347,7 +2347,7 @@ class Agent:
         D, R = self.ui.DIM, self.ui.RESET
         if space == "memory" and not sess.provider["local"]:
             return None
-        said = TAINTED_SAID if getattr(sess, "tainted", False) else "A page was read in Firefox in this conversation."
+        said = TAINTED_SAID if getattr(sess, "tainted", False) else "A page was read in the browser in this conversation."
         self.ui.say(f"{D}  {said}{R}")
         if space == "memory":
             self.ui.say(f"{D}  It wants to remember this in every later conversation:{R}\n  {kept}")

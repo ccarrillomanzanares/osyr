@@ -173,22 +173,6 @@ def med4_cases(chat):
           and sess.front_line == "[not looked at: this request already read outside text]", chat.AGENT.ui.said)
     check("med4-front-traced-code", any(e == "tool" and kw.get("code") == "FRONT_AFTER_OUTSIDE" for e, kw in logged),
           logged)
-    # LOW c: the engine question, refused after outside text also in a heard turn
-    real_heard = chat.AGENT.heard
-    chat.AGENT.heard = True
-    asked = []
-    real = (chat.can_ask, chat.ask_yes, chat.falkencli.engine_firefox_on)
-    chat.can_ask = lambda: True
-    chat.ask_yes = lambda q: asked.append(q) or False
-    chat.falkencli.engine_firefox_on = lambda: False
-    try:
-        sess = types.SimpleNamespace(tainted=True, read_outside=False, provider={"local": True})
-        with contextlib.redirect_stdout(io.StringIO()):
-            res = chat.engine_request(["browser", "engine", "firefox", "on"], sess)
-        check("lowc-engine-nothing-asked", not asked and res.get("say") == chat.falkencli.ENGINE_GONE, res)
-    finally:
-        chat.AGENT.heard = real_heard
-        chat.can_ask, chat.ask_yes, chat.falkencli.engine_firefox_on = real
 
 
 # --- MED5: /stop and /talk off from the prompt ----------------------------------------------------------------------

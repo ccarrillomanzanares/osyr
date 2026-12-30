@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""OSYR — `osyr browser engine`: the person's old switch for the other browser is gone (docs/FIREFOX-MAIN-PLAN.md,
-stage 3). It shows, changes nothing and writes nothing; which browser the tools use follows what the image has.
+"""OSYR — is OSYR Browser in the image (browser_link.firefox_on), and `osyr browser engine`, the person's old switch
+between two browsers, is gone (docs/FIREFOX-MAIN-PLAN.md, stages 3 and 5): an unknown command, for anyone.
 
 Usage: tests/browser_engine_cmd_cases.py     prints the cases that fail; exit code 1 if any.
 """
@@ -19,7 +19,6 @@ sys.path.insert(0, os.path.join(OVERLAY, "lib", "falken", "apps", "browser"))
 os.environ.pop("XDG_RUNTIME_DIR", None)
 home = tempfile.mkdtemp(prefix="osyr-engcmd-")
 os.environ["HOME"] = home
-import browser_app as B  # noqa: E402
 import browser_link as L  # noqa: E402
 from osyr import falkencli  # noqa: E402
 
@@ -46,24 +45,21 @@ os.chmod(os.path.join(base, L.FIREFOX_PROGRAM), 0o755)
 check("the browser in the image: there, whatever any old setting file says", L.firefox_on() is True)
 os.chmod(os.path.join(base, L.FIREFOX_PROGRAM), 0o777)
 check("a program anyone can write is not the image's", L.firefox_on() is False)
-for words in (None, "firefox on", "firefox off", "Firefox ON"):
-    r = B.engine(words).as_dict()
-    check(f"engine {words!r}: ok, and it only says so", r.get("ok") and B.ENGINE_GONE_TEXT in r["say"], r)
-for bad in ("firefox", "cog on", "on"):
-    check(f"'{bad}' is a usage error", B.engine(bad).as_dict().get("code") == "USAGE")
-check("nothing was written in the person's home", not os.path.exists(os.path.join(home, ".local", "share", "falken")))
-check("there is no setting's reader or writer left", not hasattr(L, "engine_conf_path") and not hasattr(B, "engine_set")
-      and not hasattr(falkencli, "engine_set_firefox"))
-
 env = dict(os.environ, PYTHONPATH=os.path.join(OVERLAY, "lib", "osyr"),
            FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"))
 p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "browser", "engine", "firefox", "on", "--json"],
                    capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
-check("a program's `engine firefox on` changes nothing", '"ok": true' in p.stdout
-      and not os.path.exists(os.path.join(home, ".local", "share", "falken", "browser", "engine.conf")), p.stdout[-300:])
-src = open(os.path.join(OVERLAY, "bin", "osyr-chat")).read()
-check("osyr-chat sends 'browser engine <words>' to engine_request",
-      'words[:2] == ["browser", "engine"] and len(args) > 2:' in src and "return engine_request(args, sess)" in src)
+check("`engine firefox on` is not a command", '"ok": true' not in p.stdout and p.returncode != 0,
+      (p.returncode, p.stdout[-300:], p.stderr[-300:]))
+p2 = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", "browser", "nosuchthing", "--json"],
+                    capture_output=True, text=True, timeout=60, env=env, stdin=subprocess.DEVNULL)
+check("... like any other word that is none", p.returncode == p2.returncode, (p.returncode, p2.returncode))
+check("nothing was written in the person's home", not os.path.exists(os.path.join(home, ".local", "share", "falken",
+      "browser", "engine.conf")))
+with open(os.path.join(OVERLAY, "bin", "osyr-chat"), encoding="utf-8") as fh:
+    src = fh.read()
+check("the chat neither offers it nor treats it apart", "browser engine" not in src and "engine_request" not in src)
+check("no reader or writer of it is left", not hasattr(L, "engine_conf_path") and not hasattr(falkencli, "engine_firefox_on"))
 
 print(f"{TOTAL[0] - len(FAILED)}/{TOTAL[0]} cases pass")
 sys.exit(1 if FAILED else 0)

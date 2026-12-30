@@ -420,11 +420,6 @@ PERSON_ONLY = {("browser", "history_clear"): "The user clears the browsing histo
                                              "history_pause in a terminal."}
 
 
-# (`browser engine firefox on|off`: there is no such setting any more)
-ENGINE_GONE = ("There is no such setting any more: OSYR has one browser, OSYR Browser. The user is asked before the "
-               "assistant reads or acts in a page. Nothing changed.")
-
-
 def grant_fds():
     """falken/mcp.py grant_fds, for the programs the chat starts itself."""
     try:
@@ -442,14 +437,6 @@ def browser_module(name):
         if folder not in sys.path:
             sys.path.insert(0, folder)
     return importlib.import_module(name)
-
-
-def engine_firefox_on():
-    """The person's setting browser.engine.firefox, read as the browser's link reads it (off when anything is wrong)."""
-    try:
-        return browser_module("browser_link").firefox_on() is True
-    except Exception:  # noqa: BLE001 (a setting that cannot be read is off)
-        return False
 
 
 def mail_account(manifest, as_json):

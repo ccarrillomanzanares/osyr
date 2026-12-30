@@ -347,7 +347,6 @@ def ticket_file(rid):
 real_control = B.control
 B.control = control
 B.firefox_on = lambda: True
-B.firefox_is_browser = lambda: True
 B.firefox_running = lambda: True
 B.ensure_link = lambda: None
 os.environ.update(OSYR_CHAT_SESSION="chat.json", FALKEN_GRANT_FD=str(ticket_file(RID)))
@@ -528,51 +527,14 @@ check("a tab that is not a web page: its own answer, nothing asked", out["code"]
 chat.end_grants(sess, saved)
 B.control = real_control
 
-# --- cog, where the image has no browser: the same rule ---
-class CogPage:
-    def __init__(self, key, url):
-        self.key, self.url, self.owed = key, url, 0
-
-    def alive(self):
-        return True
-
-    def tab(self, cogs):
-        return "t1"
-
-    def ask(self, req, timeout):
-        return {"ok": True, "url": self.url, "origin": L.page_origin({"url": self.url}), "hidden": False}
-
-
+# --- a tab id that is not the browser's (the old browser's "t1"): nothing is there, and nothing can be granted for it ---
 reset()
-os.makedirs(L.browser_dir(), exist_ok=True)
-with open(os.path.join(L.browser_dir(), "tabs.json"), "w") as fh:
-    fh.write('{"current": "t1", "tabs": []}')
-real_tabs, L.tabs, L.firefox_on = L.tabs, lambda: {1: "t1"}, lambda: False
-cog = CogPage("1.1", A + "/c")
-link.pages = {"1.1": cog}
-
-
-def cog_ask(op, rid=RID):
-    return ask({"op": "ask", "page": "1.1", "req": {"op": op}}, rid)
-
-
-check("cog, no grant: pages and every page request refused", refused(ask({"op": "pages", "tab": "t1"}))
-      and all(refused(cog_ask(op)) for op in ("read", "press", "login", "autofill")))
-check("cog: a ping for no tab is answered", ask({"op": "pages", "tab": ""}) == {"ok": True, "pages": []})
-check("cog: tabinfo", link.answer({"op": "tabinfo"}, ME_CHAT) == {"ok": True, "tab": "t1", "origin": A, "count": 1})
-check("cog: a read grant", allow_t := link.answer({"op": "grant", "request": RID, "kind": "read", "tab": "t1",
-      "origin": A}, ME_CHAT) == {"ok": True})
-check("cog: read served, press refused", cog_ask("read").get("ok") is True and refused(cog_ask("press"))
-      and ask({"op": "pages", "tab": "t1"}).get("pages") == ["1.1"])
-check("cog: another request is not covered", refused(cog_ask("read", OTHER)))
-cog.url = BB + "/x"
-check("cog: the page moved to another origin: refused, the grant gone", refused(cog_ask("read")) and not link.grants)
-WHO[0] = "vault"
-check("cog: the vault fills with no grant and reads nothing", cog_ask("autofill", None).get("ok") is True
-      and refused(cog_ask("read", None)) and not link.grants)
-WHO[0] = "assistant"
-L.tabs, L.firefox_on = real_tabs, lambda: True
-link.pages = {}
+check("pages of no tab, or of a tab that is not the browser's: answered, none (the application's ping)",
+      all(ask({"op": "pages", "tab": t}) == {"ok": True, "pages": []} for t in ("", "t1")))
+check("a page that is not the browser's: refused, nothing sent", all(ask({"op": "ask", "page": "1.1",
+      "req": {"op": op}}).get("ok") is not True for op in ("read", "press", "login", "autofill")) and not host.seen)
+check("no grant for such a tab", link.answer({"op": "grant", "request": RID, "kind": "act", "tab": "t1",
+      "origin": A}, ME_CHAT).get("ok") is not True and not link.grants)
 
 # --- News and Maps open with the same rule: their page is under data.page ---
 reset()

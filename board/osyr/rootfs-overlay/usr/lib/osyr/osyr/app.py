@@ -84,31 +84,39 @@ def binary(app):
 
 # The browser (OSYR Browser) is built from Mozilla's Firefox ESR, but nothing in OSYR says that name (the owner's choice), so people and
 # models who say "Firefox" found nothing: a web search for the word and "is it installed?" through `which firefox`
-# (21 Dec 2026, the first day of v0.69.0). What they say for it, as found by said_other_browser().
+# (21 Dec 2026, the first day of v0.69.0). It is OSYR's only browser since 30 Dec 2026: "the browser", "Firefox" and
+# "Chrome" all mean it. What they say for it, as found by said_browser().
 OTHER_BROWSER_ID = "osyr-browser"
 ENDING_WAIT = 15.0   # stop(): the most it waits for the browser to end once its windows are gone
-OTHER_BROWSER_SAID = {"other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
-                      "anderer browser", "altro browser", "second browser", "segundo navegador",
-                      "osyr browser", "navegador osyr"}
-OTHER_BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
+BROWSER_SAID = {"browser", "web browser", "navegador", "navegador web", "navigateur", "navigateur web",
+                "osyr browser", "osyr's browser", "navegador osyr", "navigateur osyr", "browser osyr",
+                "other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
+                "anderer browser", "altro browser", "second browser", "segundo navegador",
+                "chrome", "google chrome"}
+BROWSER_ARTICLES = {"the", "el", "o", "le", "il", "der", "den"}
+BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
+BROWSER_ALSO = "the browser, Firefox, Chrome"   # (what `app list` says of it)
 
 
-def said_other_browser(name):
-    """Is this what a person says for the Other browser: Firefox, Mozilla, Mozilla Firefox, Firefox ESR, in any case
-    (also "the other browser" and its words in the other languages)? A word more ("firefox beta") is not."""
-    words = re.sub(r"[-_]+", " ", name.strip().lower()).split()
-    text = " ".join(w for w in words if w not in ("the", "el", "o", "le", "il", "der"))
-    if text in OTHER_BROWSER_SAID:
-        return True
-    rest = [w for w in words if w not in OTHER_BROWSER_FILLER]
-    return rest == ["firefox"] or (rest == [] and "mozilla" in words)
+def said_browser(name, apps=None):
+    """Is this what a person says for the browser: "the browser" in the seven languages, its name, Firefox, Mozilla,
+    Mozilla Firefox, Firefox ESR or Chrome, in any case? A word more ("firefox beta") is not, nor is the exact id or
+    name of an installed program (`osyr app run firefox-esr` opens the one of the box)."""
+    low = " ".join(str(name or "").split()).lower()
+    words = re.sub(r"[-_]+", " ", low).split()
+    text = " ".join(w for w in words if w not in BROWSER_ARTICLES)
+    rest = [w for w in words if w not in BROWSER_FILLER]
+    if text not in BROWSER_SAID and rest != ["firefox"] and not (rest == [] and "mozilla" in words):
+        return False
+    return not any(low in (a["id"].lower(), a["name"].lower()) and a["id"] != OTHER_BROWSER_ID
+                   for a in (all_apps() if apps is None else apps))
 
 
 def find(name):
-    """The application the person means: by id, by name, or the only one that contains the words. "Firefox" and the
-    like mean the Other browser (after an exact id, so that `osyr app run firefox-esr` still opens one of the box)."""
+    """The application the person means: by id, by name, or the only one that contains the words. "The browser",
+    "Firefox" and "Chrome" mean OSYR's (said_browser)."""
     apps, low = all_apps(), name.strip().lower()
-    if (said_other_browser(name) or said_image_browser(name)) and not any(a["id"].lower() == low for a in apps):
+    if said_browser(name, apps):
         hit = [a for a in apps if a["id"] == OTHER_BROWSER_ID]
         if hit:
             return hit[0], []
@@ -315,8 +323,7 @@ def of_app(nodes, app, in_box, mine=None, with_own=False):
 
 
 def own_window(n):
-    """Is this one of OSYR's own windows (the password vault, a question, a browser tab not proven by its engine: osyr/
-    front.py classify)? Never a program's: never said, waited for, moved or closed as one."""
+    """Is this one of OSYR's own windows (the password vault, a question: osyr/front.py classify)? Never a program's: never said, waited for, moved or closed as one."""
     from . import front
     try:
         return front.classify(n)[0] == "own"
@@ -333,12 +340,14 @@ def windows(app):
 
 def builtin():
     """What OSYR itself does for the person, which no program list shows: the Falken applications
-    (asked in words, through the assistant; the browser is one of them). Without them, "what apps do
-    you have" answered with the box's programs only, and "which browsers" with "none" (7 Dec)."""
+    (asked in words, through the assistant). Without them, "what apps do you have" answered with the box's
+    programs only (7 Dec). The browser is not here: it is a program of the list, said once (30 Dec 2026)."""
     out = []
     try:
         from . import falkencli
         for info in falkencli.described():
+            if info["name"] == "browser":
+                continue
             out.append({"id": info["name"], "name": info["name"].capitalize(), "where": "falken",
                         "about": (info.get("description") or "")[:160]})
     except Exception:
@@ -390,26 +399,23 @@ def listing(args):
         e = {"id": a["id"], "name": a["name"], "where": a["where"], "running": bool(pids(a, procs, mine))}
         if a["id"] == OTHER_BROWSER_ID:
             state, e["running"] = other_browser_state()
-            e["also_called"] = "Firefox"
+            e["also_called"] = BROWSER_ALSO
             if state:
                 e["state"] = state
         if view is not None and e["running"]:
             e.update(placed_fields([view.where(n) for n in of_app(view.windows, a, procs, mine)]))
         apps.append(e)
     own = builtin()
-    if view is not None:
-        for e in own:
-            if e["id"] == "browser":
-                e.update(placed_fields([view.where(n) for n in browser_windows(view)]))
-    # (the built-in ones first: after a list of programs without a browser, the 4B answered "no browser is
+    # (the browser before the other programs: after a list of programs without a browser, the 4B answered "no browser is
     # installed; the only one is the built-in Browser" in 6 of 36 pilot 4 runs of browser-which-es, 11 Dec 2026)
+    apps.sort(key=lambda e: e["id"] != OTHER_BROWSER_ID)
     return Result(data={"built_in": own, "applications": apps},
                   text="\n".join([f"{a['name']} (built in, {a['where']}): {a['about']}" for a in own]
-                                  + [f"{a['name']} ({a['id']}){' — Firefox' + (', ' + a['state'] if a.get('state') else '') if a.get('also_called') else ''}"
+                                  + [f"{a['name']} ({a['id']}){' — also called ' + a['also_called'] + ('; ' + a['state'] if a.get('state') else '') if a.get('also_called') else ''}"
                                      f"{' — running' + said_places(a) if a['running'] else ''}" for a in apps])
                   or "No applications.",
                   hint="To open a program: osyr app run <id>. The built-in ones (Falken applications) are "
-                       "asked for in words, with their own tools; the web browser is the built-in Browser (osyr browser). To install another "
+                       "asked for in words, with their own tools; the web browser is OSYR Browser (its pages: osyr browser). To install another "
                        "program: osyr box install <program>. Where each window is: osyr app where")
 
 
@@ -422,18 +428,18 @@ def not_found(name, several):
 
 
 def subject(said, app):
-    """Who an answer is about: the application's name; for one the person called by another name than its own
-    ("Firefox" for the browser) it says what that is: "Firefox is OSYR Browser: it"."""
-    if app["id"] == OTHER_BROWSER_ID and said.strip().lower() not in (app["name"].lower(), app["id"], "other browser") \
-            and said_other_browser(said):
-        return f"{'Firefox' if re.search('firefox|mozilla', said, re.I) else said.strip().capitalize()} is {app['name']}: it"
+    """Who an answer is about: the application's name; for the browser called "Firefox" or "Chrome" it says what that
+    is: "Firefox is OSYR Browser: it"."""
+    called = re.search("firefox|mozilla|chrome", said, re.I) if app["id"] == OTHER_BROWSER_ID else None
+    if called:
+        return f"{'Chrome' if called.group().lower() == 'chrome' else 'Firefox'} is {app['name']}: it"
     return app["name"]
 
 
 def name_in_words(args):
     """`osyr app run Other browser` (a name of two words, not quoted): argparse takes the second word for a file (22 Dec
     2026, the owner's 2019 PC: APP_NO_SUCH_FILE, "find it first"). When the first word is followed by words that are
-    neither an address nor a file there is, and the words together are "the browser", the Other browser or an
+    neither an address nor a file there is, and the words together are the browser (said_browser) or an
     application's exact id or name, they are the application and the rest stay its files. Changes args; True when it
     did."""
     files = list(getattr(args, "file", None) or [])
@@ -443,7 +449,7 @@ def name_in_words(args):
     for n in range(len(files), 0, -1):
         name = " ".join([args.app, *files[:n]])
         low = name.strip().lower()
-        if said_browser(name) or said_other_browser(name) or said_image_browser(name):
+        if said_browser(name):
             hit = True
         else:
             apps = apps if apps is not None else all_apps()
@@ -456,17 +462,9 @@ def name_in_words(args):
 
 def run(args):
     name_in_words(args)
-    if said_browser(args.app):
-        # ("the browser": the one the person looked at last, as everywhere in run, move and where: browser_meant)
-        from . import desks
-        view = desks.look()
-        app = next((a for a in all_apps() if a["id"] == OTHER_BROWSER_ID), None)
-        if app is None or browser_meant(view) == "own":
-            return own_browser(args, view)
-    else:
-        app, several = find(args.app)
-        if not app:
-            return not_found(args.app, several)
+    app, several = find(args.app)
+    if not app:
+        return not_found(args.app, several)
     words = command_of(app)
     if not words:
         return fail("APP_BROKEN", None, {"id": app["id"]})
@@ -506,13 +504,13 @@ def run(args):
         view = desks.look()
     other = app["id"] == OTHER_BROWSER_ID
     # (its windows before the start: only a new one is the one this start opened; an old one counts only when the start
-    # merely brought it to the front, as the Other browser's launcher does with a copy already running)
+    # merely brought it to the front, as the browser's launcher does with a copy already running)
     old = {n["id"] for n in of_app(view.windows, app, box_processes())} if view is not None else set()
     before = focused_workspace()   # (where the person is: a failed start brings them back here)
     env = box.podman_env() if app["where"] == "box" else None
     if tgt is not None:
         # (asked for a desktop: the person goes there and the program opens on it; then it is checked, and moved if it
-        # opened elsewhere. The Other browser's launcher is told the desktop: it is the one that places its window)
+        # opened elsewhere. The browser's launcher is told the desktop: it is the one that places its window)
         desks.show(tgt)
         workspace = None
     elif other:
@@ -523,7 +521,7 @@ def run(args):
         workspace = free_workspace()
     moved_view = bool(workspace) or tgt is not None or other
     # (the program's own environment: never the window frozen for `app move` (FRONT_ENV), and the desktop variable only
-    # for the Other browser's launcher, the one that reads it)
+    # for the browser's launcher, the one that reads it)
     env = dict(os.environ if env is None else env)
     env.pop(FRONT_ENV, None)
     env.pop(OTHER_BROWSER_DESKTOP_ENV, None)
@@ -537,7 +535,7 @@ def run(args):
         if moved_view:
             back_to(before)
         return fail("APP_FAILED", None, {"error": str(e)})
-    # A program that cannot start says so within a moment; one that opened keeps running. The Other browser's launcher
+    # A program that cannot start says so within a moment; one that opened keeps running. The browser's launcher
     # ends once it has placed its window (other_browser.place, up to 20 s): its place is read only after that
     ended = False
     try:
@@ -598,7 +596,7 @@ def run(args):
 
 WINDOW_WAIT = 4           # seconds a program's window is waited for, to say where it is
 DESKTOP_WAIT = 15         # with --desktop: a slow computer's program (the 2014 laptop takes seconds to open one)
-LAUNCHER_WAIT = 25        # the Other browser's launcher: 2 s to see Firefox start, then up to 20 s placing its window
+LAUNCHER_WAIT = 25        # the browser's launcher: 2 s to see Firefox start, then up to 20 s placing its window
 OTHER_BROWSER_LOOK = 3    # its window, once its launcher has ended (it has placed it, or found none)
 OTHER_BROWSER_DESKTOP_ENV = "OSYR_OTHER_BROWSER_DESKTOP"   # = other_browser.DESKTOP_ENV
 
@@ -647,7 +645,7 @@ def not_seen(app, data, said, tgt):
 
 def run_on_desktop(app, data, found, tgt, said, placed=False, already=False):
     """'osyr app run <app> --desktop N' after the start: its windows to that desktop, shown, checked. placed: its
-    launcher has put the window there itself (the Other browser): only checked, never moved a second time."""
+    launcher has put the window there itself (the browser): only checked, never moved a second time."""
     from . import desks
     if not found:
         return not_seen(app, data, said, tgt)
@@ -663,51 +661,6 @@ def run_on_desktop(app, data, found, tgt, said, placed=False, already=False):
                         said=said, was=None if not already else {n["id"]: n.get("ws") for n in nodes})
 
 
-def own_browser(args, view):
-    """'osyr app run browser [--desktop N]' when "the browser" is OSYR's own (browser_meant): it lives on desktop 2 and is
-    opened with its own tool; when it has a window, that desktop is shown and its place said."""
-    from . import desks
-    tgt = None
-    if getattr(args, "desktop", None):
-        if view is None:
-            return fail("APP_NO_SESSION", "Applications open from the graphical session.")
-        tgt, why = desks.target(view, args.desktop)
-        if tgt is None:
-            return no_desktop(args.desktop, why, view)
-    nodes = browser_windows(view) if view is not None else []
-    if tgt is not None and tgt.label != BROWSER_DESKTOP and tgt.desktop_in(view) != BROWSER_DESKTOP:
-        return browser_fixed(view, nodes, tgt)
-    if not nodes:
-        r = fail("APP_BUILT_IN", f"Open it with the browser tool: browser.open (with no address it shows its start "
-                 f"page). It opens on desktop {BROWSER_DESKTOP}.", {"id": "browser", "name": "The browser"},
-                 text="OSYR's browser is opened with its own tool, not with osyr app run: nothing was opened yet.")
-        r.trace = "app=browser built-in"
-        return r
-    desks.show(desks.Target(number=int(BROWSER_DESKTOP)))
-    after = desks.look() or view
-    now = [n for n in (after.find(n["id"]) for n in nodes) if n is not None] or nodes
-    fields = place_fields(after, now)
-    r = Result(data=dict(id="browser", name="The browser", **fields),
-               text=f"OSYR's browser is open on {say_places(fields)}.",
-               hint="Its pages: the browser tools (browser.open <address or words>).")
-    r.say = f"The browser is open on {said_desktops(fields)}."
-    r.trace = f"app=browser desktop={fields.get('desktop') if fields.get('desktop') is not None else 'unknown'}"
-    return r
-
-
-def browser_fixed(view, nodes, tgt):
-    """OSYR's browser asked onto another desktop than 2: refused, with where it is."""
-    from . import desks
-    fields = place_fields(view, nodes) if nodes else {}
-    r = fail("APP_DESKTOP_FIXED", f"To see it on another screen, move its desktop there: osyr screen move "
-             f"{BROWSER_DESKTOP} <laptop|monitor>", dict(id="browser", name="The browser", asked=tgt.label, **fields),
-             text=f"OSYR's browser always stays on desktop {BROWSER_DESKTOP} (its tabs and their bar live there)"
-                  + (f"; it is on {say_places(fields)}." if fields else "."))
-    r.say = f"The browser always stays on desktop {BROWSER_DESKTOP}."
-    r.trace = f"app=browser to={tgt.label} fixed"
-    return r
-
-
 # --- where the windows are, and moving them (osyr/desks.py) ----------------------------------------------------------
 
 # (not "terminal": a terminal is not the chat, and the person may have several)
@@ -716,59 +669,7 @@ CHAT_WORDS = {"chat", "the chat", "this chat", "assistant", "the assistant", "os
 FRONT_WORDS = {"front", "the front window", "front window", "the window in front"}
 # (said inside the chat: the window that was in front when the person asked, or the chat itself when none was)
 THIS_WORDS = {"this window", "esta ventana"}
-BROWSER_WORDS = {"browser", "the browser", "web browser", "the web browser", "navegador", "el navegador",
-                 "navegador web", "o navegador", "navigateur", "le navigateur", "il browser", "der browser",
-                 "den browser", "el navegador web"}
-# (the name `app list` prints for the image's browser: it means that one whenever the image has it)
-NAMED_BROWSER_WORDS = {"osyr browser", "osyr's browser", "the osyr browser"}
-OWN_BROWSER_WORDS = NAMED_BROWSER_WORDS | {"falken browser", "the falken browser"}
-BROWSER_DESKTOP = "2"      # the Falken browser's tabs and tab bar live there (etc/sway/config, apps/browser)
 FRONT_ENV = "OSYR_FRONT_WINDOW"   # set by osyr-chat for each `osyr app` call: the window frozen when the request began
-
-
-def said_browser(word):
-    """Is this "the browser" (BROWSER_WORDS) and not the id of an installed program?"""
-    low = " ".join(str(word or "").split()).lower()
-    return low in BROWSER_WORDS and not any(a["id"].lower() == low for a in all_apps())
-
-
-def said_image_browser(word):
-    """Is this the browser of the image by its name (NAMED_BROWSER_WORDS), and the image has it?"""
-    return " ".join(str(word or "").split()).lower() in NAMED_BROWSER_WORDS and firefox_is_browser()
-
-
-def firefox_is_browser():
-    """other_browser.the_browser, the one decision of which browser "the browser" is."""
-    from . import other_browser
-    return other_browser.the_browser() == "firefox"
-
-
-def browser_meant(view):
-    """Which browser "the browser" means: "own" (OSYR's) or "other" (the Other browser). The Other browser once it is
-    installed (firefox_is_browser: the one `app run browser` opens). Else the one whose window the person looked at
-    last, by sway's focus order, as the browser tools decide it (apps/browser browser_app.sway_last
-    and in_use, the owner's decision 9.1); OSYR's own when neither has a window on a desktop, or without sway (the
-    browser tools' default too). One meaning in run, move and where (22 Dec 2026: "browser" opened the Other browser
-    and moved OSYR's)."""
-    if firefox_is_browser():
-        return "other"
-    if view is None:
-        return "own"
-    from . import desks, front
-    by_id = {n["id"]: n for n in view.windows if n.get("ws") not in (None, "", desks.SCRATCH)}
-    for cid in desks.focus_order(view.tree):
-        n = by_id.get(cid)
-        if n is None:
-            continue
-        try:
-            kind = front.classify(n)[0]
-        except Exception:  # noqa: BLE001
-            continue
-        if kind == "browser":
-            return "own"
-        if kind == "firefox":
-            return "other"
-    return "own"
 
 
 def front_window(view):
@@ -803,21 +704,6 @@ def no_desktop(said, why, view):
                 text=f"There is no desktop {word}. Nothing was moved.")
 
 
-def browser_windows(view):
-    """The Falken browser's windows on a desktop (its tabs in the scratchpad are no desktop's), proven by their
-    engine's pid (osyr/front.py classify)."""
-    from . import front
-    out = []
-    for n in view.windows:
-        if front.BROWSER_TAB.fullmatch(str(n.get("app_id") or "")) and n.get("ws") not in (None, "", "__i3_scratch"):
-            try:
-                if front.classify(n)[0] == "browser":
-                    out.append(n)
-            except Exception:  # noqa: BLE001 (not proven: not the browser's)
-                pass
-    return out
-
-
 def chat_windows(view):
     """The windows of the chat (or terminal) this command was given in: those of its own ancestors."""
     from . import front
@@ -827,7 +713,7 @@ def chat_windows(view):
 
 def who(view, said):
     """(info, windows) of what the person named, or a failed Result. info: {"id", "name", "kind"}; kind is "app",
-    "chat", "front", "browser" or "view"."""
+    "chat", "front" or "view"."""
     word = " ".join(str(said or "").split())
     low = word.lower()
     if low in CHAT_WORDS:
@@ -853,28 +739,18 @@ def who(view, said):
             return fail("APP_OWN_WINDOW", "OSYR's own private windows stay where they are.", {"id": "front"},
                         text="The window in front is one of OSYR's own (the password vault, a question): it is not moved.")
         if kind == "browser":
-            return {"id": "browser", "name": "The browser", "kind": "browser"}, [n]
-        if kind == "firefox":
             name = OTHER_BROWSER_NAME
         elif kind == "terminal":
             name = "The terminal"
         else:
             name = info.get("app") or "The window in front"
         return {"id": "front", "name": name, "kind": "front"}, [n]
-    if said_browser(low) and browser_meant(view) == "other" or said_image_browser(low):
-        low = word = OTHER_BROWSER_ID
-    elif said_browser(low) or low in OWN_BROWSER_WORDS:
-        nodes = browser_windows(view)
-        if not nodes:
-            return fail("APP_NOT_RUNNING", "Open it with the browser's own tools (browser open).", {"id": "browser"},
-                        text="OSYR's browser has no tab on show.")
-        return {"id": "browser", "name": "The browser", "kind": "browser"}, nodes
     try:
         from . import falkencli
         falken = falkencli.names()
     except Exception:  # noqa: BLE001
         falken = set()
-    if low in falken:
+    if low in falken and not said_browser(low):
         nodes = [n for n in view.windows if n.get("app_id") == "falken-view" and view_of(n) == low]
         if not nodes:
             return fail("APP_NOT_RUNNING", "Its window opens when the user asks to see something of it on the screen.",
@@ -1011,8 +887,6 @@ def window_label(n, chat):
     except Exception:  # noqa: BLE001
         return "a program"
     if kind == "browser":
-        return "the browser"
-    if kind == "firefox":
         return OTHER_BROWSER_NAME
     if kind == "view":
         return f"{info.get('app')} (its window)"
@@ -1085,8 +959,6 @@ def move(args):
     if isinstance(got, Result):
         return got
     info, nodes = got
-    if info["kind"] == "browser" and tgt.label != BROWSER_DESKTOP and tgt.desktop_in(view) != BROWSER_DESKTOP:
-        return browser_fixed(view, nodes, tgt)
     was = {n["id"]: n.get("ws") for n in nodes}
     ok, after, missing = desks.move([n["id"] for n in nodes], tgt, show=info["kind"] == "chat")
     r = moved_result(info["id"], info["name"], tgt, nodes, ok, after, missing, was=was, said=info.get("said"))
