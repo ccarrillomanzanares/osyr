@@ -3321,7 +3321,7 @@ def elf(path):
     return ", ".join(out)
 bad = []
 # (shadow's chpasswd, not /usr/bin/passwd: since v0.60 that is OSYR's Python wrapper, docs/MULTIUSER-PLAN.md 2.3.3)
-for f in ("/usr/bin/sudo", "/usr/sbin/chpasswd", "/usr/sbin/unix_chkpwd", "/usr/bin/bwrap", "/usr/sbin/nft",
+for f in ("/usr/bin/sudo", "/usr/sbin/chpasswd", "/usr/sbin/unix_chkpwd", "/usr/sbin/nft",
           "/usr/lib/systemd/systemd", "/usr/sbin/crond", "/bin/busybox", "/usr/bin/python3"):
     import os
     try:

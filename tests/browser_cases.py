@@ -1131,10 +1131,12 @@ def image():
           "(Alt+Tab is the only key with Alt alone: the window switcher)",
           not __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*(Ctrl|Control|Mod1(?!\+(Shift\+)?Tab )|Alt|F5)", sway_text)
           and __import__("re").search(r"(?m)^\s*bindsym (--\S+ )*\$mod\+", sway_text))
-    fdo_surface_feedback_patch()
     post = open(os.path.join(ROOT, "board", "osyr", "post-build.sh")).read()
-    check("post-build removes the old WebDriver from the target (an incremental build keeps it)",
-          'rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"' in post)
+    check("post-build stops on a target that still holds the old browser engine (the WebDriver too)",
+          all(w in post for w in ("-name cog ", "-name WPEWebDriver", "-name 'libWPE*'", "ERROR: the old browser engine")))
+    built = [open(os.path.join(ROOT, p)).read() for p in ("configs/osyr_x86_64_defconfig", "external.mk")]
+    check("neither the defconfig nor external.mk has cog or WPE",
+          not any(__import__("re").search(r"BR2_PACKAGE_(COG|WPE|LIBWPE|FALKEN_)|\b(COG|WPE\w*)_POST", t) for t in built))
     check("vm-checks check that WPEWebDriver is absent from the image",
           "/usr/bin/WPEWebDriver ]" in open(os.path.join(ROOT, "tests", "vm-checks.sh")).read())
     from osyr import drive
@@ -1155,35 +1157,6 @@ def image():
                            shell=True, cwd=t, capture_output=True, text=True, timeout=180,
                            env=dict(os.environ, UBSAN_OPTIONS="halt_on_error=1"))
         check("the extension's refusals under ASan and UBSan", p.returncode == 0, p.stdout[-800:] + p.stderr[-800:])
-
-def fdo_surface_feedback_patch():
-    """WPEBackend-fdo's patch (20 Dec 2026): get_surface_feedback creates the object it is asked for. Without it Mesa's
-    later destroy of that object was an "invalid object" protocol error that cut a web process from cog's display,
-    seen when the engine used a process again after a cross-site navigation (osyr-hwtest's web-cross-site runs it on
-    real hardware; QEMU has no GPU and never takes that path)."""
-    d = os.path.join(ROOT, "board", "osyr", "patches", "wpebackend-fdo")
-    names = sorted(os.listdir(d)) if os.path.isdir(d) else []
-    check("one WPEBackend-fdo patch, applied by external.mk after Buildroot's",
-          names == ["0001-linux-dmabuf-surface-feedback-object.patch"]
-          and "WPEBACKEND_FDO_POST_PATCH_HOOKS += WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK" in open(
-              os.path.join(ROOT, "external.mk")).read()
-          and "board/osyr/patches/wpebackend-fdo \\*.patch" in open(os.path.join(ROOT, "external.mk")).read(), names)
-    if not names:
-        return
-    patch = open(os.path.join(d, names[0])).read()
-    files = [l for l in patch.split("\n") if l.startswith("+++ ")]
-    check("the WPEBackend-fdo patch touches its linux-dmabuf server only",
-          files == ["+++ b/src/linux-dmabuf/linux-dmabuf.cpp"], files)
-    # The function as it is after the patch: its body creates the resource for the id it is given
-    after = "\n".join(l[1:] for l in patch.split("\n") if l[:1] in (" ", "+") and not l.startswith("+++"))
-    m = __import__("re").search(r"linux_dmabuf_get_surface_feedback\(struct wl_client \*client,[^)]*\)\s*\{(.*?)\n\}", after, __import__("re").S)
-    check("get_surface_feedback creates the feedback object for its id (the default feedback), as "
-          "get_default_feedback does", bool(m) and "linux_dmabuf_create_feedback(client, dmabuf_resource, "
-          "dmabuf_feedback_id);" in m.group(1) and "wl_resource_create(client, &zwp_linux_dmabuf_feedback_v1_interface"
-          in after, m.group(1) if m else after[-400:])
-
-
-
 
 def late_answers():
     """What a page says of its own address (a page that answers late is otherbrowser_engine_cases's and the link's)."""

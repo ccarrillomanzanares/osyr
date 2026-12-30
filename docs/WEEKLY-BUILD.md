@@ -139,11 +139,13 @@ At 23:00 on Sunday `scripts/weekly-build.py`:
      downloads already there.
    - *Without one*, the normal build: the defconfig applied again, then a `dirclean` of every package Buildroot
      would not notice changed since the folder's commit, then `per-package-stale.py --fix` and `make`. Those
-     packages are every package of `package/` whose folder changed (`host-<name>` for a host-only one), cog for
-     the patches in `package/falken-browser-ext/cog/`, and the packages of the hook patches in
-     `board/osyr/patches/<package>/`. When `falken-browser-ext` is dircleaned, the old
+     packages are every package of `package/` whose folder changed (`host-<name>` for a host-only one) and the
+     packages of the hook patches in `board/osyr/patches/<package>/`. When `falken-browser-ext` is dircleaned, the old
      `build/output/target/usr/share/osyr/firefox/falken-browser.xpi` is removed too. A changed `external.mk` or
-     defconfig is only noted: which package needs a dirclean for a changed option is a person's call.
+     defconfig is only noted: which package needs a dirclean for a changed option is a person's call. A package
+     taken out of the defconfig leaves its files in the folder: **the first build of v0.77.0 (cog and WPE WebKit left
+     the configuration) has to be from a clean target**, made by a person (`make clean`, then `make`; README.md, build
+     notes). `post-build.sh` stops the scheduled build on a folder that still holds the old engine.
 6. **Boot check**: `ONLY=firstboot,system,falken,other-browser python3 tests/run.py vm` (the last section opens
    OSYR Browser with the network off; it is left out for a tree without the browser. About 15 minutes without that
    section, whose first window takes about two minutes more without KVM; one QEMU at a time:

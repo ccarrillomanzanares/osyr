@@ -358,10 +358,11 @@ def tree_cases():
     check("no policy of Mozilla's program is left", not os.path.exists(os.path.join(OVERLAY, "etc/firefox")))
     with open(os.path.join(ROOT, "configs/osyr_x86_64_defconfig")) as fh:
         conf = fh.read()
-    check("the defconfig has both packages and keeps cog",
+    check("the defconfig has both packages and not cog",
           all(f"\n{line}\n" in conf for line in (
-              "BR2_PACKAGE_OSYR_BROWSER=y", "BR2_PACKAGE_OSYR_BROWSER_EXT=y", "BR2_PACKAGE_COG=y",
-              "BR2_PACKAGE_LIBGTK3_X11=y")))
+              "BR2_PACKAGE_OSYR_BROWSER=y", "BR2_PACKAGE_OSYR_BROWSER_EXT=y",
+              "BR2_PACKAGE_LIBGTK3_X11=y"))
+          and "\nBR2_PACKAGE_COG=y" not in conf and "\nBR2_PACKAGE_WPEWEBKIT=y" not in conf)
     # (Buildroot passes these strings to the shell in quotes)
     bad = [(os.path.basename(mk), line.strip()) for mk in glob.glob(os.path.join(ROOT, "package", "*", "*.mk"))
            for line in open(mk) if re.match(r"\w+_(LICENSE|LICENSE_FILES|VERSION|SITE|SOURCE)\s*\+?=", line)

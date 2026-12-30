@@ -337,7 +337,7 @@ def package_targets(tree):
 def dirclean_plan(changed, targets):
     """The dirclean targets for an incremental build, from the files changed since the folder's commit: every package
     of package/ whose folder changed (a local package's source, a patch, a .mk; Buildroot notices none of these by
-    itself for a package already built), cog for its patches, a package patched by a hook in board/osyr/patches/.
+    itself for a package already built), a package patched by a hook in board/osyr/patches/.
     Returns (targets, notes); the notes are what it cannot handle."""
     pk, notes = set(), []
     for path in changed:
@@ -346,8 +346,6 @@ def dirclean_plan(changed, targets):
             # (falken-browser-ext is no package: only the sources of osyr-browser-ext's XPI)
             if parts[1] != "falken-browser-ext":
                 pk.update(targets.get(parts[1]) or [parts[1]])
-            if parts[1] == "falken-browser-ext" and parts[2] == "cog":
-                pk.add("cog")
             # osyr-browser-ext packs its XPI from this folder's firefox/ and src/reader.js
             if parts[1] == "falken-browser-ext" and (parts[2] == "firefox" or parts[2:] == ["src", "reader.js"]):
                 pk.add("osyr-browser-ext")

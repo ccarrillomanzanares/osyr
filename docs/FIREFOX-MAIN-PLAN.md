@@ -483,6 +483,9 @@ Esc sends none, lock forgets the yes, the key is never written or answered, anot
 
 ### Stage 6. Remove WPE and cog from the image
 
+**Done in the build configuration on 30 Dec 2026, not built yet.** The next image needs a clean target (README.md,
+build notes).
+
 - **First** check that the XPI has its own package with no WPE dependency (stage 1).
 - Then drop the browser lines of `configs/osyr_x86_64_defconfig` (from "Browser: WPE WebKit" to before the draw.io
   lines), the cog and wpebackend-fdo hooks in `external.mk`, `board/osyr/patches/wpebackend-fdo`, and the cog rule in

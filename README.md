@@ -201,7 +201,9 @@ make qemu         # or 'make qemu-uefi'; QEMU_DISPLAY=vnc=:1 on a headless serve
 make test         # native (image binaries on the host), vm (QEMU) and install (disk installer)
 ```
 
-A build tree made before v0.51.0 needs SQLite rebuilt with FTS5 (document search; set in `external.mk`), and `sqlite-dirclean` alone is not enough: with per-package directories every package that depends on sqlite keeps the old library in its own `build/output/per-package/<package>/target`, and the final target takes it from the last of them in alphabetical order (v0.51.0 and v0.52.0 shipped without FTS5 so; `post-build.sh` now stops such a build with "has no full-text search (FTS5)"). The clean way is `make sqlite-dirclean` plus `<package>-dirclean` for each package that holds a copy (hours: wpewebkit is one of them), or a full rebuild. The quick way, the same library put in every per-package target:
+A build tree made before v0.77.0 cannot be reused: the old browser engine (cog, WPE WebKit and what only they needed) left the configuration, and Buildroot does not uninstall the files of a package taken out. Build from a clean target: `make clean` (deletes `build/output`; the downloads, `models/` and ccache stay), then `make`. `post-build.sh` stops a build whose target still holds the engine.
+
+A build tree made before v0.51.0 needs SQLite rebuilt with FTS5 (document search; set in `external.mk`), and `sqlite-dirclean` alone is not enough: with per-package directories every package that depends on sqlite keeps the old library in its own `build/output/per-package/<package>/target`, and the final target takes it from the last of them in alphabetical order (v0.51.0 and v0.52.0 shipped without FTS5 so; `post-build.sh` now stops such a build with "has no full-text search (FTS5)"). The clean way is `make sqlite-dirclean` plus `<package>-dirclean` for each package that holds a copy (hours), or a full rebuild. The quick way, the same library put in every per-package target:
 
 ```sh
 B="make -C build/buildroot O=$PWD/build/output BR2_EXTERNAL=$PWD"
