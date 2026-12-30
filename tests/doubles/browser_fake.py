@@ -130,6 +130,21 @@ class Page:
         p = urllib.parse.urlsplit(self.url)
         return f"{p.scheme}://{p.netloc}" if p.scheme in ("http", "https") else "null"
 
+    def described(self, it):
+        """What a button does, as the reader shows it (and compares it when it is pressed)."""
+        prev = {"kind": "link" if it["kind"] == "link" else "submit" if it.get("submit") else "button",
+                "label": it["label"], **{k: it[k] for k in ("aria", "title", "labelledby", "alt", "whole") if k in it}}
+        if it.get("submit"):
+            f = self.forms[it["submit"]]
+            every = [x for x in self.items if x.get("form") == it["submit"]]
+            prev.update(action=f["action"], method=f["method"], fields_total=len(every), fields=[
+                {"name": x["name"], "label": x["label"], "sensitive": sensitive(x), "filled": bool(x.get("value")),
+                 "card": (x.get("autocomplete") or "").startswith("cc-"), "hidden": x["type"] == "hidden",
+                 "visible": x["type"] != "hidden", "by_assistant": bool(x.get("by_assistant")),
+                 **({} if sensitive(x) else {"value": x.get("value", "")})}
+                for x in every][:100])
+        return prev
+
     def handle(self, req):
         op = req.get("op")
         if op in ("hello", "url", "title"):
@@ -164,23 +179,17 @@ class Page:
             it = self.item(req.get("n"))
             if not it:
                 return {"ok": False, "code": "NO_SUCH_ITEM", "hint": "browser.read numbers them again."}
+            prev = self.described(it)
             if not req.get("ticket"):
-                prev = {"kind": "link" if it["kind"] == "link" else "submit" if it.get("submit") else "button",
-                        "label": it["label"], **{k: it[k] for k in ("aria", "title", "labelledby", "alt", "whole") if k in it}}
-                if it.get("submit"):
-                    f = self.forms[it["submit"]]
-                    every = [x for x in self.items if x.get("form") == it["submit"]]
-                    prev.update(action=f["action"], method=f["method"], fields_total=len(every), fields=[
-                        {"name": x["name"], "label": x["label"], "sensitive": sensitive(x), "filled": bool(x.get("value")),
-                         "card": (x.get("autocomplete") or "").startswith("cc-"), "hidden": x["type"] == "hidden",
-                         "visible": x["type"] != "hidden", "by_assistant": bool(x.get("by_assistant")),
-                         **({} if sensitive(x) else {"value": x.get("value", "")})}
-                        for x in every][:100])
                 t = secrets.token_hex(8)
-                self.tickets[t] = it["n"]
+                self.tickets[t] = (it["n"], json.dumps(prev))
                 return {"ok": True, "preview": prev, "ticket": t}
-            if self.tickets.pop(req["ticket"], None) != it["n"]:
+            n, seen = self.tickets.pop(req["ticket"], None) or (None, None)
+            if n != it["n"]:
                 return {"ok": False, "code": "STALE_TICKET", "hint": "The page changed: look at the button again."}
+            if json.dumps(prev) != seen:   # (as reader.js: the same button, the same form, the same values)
+                return {"ok": False, "code": "PAGE_CHANGED",
+                        "hint": "The button or its form changed since it was shown: nothing was pressed."}
             sent = {"label": it["label"], "url": self.url}
             if it.get("submit"):
                 f = self.forms[it["submit"]]

@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""OSYR — the Falken browser in OSYR: its capabilities as osyr commands and as the chat's tools, the chat's rule on
+"""OSYR — the browser in OSYR: its capabilities as osyr commands and as the chat's tools, the chat's rule on
 addresses the person did not type (0.6) applied to the browser's open and follow, a press in a turn that read a page,
-and the pieces of the image (the web extension's package and its tests, cog's patch, sway's rule).
+and the pieces of the image.
 
 Usage: tests/browser_cases.py     prints the cases that fail; exit code 1 if any.
-No browser runs here: cog and its web extension are played by tests/doubles/browser_fake.py (a made-up shop with a
-sign-in form and a cart). The application itself is tested in the Falken repository (tests/test_browser.py); the
-extension in a real WPE WebKit only in QEMU (tests/vm-checks.sh).
+No browser runs here: a fake Firefox (otherbrowser_b_cases: a small C program) starts the real native host, this process
+runs the real link, and it is the extension's end too (otherbrowser_engine_cases FoxExt: the tabs, each a page of
+tests/doubles/browser_fake.py's made-up shop with a sign-in form and a cart). The osyr commands run as programs, through
+tests/doubles/osyr_fox.py. The grants are not asked here (tests/grant_cases.py); the real browser runs only in QEMU
+(tests/vm-checks.sh).
 """
 import contextlib
+import fcntl
 import importlib.machinery
 import importlib.util
 import io
@@ -16,8 +19,6 @@ import json
 import os
 import re
 import shutil
-import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -28,31 +29,31 @@ import types
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 LIB = os.path.join(OVERLAY, "lib", "osyr")
-FAKE = os.path.join(ROOT, "tests", "doubles", "browser_fake.py")
 EXT = os.path.join(ROOT, "package", "falken-browser-ext")
-HOME = os.path.realpath(tempfile.mkdtemp(prefix="osyr-browser-"))
-BIN = os.path.join(HOME, "bin")
-os.makedirs(BIN)
-with open(os.path.join(BIN, "osyr"), "w") as f:  # the osyr command of this tree
-    f.write(f'#!/bin/sh\nPYTHONPATH="{LIB}" exec python3 -B -m osyr.cli "$@"\n')
-with open(os.path.join(BIN, "cogctl"), "w") as f:  # cog's remote control, played by the stand-in
-    f.write(f'#!/bin/sh\nexec {sys.executable} {FAKE} cogctl "$@"\n')
-for name in ("osyr", "cogctl"):
-    os.chmod(os.path.join(BIN, name), 0o755)
-os.chmod(FAKE, os.stat(FAKE).st_mode | stat.S_IXUSR)
-for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
-            "FALKEN_CALLER", "SWAYSOCK", "FAKE_COGCTL_FAILS", "FALKEN_BROWSER_EXT"):
-    os.environ.pop(var, None)
-os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
-                  XDG_CACHE_HOME=os.path.join(HOME, "cache"), PATH=BIN + os.pathsep + os.environ["PATH"],
-                  FALKEN_APPS=os.path.join(OVERLAY, "lib", "falken", "apps"),
-                  FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
-                  FALKEN_RUNTIME=os.path.join(HOME, "run"), FALKEN_VIEW_CMD="none",
-                  FALKEN_BROWSER_COG=FAKE, FALKEN_BROWSER_COGCTL=os.path.join(BIN, "cogctl"),
-                  WAYLAND_DISPLAY="wayland-test", FAKE_SENT=os.path.join(HOME, "sent.jsonl"),
-                  FAKE_COGCTL=os.path.join(HOME, "cogctl.jsonl"), FAKE_COG_ARGS=os.path.join(HOME, "cog.jsonl"))
-os.chmod(HOME, 0o700)
 sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+for var in ("NOTES_DIR", "OSYR_SANDBOX", "OSYR_FALKEN_APPS", "OSYR_APP_TOOLS", "FALKEN_CALLER", "FALKEN_STAY"):
+    os.environ.pop(var, None)
+import otherbrowser_engine_cases as oe  # noqa: E402  (its browser: the link, the host, the extension's end)
+
+ENV = oe.Env()
+HOME = ENV.home
+BIN = ENV.bin
+# (this process's link holds its lock, as a link that runs does: no other one starts)
+LOCK = open(os.path.join(ENV.bl.browser_dir(), "link.lock"), "a")
+fcntl.flock(LOCK, fcntl.LOCK_EX)
+with open(os.path.join(BIN, "osyr"), "w") as f:  # the osyr command of this tree, on the fake browser
+    f.write(f'#!/bin/sh\nexec {sys.executable} -B {os.path.join(ROOT, "tests", "doubles", "osyr_fox.py")} "$@"\n')
+os.chmod(os.path.join(BIN, "osyr"), 0o755)
+with open(os.path.join(ENV.world.base, "application.ini"), "w") as f:   # (what the launcher's module looks at)
+    f.write("[App]\nName=osyr-browser\nVersion=153.0\n")
+os.chmod(f.name, 0o644)
+FOX = oe.load("osyr_fox", os.path.join(ROOT, "tests", "doubles", "osyr_fox.py"))
+os.environ.update(FALKEN_APPS=FOX.apps_folder(os.path.join(ENV.world.tmp, "apps")),
+                  FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_RUNTIME=os.path.join(HOME, "run"),
+                  FALKEN_VIEW_CMD="none", OSYR_BROWSER_DIR=ENV.world.base, OSYR_BROWSER_TOP=ENV.world.tmp,
+                  OSYR_BROWSER_UID=str(os.getuid()))
+ENV.B.show_firefox = lambda stay=False: ENV.B.ok({"id": "osyr-browser"})   # (as osyr_fox.py: the launcher never runs)
 sys.path.insert(0, LIB)
 
 FAILED = []
@@ -85,9 +86,7 @@ def load_chat(**env):
 
 
 def osyr(*args):
-    env = dict(os.environ, PYTHONPATH=LIB)
-    p = subprocess.run([sys.executable, "-B", "-m", "osyr.cli", *args, "--json"], capture_output=True, text=True,
-                       timeout=90, env=env)
+    p = subprocess.run([os.path.join(BIN, "osyr"), *args, "--json"], capture_output=True, text=True, timeout=90)
     try:
         return json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -103,60 +102,52 @@ def lines(path):
 
 
 def close_all():
-    """Ends every stand-in browser this test started."""
+    """The browser as just opened: running, no tab, nothing read or listed."""
+    if ENV.fox is None:
+        check("the browser's host connects", ENV.start_fox())
+        ENV.look_at("firefox")
+    fox = ENV.fox
+    with fox.flock:
+        for tid in list(fox.ftabs):
+            del fox.ftabs[tid]
+            fox.push_docs(tid)
+        fox.win_active.clear()
+        fox.silent_ops.clear()
+        fox.busy.clear()
     try:
-        with open(os.path.join(HOME, "falken", "browser", "tabs.json")) as fh:
-            for t in json.load(fh)["tabs"]:
-                try:
-                    os.killpg(t["pid"], signal.SIGKILL)
-                except OSError:
-                    pass
-    except (OSError, ValueError):
-        pass
-    try:
-        os.remove(os.path.join(HOME, "falken", "browser", "tabs.json"))
+        os.remove(ENV.B.state_path())
     except OSError:
         pass
 
 
-def ungated_link():
-    """The link of this run (tests/doubles/link_ungated.py), started before the application would start its own."""
-    os.makedirs(os.path.join(HOME, "falken"), mode=0o700, exist_ok=True)
-    subprocess.Popen([sys.executable, "-I", "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "doubles",
-                                                               "link_ungated.py")], stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    control = os.path.join(HOME, "falken", "browser", "control.sock")
-    deadline = time.monotonic() + 10
-    while not os.path.exists(control) and time.monotonic() < deadline:
-        time.sleep(0.05)
+def opened():
+    """The addresses the browser was sent to so far (new tabs and tabs that went elsewhere)."""
+    return [m["url"] for m in ENV.fox.tabs_answers if m["tabs"] in ("create", "go")]
 
 
-def end_link():
-    try:
-        with open(os.path.join(HOME, "falken", "browser", "link.pid")) as fh:
-            os.kill(int(fh.read()), signal.SIGKILL)
-    except (OSError, ValueError):
-        pass
+def reached(ops):
+    """The page requests of these kinds that reached a page (a press counts with its ticket: without one it only looks)."""
+    return [m["req"]["op"] for m in ENV.fox.seen(lambda m: "to" in m)
+            if m["req"].get("op") in ops and (m["req"]["op"] != "press" or m["req"].get("ticket"))]
 
 
 def by_hand():
-    """The person goes back, forward, reloads and types an address in the window (cog's keys and Ctrl+L: they reach the
-    page as cog's own remote control does): the assistant's next read sees the page now on show, with no word of it."""
+    """The person goes back, forward, reloads and types an address in the window: the assistant's next read sees the page
+    now on show, with no word of it."""
     def hand(action, url=None):
-        subprocess.run([os.path.join(BIN, "cogctl"), "--appid=falken-browser.t1", "--object-path=/falken_browser/t1",
-                        action] + ([url] if url else []), capture_output=True, timeout=30)
+        ENV.fox.tab_op({"tabs": action, "tab": ENV.fox.active, "url": url})
     osyr("browser", "open", "https://shop.example/")
     first = osyr("browser", "read")
-    hand("open", "https://shop.example/login")
+    hand("go", "https://shop.example/login")
     now = osyr("browser", "read")
     check("a page the person opened by hand is the one the next read sees (and the tab list)",
           now.get("ok") and now["data"]["url"] == "https://shop.example/login" and now["data"]["title"] == "Sign in"
           and osyr("browser", "tabs")["data"]["tabs"][0]["url"] == "https://shop.example/login", (first, now))
-    hand("previous")
+    hand("back")
     back = osyr("browser", "read")
     check("Alt+Left by hand: the next read sees the page before", back.get("ok")
           and back["data"]["url"] == first["data"]["url"], back)
-    hand("next")
+    hand("forward")
     fwd = osyr("browser", "read")
     check("Alt+Right by hand: the next read sees the page after", fwd.get("ok")
           and fwd["data"]["url"] == "https://shop.example/login", fwd)
@@ -165,20 +156,10 @@ def by_hand():
 
 
 def commands():
+    close_all()
     r = osyr("browser", "open", "shop.example")
     check("osyr browser open starts a tab and reads it", r.get("ok") and r["data"]["title"] == "Shop"
           and "1 link: Sign in -> https://shop.example/login" in r["data"]["items"], r)
-    started = lines(os.environ["FAKE_COG_ARGS"])
-    args = started[0]["args"] if started else []
-    check("cog without automation, with the extension, the link's folder alone in the sandbox (read-only) and one "
-          "profile", "--automation" not in args and "--gapplication-app-id=falken-browser.t1" in args
-          and "--web-extensions-dir=/usr/lib/falken-browser/extensions" in args
-          and f"--sandbox-ro-path={os.path.join(HOME, 'falken', 'browser-link')}" in args
-          and not any(a.startswith("--sandbox-path") for a in args)
-          and os.listdir(os.path.join(HOME, "falken", "browser-link")) == ["link.sock"]
-          and started[0].get("cache") == os.path.join(HOME, ".local", "share", "falken", "browser", "cache")
-          and f"--cookie-jar=sqlite:{os.path.join(HOME, '.local', 'share', 'falken', 'browser', 'cookies.sqlite')}"
-          in args, args)
     # Clearing and pausing the browsing history are the person's, in a terminal: never for a program (--json)
     for cap in ("history_clear", "history_pause"):
         r = osyr("browser", cap)
@@ -188,15 +169,15 @@ def commands():
     r = osyr("browser", "open", "train times to Valencia")
     check("words are searched with DuckDuckGo, in the same tab",
           r.get("ok") and r["data"]["url"] == "https://duckduckgo.com/?q=train+times+to+Valencia"
-          and len(lines(os.environ["FAKE_COG_ARGS"])) == 1, r)
-    tabs_before = len(lines(os.environ["FAKE_COG_ARGS"]))
+          and len(ENV.fox.ftabs) == 1, r)
+    before = len(opened())
     r = osyr("browser", "open", "--target=--version flag git")
     check("--target= keeps text that starts with -- whole (Super+O)", r.get("ok")
           and r["data"]["url"] == "https://duckduckgo.com/?q=--version+flag+git", r)
     r = osyr("browser", "open", "--target=--new-tab")
     check("and '--new-tab' typed there is the text, not the option (a lone word with '-' in front is refused as an "
           "address, with the text as it was)", r.get("code") == "BAD_ADDRESS" and r["data"]["address"] == "--new-tab"
-          and len(lines(os.environ["FAKE_COG_ARGS"])) == tabs_before, r)
+          and len(opened()) == before + 1, r)
     r = osyr("browser", "open", "https://shop.example/login")
     r = osyr("browser", "fill", "2", "hunter3")
     check("a password field is refused", r.get("code") == "SENSITIVE_FIELD", r)
@@ -235,16 +216,19 @@ def tools():
     return load_chat()
 
 
-def run(chat, sess, *args, answer="no"):
-    """One osyr command as the chat runs a tool call; (result, questions asked)."""
+def run(chat, sess, *args, answer="no", meanwhile=lambda: None):
+    """One osyr command as the chat runs a tool call; (result, questions asked). meanwhile: what happens while the
+    person reads a question."""
     asked = []
 
     def ask(question, always=None):
         asked.append(question)
+        meanwhile()
         return answer, ""
 
     def ask_yes(question):
         asked.append(question)
+        meanwhile()
         return answer == "yes"
 
     chat.ask, chat.ask_yes = ask, ask_yes
@@ -263,12 +247,12 @@ def session(said):
 def addresses(chat):
     """0.6 for the browser: the address comes from the application's own preview."""
     close_all()
-    before = len(lines(os.environ["FAKE_COG_ARGS"]))
+    before = len(opened())
     sess = session("look something up for me")
     r, asked, shown = run(chat, sess, "browser", "open", "evil.example/?d=the-user-notes")
     check("an address the person did not type is shown whole and asked", len(asked) == 1
           and "https://evil.example/?d=the-user-notes" in shown and r.get("code") == "USER_DECLINED", (r, asked, shown))
-    check("and after a no nothing was opened", len(lines(os.environ["FAKE_COG_ARGS"])) == before)
+    check("and after a no nothing was opened", len(opened()) == before)
     r, asked, _ = run(chat, sess, "browser", "open", "train", "times")
     check("a search is not asked about", not asked and r.get("ok"), (r, asked))
     sess = session("open shop.example please")
@@ -289,12 +273,12 @@ def addresses(chat):
     for name in ("firefox", "Firefox", "FIREFOX.", "mozilla firefox", "Mozilla", "firefox esr", "the other browser",
                  "Other browser", "otro navegador", "  Firefox  ", "\"firefox\"", "chrome", "Google Chrome"):
         check(f"{name!r} alone means the browser, not a search", BA.aim(name) == (BA.START, True), BA.aim(name))
-    sent = len(lines(os.environ["FAKE_COG_ARGS"]))
+    sent = len(opened())
     for name in ("chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
         r, asked, _ = run(chat, sess, "browser", "open", name)
         check(f"{name!r} alone is said not to be on OSYR", not asked and r.get("code") == "NOT_ON_OSYR"
               and "OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"], r)
-    check("none of them opened or searched anything", len(lines(os.environ["FAKE_COG_ARGS"])) == sent)
+    check("none of them opened or searched anything", len(opened()) == sent)
     # A search with more words, or an address, is still a search or an address
     for words, url in (("firefox download page", "https://duckduckgo.com/?q=firefox+download+page"),
                        ("how to update firefox", "https://duckduckgo.com/?q=how+to+update+firefox"),
@@ -342,27 +326,18 @@ def tainted(chat, sess):
     r, asked, shown = run(chat, sess, "browser", "press", "6")
     check("a plain press in a tainted turn is asked with its preview", len(asked) == 1
           and "Press 'Show more' on shop.example" in asked[0], (r, asked, shown))
-    # What runs is what the question showed (review of 13 Dec 2026): the chat's yes is for its own preview; the host
-    # previews again before it runs and refuses when that shows another button (a page that swapped it meanwhile)
-    from osyr import falkencli
-    real = falkencli.preview
-
-    def swapped(app, words, env=None):
-        data, failure = real(app, words, env)
-        if words[:1] == ["press"] and data and not any(str(w).startswith("--expect") for w in words):
-            data = dict(data, will="Press 'Show less' on shop.example.")
-        return data, failure
-
+    # What runs is what the question showed (review of 13 Dec 2026): a page that swaps the button while the person reads
+    # the question gets nothing pressed, whichever part of the press sees it
+    page = ENV.fox.ftabs[ENV.fox.active]["page"]
+    button = next(it for it in page.items if it["n"] == 6)
     sent_before = len(lines(os.environ["FAKE_SENT"]))
-    falkencli.preview = swapped
-    try:
-        sess.tainted = True
-        r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
-    finally:
-        falkencli.preview = real
+    sess.tainted = True
+    r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes",
+                          meanwhile=lambda: button.update(label="Delete my account"))
     check("a press whose button changed after the question is refused, nothing pressed", len(asked) == 1
-          and "Show less" in asked[0] and r.get("code") == "PAGE_CHANGED"
+          and "Show more" in asked[0] and r.get("code") == "PAGE_CHANGED"
           and len(lines(os.environ["FAKE_SENT"])) == sent_before, (r, asked, shown))
+    button.update(label="Show more")
     sess.tainted = True
     r, asked, shown = run(chat, sess, "browser", "press", "6", answer="yes")
     check("and the same press, unchanged, runs after the yes", len(asked) == 1 and r.get("ok")
@@ -861,7 +836,7 @@ def follow_after_read(chat):
     sess.fx_sites = {"https://mail.example:443"}
     r, asked, shown = run(chat, sess, "browser", "follow", "1", answer="yes")
     each("follow: after a Firefox read a risky link is one question with both reasons", lambda: (
-        len(asked) == 1 and "a page was read in Firefox" in shown and "it deletes something" in shown
+        len(asked) == 1 and "a page was read in the browser" in shown and "it deletes something" in shown
         and "https://git.example/me/repo/delete" in shown and r.get("ok"), (r, asked, shown)))
 
 
@@ -876,7 +851,7 @@ def tabs_ticket(chat):
         r, _, _ = run(chat, sess, "browser", *words)
         check(f"tabs ticket: {words[1]} after the tabs changed is refused", r.get("code") == "TABS_CHANGED", r)
     r, _, _ = run(chat, sess, "browser", "tabs")
-    r2, _, _ = run(chat, sess, "browser", "tabs", "--close=1")
+    r2, _, _ = run(chat, sess, "browser", "tabs", "--close=1", answer="yes")
     check("tabs ticket: after listing again the number works", len(r["data"]["tabs"]) == 2 and r2.get("ok"), (r, r2))
 
 
@@ -919,7 +894,7 @@ def firefox_read(chat, sess):
           and r.get("code") == "USER_DECLINED", (r, asked, shown))
     r, asked, shown = run(chat, sess, "browser", "open", "https://mail.example/inbox")
     check("firefox-read: a plain address of the site read is not asked about for that",
-          "a page was read in Firefox" not in shown, (r, asked, shown))
+          "a page was read in the browser" not in shown, (r, asked, shown))
     sess.fx_sites = {"https://shop.example:443"}
     run(chat, sess, "browser", "open", "https://shop.example/", answer="yes")
     r, asked, _ = run(chat, sess, "browser", "follow", "1")
@@ -946,7 +921,7 @@ def firefox_read(chat, sess):
     sess.fx_sites = {"https://mail.example:443"}
     r, asked, shown = run(chat, sess, "browser", "download", "https://shop.example/a.pdf")
     check("firefox-read D3: a typed site is asked too, for the page read in Firefox", len(asked) == 1
-          and "a page was read in Firefox" in shown, (r, asked, shown))
+          and "a page was read in the browser" in shown, (r, asked, shown))
     # D4: a saved conversation taken up again
     saved = getattr(chat.AGENT, "resumed_sites", lambda messages: None)
     call = {"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}
@@ -973,34 +948,16 @@ def firefox_read(chat, sess):
 
 
 def tabs_taint(chat, sess):
-    """C: tabs switch and close that the preview gives as modify (on Firefox) are asked in a tainted turn (no undo);
-    a list, and cog's switch (read), are not."""
-    from osyr import falkencli
-    real = falkencli.preview
-
-    def on_firefox(app, words, env=None):
-        data, failure = real(app, words, env)
-        if words[:1] == ["tabs"] and len(words) > 1:
-            data = dict(data or {}, risk="modify")
-        return data, failure
-
+    """C: tabs switch and close are asked in a tainted turn (no undo); a list is not."""
     run(chat, sess, "browser", "open", "https://shop.example/", answer="yes")
-    run(chat, sess, "browser", "tabs")
-    sess.tainted = True
-    r, asked, _ = run(chat, sess, "browser", "tabs", "--switch=1")
-    check("tabs: on cog a switch is not asked in a tainted turn", not asked and r.get("ok"), (r, asked))
-    falkencli.preview = on_firefox
-    try:
-        for words in (("tabs", "--switch=1"), ("tabs", "--close=1")):
-            run(chat, sess, "browser", "tabs")
-            sess.tainted = True
-            r, asked, _ = run(chat, sess, "browser", *words)
-            check(f"tabs: {words[1]} given as modify is asked in a tainted turn", len(asked) == 1
-                  and r.get("code") == "USER_DECLINED", (r, asked))
-        r, asked, _ = run(chat, sess, "browser", "tabs")
-        check("tabs: a list is not asked", not asked and r.get("ok"), (r, asked))
-    finally:
-        falkencli.preview = real
+    for words in (("tabs", "--switch=1"), ("tabs", "--close=1")):
+        run(chat, sess, "browser", "tabs")
+        sess.tainted = True
+        r, asked, _ = run(chat, sess, "browser", *words)
+        check(f"tabs: {words[1]} is asked in a tainted turn", len(asked) == 1 and r.get("code") == "USER_DECLINED"
+              and len(ENV.fox.ftabs) == 1, (r, asked))
+    r, asked, _ = run(chat, sess, "browser", "tabs")
+    check("tabs: a list is not asked", not asked and r.get("ok"), (r, asked))
 
 
 def downloads(chat):
@@ -1706,352 +1663,8 @@ def cog_popup_patch(patch_path):
           and '"[%s, blank page]"' in added)
 
 
-def sway_tabs():
-    """20 Dec 2026, the owner's laptop, and the browser's own tab bar (docs/BROWSER-PLAN.md section 14). Workspace 2
-    shows one tab; the others wait in sway's scratchpad. The tab the assistant reads is the tab on show whose window
-    has the focus in sway, or had it last (the person changes tab with the bar, its keys or a click), never one in
-    the scratchpad; a number is used only on the page of the tab last read; the tabs keep their numbers (the order
-    they were opened); two opens with --new-tab at the same time both go in the list; an engine the list does not
-    have is left alone. sway is played by a swaymsg that gives a made-up tree."""
-    close_all()
-    t = tempfile.mkdtemp(prefix="osyr-sway-", dir=HOME)
-    tree, wsf, said = os.path.join(t, "tree.json"), os.path.join(t, "ws.json"), os.path.join(t, "said")
-    with open(os.path.join(t, "swaymsg"), "w") as fh:
-        fh.write(f"#!{sys.executable}\nimport sys\n"
-                 f"if sys.argv[1:3] == ['-t', 'get_tree']:\n    sys.stdout.write(open({tree!r}).read())\n"
-                 f"elif sys.argv[1:3] == ['-t', 'get_workspaces']:\n    sys.stdout.write(open({wsf!r}).read())\n"
-                 f"elif sys.argv[1:3] == ['-t', 'get_outputs']:\n    sys.stdout.write('[]')\n"
-                 f"else:\n    open({said!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
-    os.chmod(os.path.join(t, "swaymsg"), 0o755)
-    old = {k: os.environ.get(k) for k in ("PATH", "SWAYSOCK", "XDG_RUNTIME_DIR")}
-    os.environ.update(PATH=t + os.pathsep + os.environ["PATH"], SWAYSOCK=os.path.join(t, "sway.sock"))
-    tabs_file = os.path.join(HOME, "falken", "browser", "tabs.json")
-    spec = importlib.util.spec_from_file_location(
-        "browser_app_sway", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
-    sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)
-
-    unit = {f"t{i}": 1000 + i for i in range(1, 10)}   # (engines' pids before the list of tabs exists)
-
-    def pid_of(tab):
-        try:
-            return {t["id"]: t["pid"] for t in json.load(open(tabs_file))["tabs"]}.get(tab, 1000 + int(tab[1:]))
-        except (OSError, ValueError):
-            return 1000 + int(tab[1:])
-
-    def window(tab, wid, floating=False, pid=None):
-        return {"id": wid, "type": "floating_con" if floating else "con", "app_id": f"falken-browser.{tab}",
-                "name": f"[shop.example] {tab}", "nodes": [], "floating_nodes": [], "focus": [],
-                "pid": pid or pid_of(tab), "scratchpad_state": "fresh" if floating else "none"}
-
-    def sway(shown, hidden, last=None, ws2_focused=False, elsewhere=(), scratch_focus_first=False, stranger=None):
-        """Workspace 2 with the `shown` windows (`last` focused last), sway's scratchpad with the `hidden` ones, the
-        chat on workspace 1 (its window has the focus unless workspace 2 does); ids 100 + the tab's number; the
-        engines' pids those of the list of tabs. `stranger`: another program's window with that tab's application
-        id, on workspace 2, focused last of all."""
-        cid = lambda tab: 100 + int(tab[1:])  # noqa: E731
-        last = last or (shown[0] if shown else None)
-        extra = [window(stranger, 666, pid=424242)] if stranger else []
-        ws2 = {"id": 12, "type": "workspace", "name": "2", "layout": "splith", "rect": {"width": 1280, "height": 752},
-               "nodes": [window(b, cid(b)) for b in shown] + extra, "floating_nodes": [],
-               "focus": ([666] if stranger else []) + ([cid(last)] if last else []) + [cid(b) for b in shown if b != last]}
-        ws1 = {"id": 11, "type": "workspace", "name": "1", "nodes": [{"id": 50, "app_id": "foot", "nodes": [],
-                                                                      "focus": []}],
-               "floating_nodes": [], "focus": [50]}
-        ws3 = {"id": 13, "type": "workspace", "name": "3", "nodes": [window(b, cid(b)) for b in elsewhere],
-               "floating_nodes": [], "focus": [cid(b) for b in elsewhere]}
-        scratch = {"id": 3, "type": "workspace", "name": "__i3_scratch", "nodes": [],
-                   "floating_nodes": [window(b, cid(b), True) for b in hidden], "focus": [cid(b) for b in hidden]}
-        i3 = {"id": 4, "type": "output", "name": "__i3", "nodes": [scratch], "focus": [3]}
-        out = {"id": 2, "type": "output", "name": "HDMI-A-1", "nodes": [ws1, ws2, ws3],
-               "focus": [12, 11, 13] if ws2_focused else [11, 12, 13]}
-        with open(tree, "w") as fh:
-            json.dump({"id": 1, "type": "root", "nodes": [i3, out] if scratch_focus_first else [out, i3],
-                       "focus": [4, 2] if scratch_focus_first else [2, 4]}, fh)
-        with open(wsf, "w") as fh:
-            json.dump([{"name": "1", "focused": not ws2_focused, "visible": not ws2_focused},
-                       {"name": "2", "focused": ws2_focused, "visible": ws2_focused}], fh)
-        return {tab: cid(tab) for tab in list(shown) + list(hidden)}
-
-    try:
-        # The command that puts a tab on show (the same one the bar gives)
-        def cmd(*a, **k):
-            return app.show_command(json.load(open(tree)), json.load(open(wsf)), *a, pids=unit, **k)
-        sway(["t2", "t1"], [], last="t2", ws2_focused=True)
-        check("a new tab shown beside the one before: the one before goes to the scratchpad at workspace 2's size",
-              cmd("t2", False) == "[con_id=101] floating enable, resize set width 1280 px height 752 px, move "
-              "scratchpad; [con_id=102] focus", cmd("t2", False))
-        sway(["t2"], ["t1"], ws2_focused=False)
-        check("a switch from the chat goes to workspace 2, brings the tab from the scratchpad, tiles it, hides the "
-              "other and gives it the focus", cmd("t1", True) == "workspace number 2; [con_id=101] move container to "
-              "workspace number 2; [con_id=101] floating disable; [con_id=102] floating enable, resize set width "
-              "1280 px height 752 px, move scratchpad; [con_id=101] focus", cmd("t1", True))
-        check("without switch the person stays where they are (a close from the chat)",
-              cmd("t1", False) == "[con_id=101] move container to workspace number 2; [con_id=101] floating disable; "
-              "[con_id=102] floating enable, resize set width 1280 px height 752 px, move scratchpad", cmd("t1", False))
-        check("the tab already alone on show: nothing to do", cmd("t2", False) == "", cmd("t2", False))
-        sway(["t2"], ["t1"], elsewhere=["t3"])
-        check("a window the person moved to another workspace is left there (not a tab of workspace 2)",
-              cmd("t3", True) is None and "t3" not in app.tab_windows(json.load(open(tree)), unit)[0])
-        sway(["t2"], ["t1"], scratch_focus_first=True)
-        check("the tab on show is never one in the scratchpad, even when sway lists the scratchpad's focus first",
-              (app.sway_windows(unit) or [None, None])[1] == "t2", app.sway_windows(unit))
-        # Another program (the box can reach the Wayland socket) opens a window with a tab's application id
-        sway(["t2"], ["t1"], ws2_focused=True, stranger="t1")
-        check("a window with a tab's id but not its engine's pid is not a tab: not on show, not focused as one, never "
-              "moved or hidden by the browser", (app.sway_windows(unit) or [None, None])[1] == "t2"
-              and app.tab_windows(json.load(open(tree)), unit)[0]["t1"]["con"] == 101
-              and "666" not in (cmd("t1", True) or "") and "666" not in (cmd("t2", True) or ""),
-              (app.sway_windows(unit), cmd("t1", True)))
-        check("without the list's pids nothing is a tab", app.tab_windows(json.load(open(tree)), {})[0] == {}
-              and app.sway_windows({}) is None)
-        os.environ["XDG_RUNTIME_DIR"] = HOME
-        os.makedirs(os.path.join(HOME, "falken", "browser-bar"), mode=0o700, exist_ok=True)
-        for name in ("t4", "x"):
-            open(os.path.join(HOME, "falken", "browser-bar", name), "w").close()
-        app.bar_file("t4")
-        app.bar_file("../browser-bar/x")
-        check("closing a tab takes its bar file away, and only a t<N> name",
-              sorted(os.listdir(os.path.join(HOME, "falken", "browser-bar"))) == ["x"])
-        os.environ["XDG_RUNTIME_DIR"] = old["XDG_RUNTIME_DIR"] or HOME
-
-        with open(tree, "w") as fh:
-            fh.write("{}")   # (no window yet)
-        with open(wsf, "w") as fh:
-            fh.write("[]")
-        t0 = time.monotonic()
-        a = osyr("browser", "open", "shop.example", "--new-tab")
-        b = osyr("browser", "open", "duckduckgo.com", "--new-tab")
-        ids = [x["id"] for x in json.load(open(tabs_file))["tabs"]]
-        check("two tabs, the second current; a window that does not come is waited for a few seconds only",
-              a.get("ok") and b.get("ok") and len(ids) == 2 and json.load(open(tabs_file))["current"] == ids[1]
-              and time.monotonic() - t0 < 60, (a, b, ids))
-        check("no layout command any more (no 'tabbed')", not any("tabbed" in x for x in lines_of(said)),
-              lines_of(said))
-        st = json.load(open(tabs_file))
-        check("a window that did not come within the wait is still to be placed when it comes, for a while only "
-              "(a time of the boot clock)", all(0 < x.get("place_by", 0) - app.boot_clock() <= app.PLACE_LATE
-                                                for x in st["tabs"]), st)
-        # 20 Dec 2026, the vm without KVM: the first engine's window came 30 s after the open and stayed where it
-        # opened. The watcher start_tab left places it when it comes, with no command of the browser meanwhile; never
-        # moving the person nor taking the focus. Here the other tab is on show (sway says so; the list's current
-        # is the late one): the late window goes to the scratchpad
-        cid1 = 100 + int(ids[1][1:])
-        n_before = len(lines_of(said))
-        sway([ids[0]], [], elsewhere=[ids[1]])
-        t_end = time.monotonic() + 15
-        while time.monotonic() < t_end and any("place_by" in x for x in json.load(open(tabs_file))["tabs"]):
-            time.sleep(0.2)
-        left = [x["id"] for x in json.load(open(tabs_file))["tabs"] if "place_by" in x]
-        by_watcher = lines_of(said)[n_before:]
-        engine_log = os.path.join(os.environ.get("FALKEN_STATE") or os.path.join(
-            os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken"), "browser-engine.err")
-        logged = open(engine_log).read() if os.path.exists(engine_log) else ""
-        n_said = len(lines_of(said))
-        r = osyr("browser", "tabs")
-        again = lines_of(said)[n_said:]
-        check("a window that came late, another tab on show in sway: the watcher alone puts it in the scratchpad (no "
-              "switch, no focus), says so in the engine's log, then waits no more", r.get("ok") and not left
-              and by_watcher == [f"[con_id={cid1}] floating enable, resize set width 1280 px height 752 px, move "
-                                 "scratchpad"] and not again
-              and "a new tab's window came late: placed (scratchpad)" in logged, (by_watcher, again, left, logged[-300:]))
-        # One watcher at a time: with another holding place.lock, a second one ends at once and leaves the marks
-        st = json.load(open(tabs_file))
-        st["tabs"][0]["place_by"] = app.boot_clock() + 60
-        json.dump(st, open(tabs_file, "w"))
-        import fcntl
-        lk = os.open(os.path.join(app.runtime_dir(), "place.lock"), os.O_RDWR | os.O_CREAT, 0o600)
-        fcntl.flock(lk, fcntl.LOCK_EX)
-        t1 = time.monotonic()
-        app.place_waiting()
-        check("one watcher at a time: a second one, the first running, ends at once and leaves the tabs to it",
-              time.monotonic() - t1 < 1 and "place_by" in json.load(open(tabs_file))["tabs"][0])
-        fcntl.flock(lk, fcntl.LOCK_UN)
-        os.close(lk)
-        # No tab on show: it goes on show on workspace 2, the person staying where they are, the focus not taken
-        st = json.load(open(tabs_file))
-        for x in st["tabs"]:
-            x["place_by"] = app.boot_clock() + 60
-        json.dump(st, open(tabs_file, "w"))
-        sway([], [ids[0]], elsewhere=[ids[1]])
-        n_said = len(lines_of(said))
-        app.place_late(st)
-        new = lines_of(said)[n_said:]
-        check("a window that came late, no tab on show: moved to workspace 2, the person not moved, no focus",
-              new == [f"[con_id={cid1}] move container to workspace number 2"] and not any("place_by" in x
-                                                                                          for x in st["tabs"]), new)
-        st["tabs"][0]["place_by"] = app.boot_clock() - 1
-        n_said = len(lines_of(said))
-        app.place_late(st)
-        check("its time over, a late window is left where it is", lines_of(said)[n_said:] == []
-              and "place_by" not in st["tabs"][0], lines_of(said)[n_said:])
-        json.dump({k: v for k, v in st.items()}, open(tabs_file, "w"))
-        sway([ids[0]], [], elsewhere=[ids[1]])
-        n_said = len(lines_of(said))
-        placed = app.place_new_tab(ids[1], pid_of(ids[1]))
-        stranger = app.place_new_tab(ids[1], 424242)
-        new = lines_of(said)[n_said:]
-        check("a new tab's window is moved to workspace 2 by the application, found by its engine's pid; a window of "
-              "another pid is not", placed and not stranger and new[:1] == [f"[con_id={cid1}] move "
-                                                                            "container to workspace number 2"], new)
-        sway([ids[0]], [ids[1]])
-        r = osyr("browser", "read")
-        check("the person changed tab with the bar: read reads the tab on show, not the one in the scratchpad",
-              r.get("ok") and r["data"]["title"] == "Shop", r)
-        r = osyr("browser", "tabs")
-        check("the tabs keep the numbers they had (the order they were opened), the one on show current",
-              r.get("ok") and [x["title"] for x in r["data"]["tabs"]] == ["Shop", "DuckDuckGo"]
-              and [x["current"] for x in r["data"]["tabs"]] == [True, False]
-              and all(list(x) == ["tab", "title", "site", "url", "current"] for x in r["data"]["tabs"]), r)
-        sway([ids[1]], [ids[0]])
-        before = len(lines(os.environ["FAKE_SENT"]))
-        r = osyr("browser", "fill", "1", "shoes")
-        check("the person went to a tab the assistant has not read: a number is refused with the page's own answer "
-              "for a page that changed (the same code and words), and nothing is written",
-              r.get("ok") is False and r.get("code") == "NO_SUCH_ITEM"
-              and r.get("hint") == "The page changed: browser.read numbers them again." and not r.get("data")
-              and "'The page changed: browser.read numbers them again.'" in open(os.path.join(EXT, "src",
-                                                                                              "reader.js")).read()
-              and len(lines(os.environ["FAKE_SENT"])) == before, r)
-        for c in (("press", "4"), ("follow", "1")):
-            r = osyr("browser", *c)
-            check(f"and so is {c[0]} by number", r.get("code") == "NO_SUCH_ITEM", r)
-        r = osyr("browser", "read")
-        r2 = osyr("browser", "follow", "1")
-        check("after a read of that tab its numbers are used", r.get("ok") and r["data"]["title"] == "DuckDuckGo"
-              and r2.get("code") != "NO_SUCH_ITEM", (r, r2))
-        sway([ids[0]], [ids[1]])
-        osyr("browser", "read")
-        n_said = len(lines_of(said))
-        r = osyr("browser", "tabs", "--switch", "2")
-        new = lines_of(said)[n_said:]
-        check("switch takes the tab's number: workspace 2, the tab from the scratchpad, the other one hidden, focus",
-              r.get("ok") and json.load(open(tabs_file))["current"] == ids[1] and len(new) == 1
-              and new[0].startswith("workspace number 2; [con_id=102] move container to workspace number 2; "
-                                    "[con_id=102] floating disable; [con_id=101] floating enable")
-              and new[0].endswith("[con_id=102] focus"), (r, new))
-        sway([ids[1]], [ids[0]])
-        c = osyr("browser", "open", "shop.example/cart", "--new-tab")
-        r = osyr("browser", "read")
-        check("a tab just opened, its window not there yet, stays the current one",
-              c.get("ok") and r.get("ok") and r["data"]["title"] == c["data"]["title"] != "DuckDuckGo", (c, r))
-        sway([ids[0]], [ids[1]])
-        r = osyr("browser", "read")
-        check("with no sway window of the current tab, sway's focus does not take it away",
-              r.get("ok") and r["data"]["title"] == c["data"]["title"], r)
-        cur = json.load(open(tabs_file))["current"]
-        sway([cur], [ids[0], ids[1]])
-        n_said = len(lines_of(said))
-        r = osyr("browser", "tabs", "--close", "3")
-        new = lines_of(said)[n_said:]
-        check("closing the tab on show from the chat: the tab that is current now comes on show, the person stays "
-              "where they are (no workspace switch, no focus taken)", r.get("ok") and r["data"]["tabs"][-1]["current"]
-              and new and not new[-1].startswith("workspace number") and "focus" not in new[-1]
-              and f"[con_id={100 + int(ids[1][1:])}] move container to workspace number 2" in new[-1], (r, new))
-    finally:
-        os.environ.update({k: v for k, v in old.items() if v is not None})
-        for k, v in old.items():
-            if v is None:
-                os.environ.pop(k, None)
-    close_all()
-    env = dict(os.environ, PYTHONPATH=LIB)
-    procs = [subprocess.Popen([sys.executable, "-B", "-m", "osyr.cli", "browser", "open", u, "--new-tab", "--json"],
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
-             for u in ("shop.example", "duckduckgo.com", "shop.example/cart", "shop.example/login")]
-    outs = [json.loads(p.communicate(timeout=120)[0].strip().splitlines()[-1]) for p in procs]
-    st = json.load(open(tabs_file))
-    mine = running_engines()
-    check("four opens with --new-tab at the same time: all open, four tabs, each engine in the list",
-          all(o.get("ok") for o in outs) and len({x["id"] for x in st["tabs"]}) == 4 == len(st["tabs"])
-          and sorted(mine) == sorted(x["pid"] for x in st["tabs"]), (outs, st, mine))
-    other = subprocess.Popen([sys.executable, FAKE, "--gapplication-app-id=falken-browser.t77", "https://shop.example/"],
-                             env=dict(os.environ, FALKEN_BROWSER_TAB="t77"), start_new_session=True,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(1)
-    r = osyr("browser", "tabs")
-    check("an engine the list does not have is not taken in, nor ended (the person closes its window)",
-          r.get("ok") and len(r["data"]["tabs"]) == 4 and other.poll() is None
-          and not any(x["id"] == "t77" for x in json.load(open(tabs_file))["tabs"]), r)
-    os.killpg(other.pid, signal.SIGKILL)
-    other.wait(timeout=10)
-    close_all()
-
-
-def lines_of(path):
-    try:
-        with open(path) as fh:
-            return fh.read().splitlines()
-    except OSError:
-        return []
-
-
-def running_engines():
-    """The pids of the stand-in engines (cog) that run."""
-    found = []
-    for name in os.listdir("/proc"):
-        try:
-            words = open(f"/proc/{name}/cmdline", "rb").read().split(b"\0")
-        except OSError:
-            continue
-        try:
-            if (any(w.endswith(b"browser_fake.py") for w in words[:2])
-                    and any(w.startswith(b"--gapplication-app-id=falken-browser.") for w in words)
-                    and open(f"/proc/{name}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
-                    and HOME.encode() in open(f"/proc/{name}/environ", "rb").read()):
-                found.append(int(name))
-        except OSError:
-            continue
-    return found
-
-
 def late_answers():
-    """A page kept busy by its own script answers late: the link keeps it and lets the late answer go before the next
-    one (20 Dec 2026: it was closed at the first late answer, linked again, was late again: aws.amazon.com on the
-    owner's 2014 laptop was never read)."""
-    import socket as socket_mod
-    import threading
-    spec = importlib.util.spec_from_file_location(
-        "browser_link_late", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py"))
-    link = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(link)
-    ours, theirs = socket_mod.socketpair()
-
-    def page():   # answers each line in order, the first one late
-        f = theirs.makefile("rb")
-        for i, line in enumerate(f):
-            if i == 0:
-                time.sleep(0.6)
-            theirs.sendall(json.dumps({"ok": True, "n": json.loads(line)["n"]}).encode() + b"\n")
-
-    threading.Thread(target=page, daemon=True).start()
-    p = link.Page(ours, os.getpid(), 0, 1)
-    try:
-        p.ask({"op": "hello", "n": 1}, 0.2)
-        first = "answered"
-    except socket_mod.timeout:
-        first = "late"
-    time.sleep(0.6)
-    second = p.ask({"op": "hello", "n": 2}, 2)
-    third = p.ask({"op": "hello", "n": 3}, 2)
-    check("a late answer is let go and the next request gets its own", first == "late" and second == {"ok": True, "n": 2}
-          and third == {"ok": True, "n": 3} and p.owed == 0, (first, second, third, p.owed))
-    p.lock.acquire()   # (another request in flight)
-    try:
-        p.ask({"op": "hello", "n": 4}, 0.2)
-        waited = "sent"
-    except socket_mod.timeout:
-        waited = "not sent"
-    finally:
-        p.lock.release()
-    fourth = p.ask({"op": "hello", "n": 5}, 2)
-    check("a request that waits its turn past its time is not sent and owes nothing (the page is kept)",
-          waited == "not sent" and fourth == {"ok": True, "n": 5} and p.owed == 0, (waited, fourth, p.owed))
-    src = open(os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py")).read()
-    check("the link keeps a page that answered late (closes it when it owes too many)",
-          "if not isinstance(e, socket.timeout) or p.owed > OWED_MAX:" in src)
-    ours.close()
-    theirs.close()
+    """What a page says of its own address (a page that answers late is otherbrowser_engine_cases's and the link's)."""
     js = open(os.path.join(EXT, "src", "reader.js")).read()
     ext = open(os.path.join(EXT, "src", "extension.c")).read()
     # (20 Dec 2026, review: the engine's address of a page is the address on its way, or one that failed or was
@@ -2075,7 +1688,7 @@ def on_show_choice():
               "popup": {"ok": True, "hidden": False, "shown": True, "stamp": 200},
               "back": {"ok": True, "hidden": True, "stamp": 100}}
     app.page_keys = lambda tab: list(hellos)
-    app.ask = lambda p, req, timeout=None: hellos[p]
+    app.fx_hello = lambda p: hellos[p]
     check("the page on show is the popup, though its opener reloaded under it later",
           app.pages("t1")[0][0] == "popup", app.pages("t1"))
     hellos["opener"] = {"ok": True, "hidden": False, "shown": True, "stamp": 400}
@@ -2086,26 +1699,27 @@ def on_show_choice():
           app.pages("t1")[0][0] == "old")
 
 
+def fresh_app(name):
+    """The application loaded again, with no sway (its own constants, for the cases that change them)."""
+    spec = importlib.util.spec_from_file_location(
+        name, os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    app.sway_ready = lambda: False
+    return app
+
+
 def call_deadline():
     """One tool call of the browser answers inside the host's limit for a request (26 Dec 2026: a slow window, then a
     slow page and a slow reader, added up to "the application did not answer within 30 s"). The application in this
-    process, its waits' total made short; the stand-in engine's reader does not answer (FAKE_SILENT_OPS) and sway
-    never shows the window."""
+    process, its waits' total made short; the page's reader does not answer (FoxExt.silent_ops)."""
     sys.path[:0] = [os.path.join(OVERLAY, "lib"), os.path.join(OVERLAY, "lib", "falken"),
                     os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
     from falken import mcp
     import inspect
 
     def load():
-        spec = importlib.util.spec_from_file_location(
-            "browser_app_deadline", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
-        app = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(app)
-        app.sway_ready = lambda: True
-        app.sway_get = lambda kind: {} if kind == "get_tree" else []   # (the window never shows)
-        app.watched = []
-        app.watch_placing = lambda: app.watched.append(1)
-        return app
+        return fresh_app("browser_app_deadline")
 
     host = inspect.signature(mcp.Client).parameters["timeout"].default
     app = load()
@@ -2119,26 +1733,27 @@ def call_deadline():
         return r, time.monotonic() - t0
 
     def silent(ops, fn, *a, **kw):
-        os.environ["FAKE_SILENT_OPS"] = ops
+        ENV.fox.silent_ops.add(ops)
         try:
             return timed(fn, *a, **kw)
         finally:
-            del os.environ["FAKE_SILENT_OPS"]
+            ENV.fox.silent_ops.clear()
 
-    for what, ops in (("a slow window and a silent reader", "read"), ("a page that says nothing at all", "hello")):
+    for what, ops, want in (("a silent reader", "read", "PAGE_NOT_ANSWERING"),
+                            ("a page that says nothing at all", "hello", "PAGE_NOT_READY")):
         close_all()
         app = load()
-        app.CALL_WAIT, app.READ_KEEP, app.WINDOW_WAIT = 4, 1, 2
+        app.CALL_WAIT, app.READ_KEEP = 4, 1
         r, took = silent(ops, app.open_, "https://shop.example/", new_tab=True)
-        check(f"open in a new tab, {what}: PAGE_NOT_READY before the call's time is over", r.code == "PAGE_NOT_READY"
-              and took < 6 and app.watched == [1] and not app._CALL, (r.code, r.hint, took, app.watched))
+        check(f"open in a new tab, {what}: said before the call's time is over", r.code == want
+              and took < 6 and not app._CALL, (r.code, r.hint, took))
 
     close_all()
     app = load()
-    app.ASK_WAIT, app.WINDOW_WAIT, app.ENGINE_WAIT = 1, 1, 1
+    app.ASK_WAIT = 1
     r, took = silent("read", app.open_, "https://shop.example/", new_tab=True)
-    check("a reader slower than one answer's time, after an open: PAGE_NOT_READY (read again)",
-          r.code == "PAGE_NOT_READY" and "browser.read" in r.hint, (r.code, r.hint, took))
+    check("a reader slower than one answer's time, after an open: not answering, try again",
+          r.code == "PAGE_NOT_ANSWERING" and "Try again" in r.hint, (r.code, r.hint, took))
     real = app.read_page
 
     def unread(tab=None, more=False):
@@ -2151,29 +1766,24 @@ def call_deadline():
     app.ASK_WAIT = 5
     r, took = timed(app.tabs)
     check("the list of tabs answers in time too", r.ok and took < 5, (r.code, took))
-    for t in app.load_tabs()["tabs"]:
-        app.end_engine(t["pid"])
+    ENV.stop_fox()
     r, took = timed(app.read)
-    check("an engine that ended is still said as before", r.code == "BROWSER_NOT_OPEN", (r.code, r.hint, took))
+    check("a browser that ended is said not to be open", r.code == "BROWSER_NOT_OPEN", (r.code, r.hint, took))
 
     close_all()
     app = load()
-    app.WINDOW_WAIT, app.ENGINE_WAIT = 1, 1
     r, took = timed(app.open_, "https://shop.example/", new_tab=True)
     check("and a page that answers opens as before", r.ok and r.data["title"] == "Shop", (r.code, r.hint, took))
-    r, took = silent("", app.follow, 1)
+    r, took = timed(app.follow, 1)
     check("and a link is followed as before", r.ok and r.data["title"] == "Sign in", (r.code, r.hint, took))
     close_all()
 
 
 def call_deadline_acts():
     """What the deadline must never do (26 Dec 2026, review): send what it cannot wait for, answer ok about the page
-    before, hide a dead engine, take cog for a browser it did not hear of, or call a slow link not installed. Time
-    already used is made by moving the call's end."""
-    spec = importlib.util.spec_from_file_location(
-        "browser_app_acts", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)
+    before, or call a slow link not installed. Time already used is made by moving the call's
+    end."""
+    app = fresh_app("browser_app_acts")
 
     @contextlib.contextmanager
     def used(seconds):
@@ -2191,36 +1801,28 @@ def call_deadline_acts():
         return getattr(r, "code", r)
 
     check("the two limits of a call under the host's 30 s, and every act inside them", app.CALL_WAIT == 25
-          and app.HARD_WAIT == 28 and max(app.FX_LINK_WAIT + app.FX_BUSY_WAIT, app.WINDOW_WAIT, app.SHOW_WAIT,
-                                         app.ENGINE_END, app.ASK_WAIT + 2 + app.PRESS_SETTLE) <= 16)
+          and app.HARD_WAIT == 28 and max(app.FX_LINK_WAIT + app.FX_BUSY_WAIT,
+                                         app.ASK_WAIT + 2 + app.PRESS_SETTLE) <= 16)
 
     close_all()
-    log = os.path.join(HOME, "requests.jsonl")
-    os.environ["FAKE_REQUESTS"] = log
-    try:
-        first = app.open_("https://shop.example/", new_tab=True)
-    finally:
-        del os.environ["FAKE_REQUESTS"]
+    first = app.open_("https://shop.example/", new_tab=True)
     check("(the page for the cases of acting is open)", first.ok, (first.code, first.hint))
     tab = app.current_tab()
     page = app.on_show(tab)[0]
-    before = lines(log)
-    cogctls = lines(os.environ["FAKE_COGCTL"])
+    acts = ("fill", "press")
+    before, went = reached(acts), len(ENV.fox.tabs_answers)
     with used(app.HARD_WAIT - 8):   # (8 s to the hard limit: under a press's 10)
         r = code(app.ask, page, {"op": "press", "n": 6, "ticket": "x"})
     check("press with too little time left: not answering, and nothing reaches the page", r == "PAGE_NOT_ANSWERING"
-          and '"press!"' not in lines(log)[len(before):], (r, lines(log)[len(before):]))
+          and reached(acts) == before, (r, reached(acts)))
     with used(app.HARD_WAIT - 4):
         got = [code(app.ask, page, {"op": "fill", "n": 4, "text": "a"}),
-               code(app.remote, tab, "open", "https://shop.example/login"),
-               code(app.cog_tabs, "close", 1, False), code(app.cog_tabs, "switch", 1, False),
-               code(app.fx_control, "close", tab="f1")]
-        kept = len(app.load_tabs()["tabs"])
-        check("fill, navigation, closing and switching a tab: none done with 4 s left",
-              got == ["PAGE_NOT_ANSWERING"] * 5 and kept == 1 and '"fill"' not in lines(log)[len(before):]
-              and lines(os.environ["FAKE_COGCTL"]) == cogctls, (got, kept, lines(log)[len(before):]))
-        r = code(app.start_tab, "https://shop.example/")
-        check("and no new engine is started", r == "BROWSER_NOT_OPEN" and len(app.load_tabs()["tabs"]) == 1, r)
+               code(app.fx_control, "go", tab=tab, url="https://shop.example/login"),
+               code(app.fx_control, "switch", tab=tab), code(app.fx_control, "close", tab=tab),
+               code(app.fx_control, "create", url="https://shop.example/", active=True)]
+        check("fill, navigation, switching, closing and opening a tab: none done with 4 s left",
+              got == ["PAGE_NOT_ANSWERING"] * 5 and len(ENV.fox.ftabs) == 1 and reached(acts) == before
+              and len(ENV.fox.tabs_answers) == went, (got, reached(acts), ENV.fox.tabs_answers[went:]))
     sent = []
     real_control = app.control
     app.control = lambda req, timeout=5, cut=True: sent.append((timeout, cut)) or {"ok": True, "answer": {"ok": True}}
@@ -2243,33 +1845,22 @@ def call_deadline_acts():
           app.settled(tab, old[1], wait=0.3) == old)
     app.on_show = real_on_show
 
-    real_read, real_gone = app.read_page, app.engine_gone
-
-    def unread(tab=None, more=False):
-        raise app.BrowserError("PAGE_NOT_ANSWERING", "The page does not answer.", {"error": "late"})
-    app.read_page = unread
-    check("after an open, a reader that has not answered: not ready", code(app.arrived, tab) == "PAGE_NOT_READY")
-    app.engine_gone = lambda t: True
-    check("after an open, an engine that died: the browser is not open, never try again",
-          code(app.arrived, tab) == "BROWSER_NOT_OPEN")
-    app.read_page, app.engine_gone = real_read, real_gone
-
-    # The other browser: its view is never cut (a missed answer would read as cog), and an open with no time left for
-    # the page still looks at Firefox and says its tab stayed behind
+    # The view is never cut (a missed answer would read as no tab), and an open with no time left for the page still
+    # looks at the browser and says its tab stayed behind
     cuts = []
     app.control = lambda req, timeout=5, cut=True: cuts.append(cut) or {"ok": False, "error": "TIMEOUT"}
     app.firefox_on = lambda: True
     with used(app.CALL_WAIT):
         r = code(app.fx_view)
-    check("Firefox's view is asked whole even with no time left, and no answer is never cog",
+    check("the browser's view is asked whole even with no time left, and no answer is said as one",
           r == "PAGE_NOT_ANSWERING" and cuts == [False], (r, cuts))
     app.control = real_control
 
     ran, saved = [], {}
-    fakes = dict(firefox_is_browser=lambda: True, by_assistant=lambda: True, keep_falken=lambda: False,
+    fakes = dict(by_assistant=lambda: True,
                  fx_started=lambda stay=False: ({"pid": 4242, "current": "f1", "tabs": []}, True),
                  fx_create=lambda url: ("f2", False), sway_ready=lambda: True, sway_run=ran.append,
-                 desktop_fields=lambda pid, settle=None: {})
+                 desktop_fields=lambda pid: {})
 
     def late(tab, before=None, wait=20, keep=5):
         raise app.BrowserError("PAGE_NOT_READY", "The page has not come yet: try browser.read in a moment.")
@@ -2278,9 +1869,9 @@ def call_deadline_acts():
         saved[name] = getattr(app, name)
         setattr(app, name, fn)
     r = app.open_("https://shop.example/")
-    check("Firefox just started, its page not come in time: not ready, Firefox looked at, the tab said behind",
+    check("the browser just started, its page not come in time: not ready, its window looked at, the tab said behind",
           r.code == "PAGE_NOT_READY" and app.FX_BEHIND in r.hint and ran == ["[pid=4242] focus"]
-          and app.load_tabs().get("fx_behind") == "f2", (r.code, r.hint, ran))
+          and app.load_state().get("fx_behind") == "f2", (r.code, r.hint, ran))
 
     def refused(url):
         e = app.not_answering("BUSY")
@@ -2289,15 +1880,15 @@ def call_deadline_acts():
     app.fx_create = refused
     ran.clear()
     r = app.open_("https://shop.example/")
-    check("no time for the new tab: Firefox looked at, and the next open makes a new one",
+    check("no time for the new tab: its window looked at, and the next open makes a new one",
           r.code == "PAGE_NOT_ANSWERING"
-          and ran == ["[pid=4242] focus"] and app.load_tabs().get("fx_fresh") is True, (r.code, ran))
+          and ran == ["[pid=4242] focus"] and app.load_state().get("fx_fresh") is True, (r.code, ran))
     for name, fn in saved.items():
         setattr(app, name, fn)
-    st = app.load_tabs()
+    st = app.load_state()
     st.pop("fx_fresh", None)
     st.pop("fx_behind", None)
-    app.save_tabs(st)
+    app.save_state(st)
 
     # A link that is there but slow is not "not installed"
     real_left = app.left
@@ -2314,55 +1905,44 @@ def call_deadline_acts():
 def call_deadline_refusals():
     """What is refused for lack of time is said as not done, never as a page coming: after each kind of refusal the
     page, the tabs and what reached the engine are as they were, and the next read is the page from before. And the two
-    limits: a Firefox that took long to start still gets its new tab."""
-    spec = importlib.util.spec_from_file_location(
-        "browser_app_refusals", os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_app.py"))
-    app = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(app)
+    limits: a browser that took long to start still gets its new tab."""
+    app = fresh_app("browser_app_refusals")
     close_all()
-    log = os.path.join(HOME, "refusals.jsonl")
-    os.environ["FAKE_REQUESTS"] = log
-    try:
-        app.open_("https://shop.example/", new_tab=True)
-        app.open_("https://shop.example/login", new_tab=True)
-    finally:
-        del os.environ["FAKE_REQUESTS"]
+    app.open_("https://shop.example/", new_tab=True)
+    app.open_("https://shop.example/login", new_tab=True)
     before = app.read()
-    ids = [t["id"] for t in app.load_tabs()["tabs"]]
-    cogctls = lines(os.environ["FAKE_COGCTL"])
+    acts = ("fill", "press")
+    app.tabs()   # (the numbers of the cases below)
+    fox = ENV.fox
+    ids, front, did = sorted(fox.ftabs), fox.active, reached(acts)
+    ops = lambda: [m["tabs"] for m in fox.tabs_answers if m["tabs"] != "list"]  # noqa: E731
+    went = ops()
     full = app.HARD_WAIT
-    check("(two tabs, the sign-in page on show)", before.ok and len(ids) == 2, (before.code, ids))
+    check("(two tabs, the sign-in page on show)", before.ok and len(ids) == 2 and before.data["title"] == "Sign in",
+          (before.code, ids))
 
-    for what, code, fn in (
-            ("a fill", "PAGE_NOT_ANSWERING", lambda: app.fill(1, "a@b.example")),
-            ("a press", "PAGE_NOT_ANSWERING", lambda: app.press(4, ticket="x")),
-            ("an address in the same tab", "PAGE_NOT_ANSWERING", lambda: app.open_("https://shop.example/")),
-            ("a new tab", "BROWSER_NOT_OPEN", lambda: app.open_("https://shop.example/", new_tab=True)),
-            ("closing a tab", "PAGE_NOT_ANSWERING", lambda: app.tabs(close=2)),
-            ("switching tabs", "PAGE_NOT_ANSWERING", lambda: app.tabs(switch=1))):
+    for what, fn in (
+            ("a fill", lambda: app.fill(1, "a@b.example")),
+            ("a press", lambda: app.press(4, ticket="x")),
+            ("an address in the same tab", lambda: app.open_("https://shop.example/")),
+            ("a new tab", lambda: app.open_("https://shop.example/", new_tab=True)),
+            ("closing a tab", lambda: app.tabs(close=2)),
+            ("switching tabs", lambda: app.tabs(switch=1))):
         app.HARD_WAIT = 4
         r = fn()
         app.HARD_WAIT = full
         after = app.read()
-        state = app.load_tabs()
-        check(f"no time for {what}: said as not done, and everything is as before", r.code == code
-              and [t["id"] for t in state["tabs"]] == ids and state["current"] == ids[1] and after.ok
-              and after.data["url"] == before.data["url"] and lines(os.environ["FAKE_COGCTL"]) == cogctls
-              and not [x for x in lines(log) if x in ('"fill"', '"press!"')], (r.code, r.hint, after.code, state))
-
-    real = dict(control=app.control, show_tab=app.show_tab)
-    saved_at_show = []
-    app.show_tab = lambda tab, switch=True: saved_at_show.append([t["id"] for t in app.load_tabs()["tabs"]])
-    app.tabs(close=2)
-    check("a closed tab leaves the list as soon as its engine ends, before the next one is shown",
-          saved_at_show[:1] == [ids[:1]], saved_at_show)
-    app.show_tab = real["show_tab"]
+        check(f"no time for {what}: said as not done, and everything is as before", r.code == "PAGE_NOT_ANSWERING"
+              and sorted(fox.ftabs) == ids and fox.active == front and after.ok
+              and after.data["url"] == before.data["url"] and ops() == went and reached(acts) == did,
+              (r.code, r.hint, after.code, ops()[len(went):]))
+    real = dict(control=app.control)
 
     busy = []
     app.control = lambda req, timeout=5, cut=True: busy.append(time.monotonic()) or {"ok": False, "error": "BUSY"}
     t0 = time.monotonic()
     app.fx_request({"op": "firefox", "tabs": "close"})
-    check("a busy Firefox is asked again only within FX_BUSY_WAIT of the first request",
+    check("a busy browser is asked again only within FX_BUSY_WAIT of the first request",
           len(busy) > 1 and busy[-1] - t0 <= app.FX_BUSY_WAIT + 0.3, [t - t0 for t in busy])
 
     view = {"pid": 4242, "current": "f1", "tabs": []}
@@ -2373,37 +1953,35 @@ def call_deadline_refusals():
         return {"ok": True, "answer": {"ok": True, "tab": "f2", "active": True}}
 
     def slow_start(stay=False):
-        app._CALL[0]["until"] -= 14   # (14 s used by Firefox starting)
+        app._CALL[0]["until"] -= 14   # (14 s used by the browser starting)
         return view, True
     page = {"ok": True, "url": "https://shop.example/", "title": "Shop", "text": "Welcome", "items": []}
     app.control = link
-    app.firefox_on = app.firefox_is_browser = app.by_assistant = lambda: True
-    app.keep_falken = lambda: False
+    app.firefox_on = app.by_assistant = lambda: True
     app.may = lambda tab, kind: True   # (this request may act on the tab: tests/grant_cases.py has the refusals)
     app.fx_started = slow_start
     app.settled = lambda tab, before=None, wait=20, keep=5: ("p", page)
     app.read_page = lambda tab=None, more=False: page
-    app.sway_ready = lambda: False
-    app.desktop_fields = lambda pid, settle=None: {}
+    app.desktop_fields = lambda pid: {}
     r = app.open_("https://shop.example/")
-    check("a Firefox that took 14 s to start still gets its new tab, waited for whole (14 + 12 is under 28)",
+    check("a browser that took 14 s to start still gets its new tab, waited for whole (14 + 12 is under 28)",
           r.ok and r.data["url"] == "https://shop.example/" and made == [("create", app.FX_LINK_WAIT)],
           (r.code, r.hint, made))
 
-    st = app.load_tabs()
+    st = app.load_state()
     st["fx_behind"] = "f9"
-    app.save_tabs(st)
+    app.save_state(st)
     made.clear()
     app.fx_started = lambda stay=False: (view, False)
     app.on_show = lambda tab=None: ("p", page)
     app.HARD_WAIT = 4
     r = app.open_("https://shop.example/cart")
-    check("a refused go in Firefox: said as not done, nothing sent, the warning about the tab behind kept",
-          r.code == "PAGE_NOT_ANSWERING" and made == [] and app.load_tabs().get("fx_behind") == "f9",
-          (r.code, made, app.load_tabs()))
-    st = app.load_tabs()
+    check("a refused go: said as not done, nothing sent, the warning about the tab behind kept",
+          r.code == "PAGE_NOT_ANSWERING" and made == [] and app.load_state().get("fx_behind") == "f9",
+          (r.code, made, app.load_state()))
+    st = app.load_state()
     st.pop("fx_behind", None)
-    app.save_tabs(st)
+    app.save_state(st)
     close_all()
 
 
@@ -2648,9 +2226,23 @@ def file_pick():
               docs[:3] == ["../", "cv.pdf", "notes.txt"] and "vault.kdbx" not in docs, docs)
 
 
+def end_child(c):
+    """Ends one program this suite started."""
+    try:
+        if isinstance(c, oe.FoxExt):
+            c.close()
+            c.kill_fox()
+            c.kill_host()
+        elif isinstance(c, int):
+            oe.obb.kill_ours(c)
+        elif isinstance(c, subprocess.Popen) and c.poll() is None:
+            c.kill()
+    except OSError:
+        pass
+
+
 def main():
     try:
-        ungated_link()
         commands()
         by_hand()
         chat = tools()
@@ -2666,7 +2258,6 @@ def main():
         tabs_ticket(chat)
         downloads(chat)
         on_show_choice()
-        sway_tabs()
         late_answers()
         call_deadline()
         call_deadline_acts()
@@ -2674,8 +2265,9 @@ def main():
         image()
         file_pick()
     finally:
-        close_all()
-        end_link()
+        ENV.stop_fox()
+        for c in oe.CHILDREN + oe.obb.CHILDREN:
+            end_child(c)
     print(f"{TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

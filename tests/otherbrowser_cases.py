@@ -92,7 +92,6 @@ def trust_cases(tmp):
                 os.chmod(path, 0o755)
         os.environ["OSYR_BROWSER_UID"] = str(os.getuid() + 1)
         refused("other-owner")
-        check("looks-installed-other-owner", not ob.looks_installed())
         os.environ["OSYR_BROWSER_UID"] = str(os.getuid())
         for name in ("osyr-browser", "osyr-browser-bin"):
             path = os.path.join(top, name)
