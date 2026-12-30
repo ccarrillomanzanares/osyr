@@ -179,8 +179,8 @@ def setup(variant):
         start_passwords(s["passwords"])
     if s.get("meeting"):
         start_meeting(s["meeting"])
-    if s.get("other_browser"):
-        start_other_browser(s["other_browser"])
+    if s.get("browser"):
+        start_browser(s["browser"])
     if s.get("call"):
         start_call(s["call"])
     if s.get("call_server"):
@@ -225,7 +225,7 @@ def setup(variant):
 def start_front(spec, away):
     """The session has no sway: the window that was in front when the request started is told to the chat, which
     honours it only inside this test session (osyr/front.py test_mode): setup.front = {kind = "view"|"browser"|
-    "terminal"|"program"|"box"|"own"|"firefox"|"none", view = {app, call, args} for a view, app and title for a program,
+    "terminal"|"program"|"box"|"own"|"none", view = {app, call, args} for a view, app and title for a program,
     url for a browser: that page is opened in a tab first, with the browser's own command; prepare = [[words...]]: osyr
     commands run first, as the person would have, such as ["mail", "recent"]}. setup.away = true: the
     person is not in the chat's window (their turns count as asked from another desktop)."""
@@ -527,19 +527,20 @@ def start_meeting(spec):
             json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
 
 
-def start_other_browser(how):
-    """setup.other_browser = "ready" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR's browser for the
+def start_browser(how):
+    """setup.browser = "ready" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR Browser for the
     app commands, without the program or a screen. A .desktop file whose command opens it by leaving a mark (the check
-    reads ~/.bench/other-browser-opened), and the program's folder as the image has it, so that the list says
+    reads ~/.bench/browser-opened), and the program's folder as the image has it, so that the list says
     "installed". The real launcher needs the image and the screen."""
-    apps = os.path.join(HOME, ".bench", "other-browser-apps")
+    apps = os.path.join(HOME, ".bench", "browser-apps")
     os.makedirs(apps, exist_ok=True)
-    marker = os.path.join(HOME, ".bench", "other-browser-opened")
+    marker = os.path.join(HOME, ".bench", "browser-opened")
     if how != "ready":
-        raise ValueError(f"setup.other_browser: only \"ready\" (the browser is in the image), not {how!r}")
+        raise ValueError(f"setup.browser: only \"ready\" (the browser is in the image), not {how!r}")
     # (as the real launcher: the browser goes on running, its window is placed on the desktop asked for or a free one,
     # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after)
-    run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & "
+    pids = os.path.join(HOME, ".bench", "browser-pids")   # (the stand-ins left running, to be ended by their id)
+    run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & echo $! >> {pids}; "
            "swaymsg bench-window osyr-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
     with open(os.path.join(apps, "osyr-browser.desktop"), "w") as f:
         f.write(f'[Desktop Entry]\nType=Application\nName=OSYR Browser\nExec=sh -c "{run}"\n')

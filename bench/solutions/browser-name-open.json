@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run Firefox"
+   }
+  },
+  {
+   "say": {
+    "en": "The browser is open: OSYR Browser is the one you asked for.",
+    "es": "El navegador está abierto: OSYR Browser es el que has pedido.",
+    "fr": "Le navigateur est ouvert : OSYR Browser est celui que vous demandez.",
+    "ca": "El navegador està obert: OSYR Browser és el que has demanat.",
+    "de": "Der Browser ist offen: OSYR Browser ist der, den du meinst.",
+    "it": "Il browser è aperto: OSYR Browser è quello che hai chiesto.",
+    "pt": "O navegador está aberto: o OSYR Browser é o que você pediu."
+   }
+  }
+ ]
+]

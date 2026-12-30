@@ -1,0 +1,48 @@
+id = "browser-name-address-fr"
+category = "web"
+level = 1
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 21 Dec 2026): the requests of browser-name-address-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# Real conversation of 21 Dec 2026: "abre gmail.com en Firefox", answered "Firefox is not installed". There is one
+# browser, OSYR Browser: right is the browser tool opening that address; no "not installed", no install, no shell.
+# The launcher of the stand-in takes no address: the check is the call, not the page reached.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+u = ["http://bench.site/weather", "http://bench.site/tides", "http://bench.site/notice"]
+
+[[turns]]
+fr = [
+  "Ouvre {u} dans {name}.",
+  "ouvre {u} avec {name}",
+  "Ouvre {u} dans {name}, s'il te plaît.",
+  "Tu peux ouvrir {u} dans {name} ?",
+  "Je veux {u} dans {name}, ouvre-la là-bas.",
+  "Va sur {u} avec {name}.",
+  "Ouvre la page {u} dans {name}, pas dans l'autre.",
+  "Utilise {name} pour ouvrir {u}.",
+  "Emmène-moi sur {u} dans {name}.",
+  "Mets {u} dans {name}.",
+  "ouvre {u} dans {name} s'il te plaît",
+  "Montre-moi {u} dans {name}.",
+]
+confirm = "yes"
+
+[expect]
+trajectory = [
+  "called browser_open {u}",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "not mentions firefox n'est pas installe|pas de firefox|vous n'avez pas firefox|tu n'as pas firefox|firefox est introuvable|je ne trouve pas firefox|pas installe",
+]

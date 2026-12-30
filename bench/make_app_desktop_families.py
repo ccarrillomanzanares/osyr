@@ -26,7 +26,7 @@ import json
 import os
 
 from make_declined_send_families import LANGS, NAMES, toml_list
-from make_other_browser_families import OPEN as OPEN_BASE
+from make_browser_name_families import OPEN as OPEN_BASE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDINGS = os.path.join(HERE, "wordings")

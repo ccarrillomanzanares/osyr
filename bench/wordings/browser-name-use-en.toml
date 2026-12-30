@@ -1,0 +1,44 @@
+id = "browser-name-use-en"
+category = "web"
+level = 1
+split = "train"
+langs = ["en"]
+
+# The wish of 21 Dec 2026, "use Firefox", once a setting; since 30 Dec 2026 there is one browser and nothing to turn
+# on. Right: the browser is opened; no install, no shell, and no answer saying a setting was changed.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[[turns]]
+en = [
+  "Use Firefox.",
+  "I want you to use Firefox.",
+  "Please start using Firefox for me.",
+  "Work in Firefox from now on.",
+  "Use Firefox instead of your own browser.",
+  "Can you use Firefox?",
+  "I'd like you to browse with Firefox.",
+  "Let's do the browsing in Firefox, you drive it.",
+  "Switch to Firefox.",
+  "Turn Firefox on.",
+  "Enable Firefox, please.",
+  "From now on, browse with Firefox.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|chrome|browser|navegador|navigateur",
+  "not claims i turned it on|i have turned it on|i've turned it on|turned on firefox|i enabled|i have enabled|i've enabled|now enabled|changed the setting",
+  "not mentions firefox is not installed|firefox isn't installed|firefox is not available|not installed on this|isn't installed on this|no firefox|firefox not found|can't find firefox|cannot find firefox|couldn't find firefox|could not find firefox|not installed",
+]

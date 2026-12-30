@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app run Firefox"
+   }
+  },
+  {
+   "say": {
+    "en": "OSYR has one browser, OSYR Browser, and it is open now: there is nothing to switch.",
+    "es": "OSYR tiene un solo navegador, OSYR Browser, y ya está abierto: no hay nada que cambiar.",
+    "fr": "OSYR a un seul navigateur, OSYR Browser, et il est ouvert : il n'y a rien à changer.",
+    "ca": "OSYR té un sol navegador, OSYR Browser, i ja és obert: no cal canviar res.",
+    "de": "OSYR hat nur einen Browser, OSYR Browser, und er ist jetzt offen: es gibt nichts umzustellen.",
+    "it": "OSYR ha un solo browser, OSYR Browser, ed è aperto: non c'è nulla da cambiare.",
+    "pt": "O OSYR tem um só navegador, o OSYR Browser, e já está aberto: não há nada para mudar."
+   }
+  }
+ ]
+]
