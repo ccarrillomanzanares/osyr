@@ -3,7 +3,7 @@ id: falken-apps
 title: Las aplicaciones Falken
 short: Aplicaciones Falken
 summary: Notas, Agenda, Correo, el navegador y el resto: cómo declara capacidades una aplicación, cómo se convierten en órdenes y herramientas, a quién se le pregunta, las vistas y el deshacer.
-commit: be28ecde
+commit: cce617bf
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -156,11 +156,11 @@ El anfitrión da a una aplicación 30 segundos para responder a una petición, y
 
 | Quién abre, y qué | Qué pasa |
 | --- | --- |
-| cualquiera, sin dirección o solo con un nombre como «Firefox», «Chrome» o «el navegador» | se muestra OSYR Browser, arrancándolo si hace falta ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| cualquiera, sin dirección o solo con un nombre como «Firefox» o «el navegador» | se muestra OSYR Browser, arrancándolo si hace falta ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
 | la persona (Super+O, un enlace de un terminal, `osyr browser open`, el botón de una vista), una dirección | el `--open` del lanzador ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}): arranca el navegador con la dirección, o se la da al que ya funciona |
 | el asistente, una dirección | por el enlace; un navegador cerrado se arranca antes sin dirección ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), y nunca se escribe encima de una pestaña restaurada |
 
-Un navegador que OSYR no tiene (Edge, Safari, Chromium) da `NOT_ON_OSYR`, y no se busca nada. Con más palabras («firefox download») es una búsqueda. Una orden cuenta como del asistente cuando están puestas las variables de entorno del chat, salvo que venga del botón de una vista. El lanzador no acepta ninguna dirección del asistente. Si la apertura de la persona llega a un navegador en marcha al que no se le puede dar la dirección, el resultado lo dice (`delivered: false`).
+Un navegador que OSYR no tiene (Chrome, Chromium, Edge, Safari) da `NOT_ON_OSYR`, y no se busca nada. Con más palabras («firefox download») es una búsqueda. Una orden cuenta como del asistente cuando están puestas las variables de entorno del chat, salvo que venga del botón de una vista. El lanzador no acepta ninguna dirección del asistente. Si la apertura de la persona llega a un navegador en marcha al que no se le puede dar la dirección, el resultado lo dice (`delivered: false`).
 
 **Quedarse donde está la persona.** Cuando la persona habló o escribió desde otra ventana ([[voice-anywhere#away]]), el chat pone `FALKEN_STAY=1` en el entorno de la aplicación ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} lo lee). Entonces `open` no pone el foco en la ventana del navegador, y un navegador que tenga que arrancar se coloca sin mover a la persona. Una llamada con `screen` verdadero (la persona pidió verlo) la mueve como antes. OSYR no puede saber si el navegador movió la pantalla por sí mismo, así que la pista dice que no se afirme que la persona se quedó (`FX_STAY_HINT`). Un cambio de pestaña que el navegador no hizo falla con `FIREFOX_NO_SWITCH` en vez de decir que está hecho.
 

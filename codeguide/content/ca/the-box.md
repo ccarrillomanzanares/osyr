@@ -3,7 +3,7 @@ id: the-box
 title: La caixa: programes que no són a OSYR
 short: La caixa
 summary: Per què el sistema no té gestor de paquets, com osyr box manté un contenidor Debian per persona per a tota la resta, i com osyr app obre programes i hi escriu.
-commit: be28ecde
+commit: cce617bf
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -331,7 +331,7 @@ A la v0.72.0. Un **escriptori** és aquí una de les àrees de treball de sway (
 
 Hi ha tres decisions a `app.py` que convé conèixer:
 
-- **Què vol dir «el navegador».** Sempre és OSYR Browser, igual que «Firefox» i «Chrome» ([[the-box#other-browser-main]]): `run`, `move` i `where` fan servir aquest únic significat. La seva finestra es pot moure a qualsevol escriptori, com la de qualsevol altre programa.
+- **Què vol dir «el navegador».** Sempre és OSYR Browser, igual que «Firefox» ([[the-box#other-browser-main]]): `run`, `move` i `where` fan servir aquest únic significat. La seva finestra es pot moure a qualsevol escriptori, com la de qualsevol altre programa.
 - **La finestra de davant congelada.** `front` i `this window` signifiquen la finestra congelada quan va començar la petició, no el focus en viu, que a hores d'ara pot ser la finestra mateixa del xat. El xat dóna a cada ordre `osyr app` aquesta finestra a la variable d'entorn `OSYR_FRONT_WINDOW` (`FRONT_ENV`; [[voice-anywhere#front-env]]), i `front_window` la llegeix de nou amb `still_there`: la mateixa finestra, o `APP_FRONT_GONE`. Vegeu [[glossary#front-window-freeze]].
 - **Una finestra nova, no una de vella.** `run` anota les finestres del programa abans d'arrencar-lo, perquè només una finestra nova sigui la que ha obert. Un programa que encara no té finestra respon `window_seen: false` i la pista «no l'obris una altra vegada» (`not_seen`), mai un lloc endevinat. [[glossary#place]] és el nom d'aquests camps.
 
@@ -448,9 +448,9 @@ la còpia de l'extensió d'OSYR que aquelles versions hi van deixar
 
 ### Què vol dir «el navegador» i com hi arriben els enllaços {#other-browser-main}
 
-La gent i els models diuen «el navegador», «Firefox» o «Chrome». Tots volen dir OSYR Browser:
+La gent i els models diuen «el navegador» o «Firefox». Tots dos volen dir OSYR Browser:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_browser}} reconeix «el navegador» en els set
-idiomes, el seu propi nom, «altre navegador», Firefox, Mozilla, Firefox ESR i Chrome, en majúscules o minúscules. Una paraula més
+idiomes, el seu propi nom, «altre navegador», Firefox, Mozilla, i Firefox ESR, en majúscules o minúscules. «Chrome» no n'és cap: OSYR no té aquest navegador. Una paraula més
 («firefox beta») no es reconeix, i l'id o el nom exacte d'un programa instal·lat té preferència, de manera que
 `osyr app run firefox-esr` obre el de la caixa. La resposta diu llavors què és («Firefox is OSYR Browser: it is
 open on…»). `osyr app list` el posa abans dels altres programes, amb aquests noms i el seu estat, instal·lat o no segur

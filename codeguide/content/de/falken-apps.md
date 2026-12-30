@@ -3,7 +3,7 @@ id: falken-apps
 title: Die Falken-Anwendungen
 short: Falken-Apps
 summary: Notizen, Kalender, Mail, der Browser und der Rest: wie eine Anwendung Fähigkeiten deklariert, wie daraus Befehle und Werkzeuge werden, wer gefragt wird, Ansichten und Rückgängigmachen.
-commit: be28ecde
+commit: cce617bf
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -156,11 +156,11 @@ Der Host gibt einer Anwendung 30 Sekunden, um eine Anfrage zu beantworten, und e
 
 | Wer öffnet, und was | Was geschieht |
 | --- | --- |
-| jeder, ohne Adresse oder nur mit einem Namen wie „Firefox“, „Chrome“ oder „der Browser“ | OSYR Browser wird gezeigt, bei Bedarf gestartet ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| jeder, ohne Adresse oder nur mit einem Namen wie „Firefox“ oder „der Browser“ | OSYR Browser wird gezeigt, bei Bedarf gestartet ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
 | die Person (Super+O, ein Link im Terminal, `osyr browser open`, die Schaltfläche einer View), eine Adresse | `--open` des Starters ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}): Er startet den Browser mit der Adresse oder gibt sie dem laufenden |
 | der Assistent, eine Adresse | über den Link; ein geschlossener Browser wird zuerst ohne Adresse gestartet ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), und ein wiederhergestellter Tab wird nie überschrieben |
 
-Ein Browser, den OSYR nicht hat (Edge, Safari, Chromium), ergibt `NOT_ON_OSYR`, und nichts wird gesucht. Mehr Wörter („firefox download“) sind eine Suche. Ein Befehl gilt als der des Assistenten, wenn die Umgebungsvariablen des Chats gesetzt sind, außer er kommt von der Schaltfläche einer View. Der Starter nimmt vom Assistenten keine Adresse an. Erreicht das Öffnen der Person einen laufenden Browser, dem die Adresse nicht gegeben werden kann, sagt das Ergebnis es (`delivered: false`).
+Ein Browser, den OSYR nicht hat (Chrome, Chromium, Edge, Safari), ergibt `NOT_ON_OSYR`, und nichts wird gesucht. Mehr Wörter („firefox download“) sind eine Suche. Ein Befehl gilt als der des Assistenten, wenn die Umgebungsvariablen des Chats gesetzt sind, außer er kommt von der Schaltfläche einer View. Der Starter nimmt vom Assistenten keine Adresse an. Erreicht das Öffnen der Person einen laufenden Browser, dem die Adresse nicht gegeben werden kann, sagt das Ergebnis es (`delivered: false`).
 
 **Dort bleiben, wo die Person ist.** Hat die Person aus einem anderen Fenster gesprochen oder getippt ([[voice-anywhere#away]]), setzt der Chat `FALKEN_STAY=1` in der Umgebung der Anwendung ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} liest es). Dann setzt `open` den Fokus nicht auf das Fenster des Browsers, und ein Browser, den es starten muss, wird platziert, ohne die Person mitzunehmen. Ein Aufruf mit wahrem `screen` (die Person wollte es sehen) nimmt sie mit wie zuvor. OSYR kann nicht wissen, ob der Browser den Bildschirm selbst gewechselt hat, deshalb sagt der Hinweis, man solle nicht behaupten, die Person sei geblieben (`FX_STAY_HINT`). Ein Tabwechsel, den der Browser nicht gemacht hat, scheitert mit `FIREFOX_NO_SWITCH`, statt als erledigt zu gelten.
 
