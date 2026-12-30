@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/front.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/ask.py
   - board/osyr/rootfs-overlay/usr/bin/osyr-ask
-commit: f51e0b54
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -85,12 +85,16 @@ this order:
    secret, a call's video; the codes of `passwords/onscreen.py`): `FRONT_GUARDED`.
 3. The window has gone or changed: `FRONT_GONE`.
 4. `classify` sorts the window: OSYR's own (the vault, the secret window, a call's video, the meeting question, a
-   floating prompt the chat did not start, any `osyr-` or `falken-` id that is not proven to be what it names) is never
-   read (`FRONT_OWN`); a terminal is never read (`FRONT_TERMINAL`); a window of the box or of another program has no
-   reader (`FRONT_NO_READER`).
+   floating prompt the chat did not start, any `osyr-` or `falken-` id that is not proven to be what it names, the
+   browser's ids aside) is never read (`FRONT_OWN`); a terminal is never read (`FRONT_TERMINAL`); a window of the box or
+   of another program has no reader (`FRONT_NO_READER`). A window with one of the browser's app ids is the browser; any
+   program may claim such an id, so step 5 checks which process it is.
 5. A Falken view (a window an application opened to show something) is read again through that application's own read
-   capability; a tab of the Falken browser through `browser read`; Firefox only when the person allowed the assistant to
-   work in Firefox and looked at that very Firefox window last (else `FRONT_NOT_ALLOWED` or `FRONT_MISMATCH`).
+   capability. The browser is read through `browser tabs` and `browser read`, only when the browser window looked at
+   last, as the browser's link knows it, has the same process as the frozen one. The tab's title must also be the start
+   of the window's title; without your yes to see the list of tabs there is no title to compare before the read, so it is
+   checked after it, and on a mismatch the text is thrown away (`FRONT_MISMATCH`; a private window has no current tab).
+   Like any read of a page it needs your yes ([[assistant#after-firefox]]); without it the answer is `FRONT_NOT_ALLOWED`.
 
 Step 5 never reads the window itself: sway's tree, `/proc` and a view's request file only say **which** window it is.
 The content comes from `run_app` ([[assistant]]), so every rule of an application call applies: the question for a
@@ -109,7 +113,7 @@ words, not from a text the model has just read.
 ## Away turns leave the desktop as it was {#away}
 
 When a turn is away, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} gives every application call `FALKEN_STAY=1` in its
-environment (never inherited from the chat's own). The Falken browser then opens and switches tabs without moving the
+environment (never inherited from the chat's own). OSYR Browser then opens and switches tabs without moving the
 person to its workspace, unless the call says the person asked to see it (`screen=true`; [[falken-apps]]).
 `osyr app run` brings the person back to the workspace they were on when a program fails to start ([[the-box#app]]).
 The Super+Space answer is spoken as before; with the prompt closed, an away voice turn also shows two calm notices
@@ -167,7 +171,7 @@ terminal prints where the question went and the answer.
 ## What this does not do {#limits}
 
 - The model never chooses the window it reads, and it reads at most one window a turn.
-- Terminals, the box's windows, OSYR's own windows and the lock screen are never read; a private Firefox window has no
+- Terminals, the box's windows, OSYR's own windows and the lock screen are never read; a private window of the browser has no
   current tab and is not read.
 - Code the person says yes to (a script, an interpreter) runs as the person and could still type into the prompt or
   signal the chat; the shell guard refuses such lines from the assistant itself and asks about the rest ([[guards]]).

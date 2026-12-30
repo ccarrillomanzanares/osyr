@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 commands: [update, release]
-commit: 3e6b7716
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -65,7 +65,7 @@ root; in the assistant's chat the person types `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | the code update, by steps |
 | `osyr update image check\|apply\|rollback\|status\|keep` | the image update, by steps; `keep` keeps a new version that was not kept at its first start |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | not for people: run by systemd units and the desktop (below) |
-| `osyr update other-browser status\|now\|notice\|rollback` | the other browser, which is updated apart from the system: [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | the browser's version and whether it is old; the browser itself comes with the image: [[the-box#other-browser]] |
 
 `apply` and `rollback` ask first: "y/N" in a terminal. Called with `--json` (as the assistant does) they answer
 `CONFIRM_REQUIRED` with a short token, and the command is run again with `--confirm TOKEN`. The token is a hash of what
@@ -234,7 +234,8 @@ so: someone has logged in on [[glossary#tty1|tty1]], sway answers on its socket 
 in a row (`STABLE`), within 300 seconds (`HEALTH_WAIT`) of the login. Until the login it waits as long as it takes,
 because a disk without encryption asks for the password at tty1; a logout during the check makes it wait for a login again. Reaching the multi-user target is not enough: with a
 broken graphics stack it is reached anyway, at a text console. If the new system is not healthy, confirm records
-`unkept` with the reason, tells an administrator on screen and leaves grubenv as it is: the next restart goes back.
+`unkept` with the reason, tells an administrator on screen and leaves grubenv as it is: the next restart goes back. When the check is over, the unit starts `osyr-old-firefox.service`. If this version is the kept one, that service removes the
+browser copy that versions v0.69.0 to v0.76.0 downloaded ([[the-box#other-browser]]).
 
 **An orderly stop during the check.** A person may shut the computer down while the new version is still being checked,
 and that is not a failed check. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} does nothing when it starts, but its `ExecStop`
@@ -350,7 +351,9 @@ This part runs on the build server and on the owner's computer, not on computers
    whether the weekly build holds the build folder, and stop if it does: [[build-and-image#weekly]]; a script of the project, not in the image.) It pushes `main` and the tag, checks the manifest's signature and that the tag
    names this image's sha256, then publishes the update image, the image, the list and objects, and the manifest
    **last** (whoever reads it already finds what it names), checking from outside that the website serves the same
-   bytes. Once the signature is good it removes `build/pending-release`. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip.
+   bytes. Once the signature is good it removes `build/pending-release`. `scripts/publish.sh vbox` makes the VirtualBox `.ova` afterwards. `scripts/publish.sh hyperv` makes `osyr.vhdx.zip` the same way (experimental, not tested on Hyper-V): a dynamic 32 GiB VHDX, checked with `qemu-img` and booted in QEMU in BIOS and in UEFI, then put in a zip. Before the images it publishes the browser's package (`browser_publish`, to `releases/browser/`), so that
+   the published source can be built; both runs first check that the package is there and is the one the image's commit
+   pins (`browser_check`).
 5. **No new version in 90 days?** {{file:scripts/renew-manifest.sh}} makes the same manifest with a later `EXPIRES`,
    signed the same way (`sign-release.sh renew`).
 

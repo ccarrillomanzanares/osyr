@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-people-root
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/homekey.py
 pieces: [people-and-homes, osyr-cli, updates]
-commit: acf38471
+commit: 981e7eb9
 ---
 
 This journey follows one command, `osyr people add ana`, typed by an administrator on an **installed** OSYR, until

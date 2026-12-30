@@ -9,7 +9,7 @@ files:
   - docs/ARCHITECTURE.md
   - board/osyr/rootfs-overlay/
   - configs/osyr_x86_64_defconfig
-commit: e16e5245
+commit: 981e7eb9
 ---
 
 ## What OSYR is {#what}
@@ -55,7 +55,8 @@ In words, from the bottom:
 - **The assistant** is a loop around a language model: it reads your words, the model chooses a tool, fixed code
   decides whether that may run or must ask you first, and the result goes back to the model ([[assistant]],
   [[guards]]). The model itself runs in a separate server behind a guard ([[model-server]]).
-- **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail, the browser...), voice
+- **What you use** sits on top: the [[glossary#sway|sway]] desktop, the Falken applications (Notes, Agenda, Mail...), the web browser (OSYR Browser,
+  OSYR's own build of Firefox's code), voice
   (also from any window, [[voice-anywhere]]), calls, sync, and the many everyday commands. Programs that OSYR does not include go into a container, the box
   ([[the-box]]).
 - **Between releases**, a scheduled job on the build server reviews every package of the image and, on Sunday nights,
@@ -83,6 +84,7 @@ These come from `docs/ARCHITECTURE.md`. When some code looks odd, one of them is
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | Buildroot's list of what goes into the image |
 | `package/` | our own Buildroot packages: programs Buildroot does not have (greetd, llama-cpp-asr, the call helpers...) |
+| `browser-build/` | the recipe that builds OSYR Browser from Firefox's code, run apart from Buildroot |
 | `board/osyr/` | the kernel settings, GRUB, the disk layout and the scripts run after the build |
 | `board/osyr/rootfs-overlay/` | **everything OSYR adds to the system**: the `osyr` command, the assistant, services, settings |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | the Python package behind the `osyr` command; most of the logic is here |

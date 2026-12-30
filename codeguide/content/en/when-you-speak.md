@@ -9,7 +9,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/voice.py
   - board/osyr/rootfs-overlay/etc/sway/config
 pieces: [voice, voice-anywhere, desktop, assistant]
-commit: b10653e7
+commit: 981e7eb9
 ---
 
 This journey is **push to talk**: you hold **Super+Space**, speak, let go, and the assistant answers on the screen and aloud. (Dictation, **Super+Ctrl+Space**, shares

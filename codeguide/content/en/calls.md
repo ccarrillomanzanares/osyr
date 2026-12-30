@@ -29,7 +29,7 @@ files:
   - package/baresip/
   - package/libre/
 commands: [call]
-commit: b8b07692
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -285,10 +285,7 @@ described by {{file:scripts/osyr-call.service}} (its own account, no `/home`, me
 
 ## The page {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} is what a guest opens: `call.html`, `call.js`, `callcrypto.js` and the workers, with the noble
-cryptography libraries vendored in `vendor/` (their hashes in `vendor/HASHES`). Nothing is loaded from outside. The link's secret is
-read from the address fragment only. WebKit's own audio transform could not be relied upon on OSYR's desktop (the header of `rtc.py` says WPE WebKit has no working Encoded
-Transform), which is why OSYR uses the helper instead of the page for its own calls.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} is what a guest opens: `call.html`, `call.js`, `callcrypto.js` and the workers, with the noble cryptography libraries vendored in `vendor/` (their hashes in `vendor/HASHES`). Nothing is loaded from outside. The link's secret is read from the address fragment only. OSYR's own calls do not use this page: the media goes through the helper. The header of `rtc.py` gives the reason: WPE WebKit, the engine of OSYR's earlier built-in browser, had no working Encoded Transform.
 
 {{file:scripts/call-page-pin.py}} pins the page: it writes into `call.html` an import map with the SHA-384 of every JavaScript module the
 page imports (module workers have no import map, so `transform-worker.js` and what it imports are not covered), and writes `csp.txt`, the

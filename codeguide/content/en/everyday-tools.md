@@ -14,7 +14,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt
-  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert
+  - package/osyr-vault-pkcs11/
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/archive.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/pdfform.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/net.py
@@ -65,7 +65,7 @@ files:
   - package/osyr-openblas/
   - package/ipp-usb/
 commands: [files, backup, passwords, pdf, net, bt, disk, print, scan, camera, meeting, routine, schedule, remind, brief, translate]
-commit: 40c34cc2
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -172,7 +172,7 @@ The vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) is bu
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | import and export (KeePass `.kdbx`, browser CSV); one bad entry never stops an import: an entry with no title or address is named "no name 1", "no name 2"..., and the result counts each kind (`import_text` in `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | tells screenshot tools whether a password may be on screen now |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | reads a personal certificate's `.p12` / `.pfx` file (OpenSSL through `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | the browser's certificate helper, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | the PKCS#11 module OSYR Browser loads to sign in with a certificate |
 
 The vault is an ordinary **age** file: on any computer, `age -d vault.age` with the master password opens it, so the
 person is never locked into OSYR. `osyr passwords unlock` (typed in a terminal) opens it and starts
@@ -211,42 +211,37 @@ hidden file may be left in the folder. The file is made readable only by the per
 disk keeps no owner per file, so whoever holds the stick can read it (the help says so and advises the kdbx or age
 export for a stick).
 
-**Autofill** ties this to the browser ([[falken-apps]]). `osyr passwords fill` asks the vault to fill a sign-in form.
-The vault asks the page's web extension for the form, then opens its own window
+**Autofill** ties this to the browser ([[falken-apps]]). `osyr passwords fill` asks the vault to fill a sign-in form in
+OSYR Browser. The vault asks the page's web extension for the form, then opens its own window
 ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) showing the site and user names, each with a random letter. Only the
-person pressing a letter fills; the password goes straight to the extension, and only on a page whose origin is
-exactly the entry's and only in the main frame. `onscreen.py` then makes screenshot tools refuse while a filled page
-may still show the password. Every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through `browser_in_front` in `daemon.py`, which decides the browser: the Falken browser, or the other browser (Firefox) only while the person has let the assistant work there, the link names Firefox as the browser looked at last, and the window in front is that very Firefox. Whenever it cannot be told, it refuses with `OTHER_BROWSER` and words for the case (setting off, Firefox not connected yet, a private window or no page, unsure), so a password can never be filled into a page the person is not looking at ([[falken-apps#firefox]]). A Firefox window in front never lets a fill go to the Falken browser. In Firefox the vault fills only the active tab's top document, only an entry of exactly that tab's origin, and the origin is checked again by the extension and by the page's script; when the outcome cannot be known the person is told the page may have been filled (`MAYBE_FILLED`), and a page that throws away a value it did not see typed is told apart (`NOT_KEPT`). After a Firefox fill, `onscreen.py` refuses screenshots only while a Firefox tab on show is on a filled site (`filled-fx`). Every refusal of the person's key shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
+person pressing a letter fills; the password goes straight to the extension, and only into the top document of the
+active tab, on a page whose origin is exactly the entry's. The origin is checked again by the extension and by the
+page's script. When the outcome cannot be known the person is told the page may have been filled (`MAYBE_FILLED`), and
+a page that throws away a value it did not see typed is told apart (`NOT_KEPT`). Every refusal of the person's key
+shows a notice with the reason (`fill_notice` in `passwords/cli.py`); their own no shows nothing.
 
-*New in v0.72.0.* Three things changed in the fill for the other browser.
-First, when the vault's own window is in front (Super+P with the vault locked: the master password is typed in it and
-the fill follows), `front_for_fill` in `daemon.py` takes the window sway had focused just before it, found by
-`focus_order`; the vault's own windows are those with the app id `VAULT_APP_ID` (`falken-passwords`). Any other window in
-front is taken as it is. Second, when there is no link but a Firefox window is open and is not the one in front, the
-refusal is `OTHER_BROWSER` (unsure), never "the browser is not open", which sent the person the wrong way
-(`firefox_window_open`). Third, each `Refused` carries a short word `at` that says which check refused; `note` writes it
-in `passwords.log` beside the code, so two refusals with the same code can be told apart (still fixed words only). On the
-browser's side, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} logs a link that closes at once without a word as one
-`unlinked` with the reason `refused` (the person's switch is off), and then stays quiet until a link keeps the host,
-instead of writing `linked` and `unlinked` every two seconds. A later review made three more rules (also v0.72.0). The window under the vault's own is taken only when it is on the vault window's own workspace (`workspace_of`, so a
-window not on show is never the one) and only when the vault window is really the vault's (`vault_window_ours`): any
-program can claim the app id, so its process must be this vault's own or one it opened itself (`PROMPTS`). When the
-program at the browser's end of the link is not OSYR's own (`link_ok` says no), the refusal is `LINK_NOT_OURS`, a
-security refusal that is never "the browser is not open" and never "press the key again": the vault sends it nothing,
-and `fill_notice` tells the person to restart the computer and report it if it comes back (`browser_in_front` lets it
-through whatever window is in front).
+Every fill (the person's Super+P, `osyr passwords fill` and the assistant's autofill) first goes through
+`browser_in_front` in `daemon.py`: it goes to the current tab of the OSYR Browser window the person looked at last
+([[falken-apps#firefox]]), and when a browser window is in front it must be that very one. Whenever it cannot be told,
+it refuses with `OTHER_BROWSER` and words for the case (unsure, not connected yet, a private window or no page), so a
+password goes only to the tab on show in the browser window the person looked at last, never to another tab or window.
+That window need not be the one in front (the chat may be), which is why the vault's own window names the site. After a
+fill, `onscreen.py` makes screenshot tools
+refuse while the browser runs and an active tab shows a filled site or no web page, or when the browser cannot be
+asked and the fill went into it, until it closes, the person logs out or runs `osyr passwords forget-fills`.
 
-The vault fills Firefox only while the assistant's use of Firefox (`browser.engine.firefox`) is on: there is no second
-switch. So the person is reminded, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` shows `VAULT_REMINDER` once as a
-desktop notice the first time the other browser opens while a vault exists and the switch is off (a marker file
-remembers it), and `vault_made` shows it when a vault is made or imported while the other browser is installed.
-`osyr passwords status` adds the same line while the other browser is installed and the switch is off
-(`firefox_line`; `firefox_switch_off` in the data). New in v0.72.0: the notice comes once, whichever of the two
-happens first: `show_vault_reminder` does nothing when `reminded` says it was shown, and it writes the marker
-(`~/.local/state/osyr/vault-firefox-reminded`) before it shows anything. If the marker cannot be written (a full or
-read-only disk), a flag in `$XDG_RUNTIME_DIR` limits it to once per login session; with neither it is not shown, so it
-never comes at every start. `status` looks at the switch first and only then, cheaply, at whether the browser is there
-(`vault_reminder_line`, `looks_installed`), because a full check of the browser's files is too slow for every status.
+Some details of that check (from v0.72.0). When the vault's own window is in front (Super+P with the vault locked: the
+master password is typed in it and the fill follows), `front_for_fill` in `daemon.py` takes the window sway had focused
+just before it, found by `focus_order`; the vault's own windows are those with the app id `VAULT_APP_ID`
+(`falken-passwords`). That earlier window is taken only when it is on the vault window's own workspace
+(`workspace_of`) and only when the vault window is really the vault's (`vault_window_ours`): any program can claim the
+app id, so its process must be this vault's own or one it opened itself (`PROMPTS`). Any other window in front is taken
+as it is. When there is no link but a browser window is open and is not the one in front, the refusal is
+`OTHER_BROWSER` (unsure), never "the browser is not open" (`firefox_window_open`). Each `Refused` carries a short word
+`at` that says which check refused; `note` writes it in `passwords.log` beside the code (still fixed words only). When
+the program at the browser's end of the link is not OSYR's own (`link_ok` says no), the refusal is `LINK_NOT_OURS`,
+whatever window is in front: the vault sends it nothing, and `fill_notice` tells the person to restart the computer and
+report it if it comes back.
 
 **After a fill**, a page could write the password back in a form the browser cannot hide, so a remote model gets
 what the browser answers only after the person's yes ([[when-you-ask#wrong]]). `sendask.py` asks it in the vault's
@@ -263,29 +258,31 @@ The vault's windows ask the terminal to mark pastes, and a marked paste never co
 
 **Personal certificates.** Some sites (public administrations, mostly) identify a person by a certificate during the
 TLS handshake instead of a password. The vault keeps those too, in a `certificates` list beside the passwords in the
-same encrypted file, and the browser asks for one only through the vault's window:
+same encrypted file. OSYR Browser never gets the key: it asks the vault for signatures, through a **PKCS#11** module
+([[glossary#pkcs11]], the standard way for a program to use a key that another one holds):
 
 1. `osyr passwords certificate import FILE` (the person's own: `USER_ONLY` for the assistant, like every passwords
    command it may not run) reads the file with `pkcs12.py`. The file's password is typed in the terminal
    (`secure.read_secret`) and never kept: what is kept is the certificate, the authorities that issued it (in
    order) and the key as unencrypted PKCS#8 PEM, inside the age file. An expired certificate, a wrong password or a
    file without its key is refused in plain words. Old Windows exports (RC2-40) need OpenSSL's `legacy` provider,
-   which `pkcs12.py` loads. `vault.py` keeps an empty marker, `certificates.on`, beside the vault while it holds one,
-   so that the browser knows whether to ask at all while the vault is locked.
-2. When a site asks for a certificate, the tab's engine (cog, with OSYR's patch; see [[falken-apps]]) starts
-   `osyr-vault-cert` and writes the host, port and page on its standard input. `certhelper.py` answers `NONE` at once
-   when the vault holds no certificate or the host is over 100 letters. Then it checks the server itself with a TLS
-   connection of its own (`probe_server`, best effort, 8 seconds at most, skipped behind a proxy): in TLS 1.3 the engine is asked before it has
-   checked the server, so a server the system does not trust gets `NONE` with no window. It opens the window that
-   asks for the master password when the vault is locked, then sends `{"op": "certificate"}` to the vault.
-3. `daemon.py` answers that request only when the process asking is the system's Python whose parent is the
-   engine of one of the browser's tabs (`cert_helper_tab`: its pid and start time in `tabs.json`, its program cog).
-   It then says `{"asking": true}`, and the helper makes itself not dumpable before anything secret comes. It asks the
-   person in its window (`prompt.py`'s `show_certificate`: the site that asks, then the page's site if it is another,
-   with a warning, each name whole; a random letter per certificate; Esc sends nothing; expired ones are shown but not
-   offered; a vault lock ends the question). After a letter, and only then, it answers the PEM, which the helper
-   writes to the engine with the vault socket's path: the engine keeps the yes only while that socket is the same.
-   `passwords.log` gets fixed words only.
+   which `pkcs12.py` loads.
+2. The browser loads `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) by policy
+   (`SecurityDevices` in `/etc/osyr-browser/policies/policies.json`). It is a read-only token with no PIN that holds
+   no key and no secret: it asks the vault for the certificates' public parts (`certificate-tokens`) and for each
+   signature (`certificate-sign`), one connection and one request at a time. A locked vault means no certificate:
+   open it and load the page again. The browser's own window asks which certificate to use for a site, and by default
+   does not remember the choice.
+3. `daemon.py` answers those two requests only to the person's OSYR Browser, its main process, by the browser link's
+   own rule (`browser_process` in `browser_link.py`: the program in the system, started as its launcher starts it, on
+   the person's profile, with that environment). The process is first given a one-time number, and every piece it
+   sends must be written by that same process (`certificate_connection`).
+4. Before the first signature with a certificate, the vault asks the person in its own window (`prompt.py`'s
+   `show_certificate_sign`: name, issuer and date of the certificate, and the site of the tab in front, only as a
+   hint). The letter allows it until the vault locks, that browser closes or 8 hours pass; Esc refuses and holds for a
+   minute. At most 30 signatures a minute are made (RSA or elliptic curve, in `ossl.py`). Only certificates valid
+   today are shown to the browser, and `passwords.log` gets fixed words and the certificate's id only.
+
 
 **Saved for another address.** A fill needs exactly the page's origin. When there is none, the refusal
 `NO_ENTRY_FOR_SITE` now also says whether entries are saved for a near address (*new in v0.73.0*). `near_sites` in

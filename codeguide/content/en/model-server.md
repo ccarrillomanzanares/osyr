@@ -27,7 +27,7 @@ files:
   - board/osyr/rootfs-overlay/usr/bin/osyr-gpu-probe
   - board/osyr/patches/llama-cpp/
 commands: [ai local, ai gpu, ai advise]
-commit: acf38471
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}

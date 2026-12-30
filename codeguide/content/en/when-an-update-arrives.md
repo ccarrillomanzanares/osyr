@@ -11,7 +11,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-ok.service
   - board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service
 pieces: [updates, boot-and-slots, people-and-homes]
-commit: f308ef70
+commit: 981e7eb9
 ---
 
 This journey follows a new **system image** (not just new code) on an OSYR installed on a disk, from the day the
@@ -72,6 +72,8 @@ pieces are explained in [[updates]]; what happens if the power goes in the middl
 14. When both have held for 45 seconds (confirm gives up if they have not come up within 5 minutes of the login), it writes `slot=` as this system into
     `grubenv`, updates `SLOT=` in `/etc/osyr/install.conf` and removes the trial record. From now on this is the good
     system, and the old one in the other slot is the previous version `osyr update image rollback` goes back to.
+    When the check is over, the unit also starts {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-old-firefox.service}}. Only if the running version is the kept one, it deletes the copy of
+    Mozilla's Firefox that versions up to v0.76.0 downloaded into `/home/.osyr/firefox`, which the previous slot needed.
 15. If the desktop or the model does not come up in time, confirm writes `unkept` with the reason, shows a critical
     notice to the administrator and does **not** change `grubenv`. The next restart goes back to the old system.
 16. If the new system never reaches confirm at all (the kernel does not load, a panic, emergency mode, the computer
