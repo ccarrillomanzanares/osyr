@@ -4760,6 +4760,9 @@ while s:
         [ "$(deget saves)" -ge 1 ] 2>/dev/null && pass "diaged-$1-saves" || fail "diaged-$1-saves" "saves=$(deget saves) $(tail -n 3 "$HOME/.local/state/falken/diagrams-editor.err" 2>&1 | head -c 300)"
         # (the engine has 8 s to end before the editor leaves its profile to the next launch; without KVM, and more so
         # with the person's browser open, it took longer on 30 Dec 2026: waited for up to a minute, and said)
+        # (the save is counted by the helper before its answer is back in the page: a window closed in between is
+        # one with changes not saved, and the browser asks before leaving it; three of four runs on 30 Dec 2026)
+        sleep 20
         swaymsg "[app_id=\"$app\"] kill" >/dev/null; dewait closed; sleep 8
         i=0; while [ $i -lt 26 ] && pgrep -f "$DES/profile-" >/dev/null; do sleep 2; i=$((i + 1)); done
         echo "INFO diaged-$1 engine gone $((8 + i * 2)) s after the editor closed; profile left: $(ls -d "$DES"/profile-* 2>/dev/null | wc -l)"
