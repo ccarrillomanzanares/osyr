@@ -506,12 +506,6 @@ def remove_certificate(content, cid):
     raise VaultError("NOT_FOUND", "No certificate has that id: osyr passwords certificate list.")
 
 
-def certificate_pem(c):
-    """What the browser's engine is given for a certificate the person allowed: the certificate, the authorities
-    that issued it (in order) and the key, PEM, in a bytearray the caller zeroes."""
-    return bytearray("".join([c["certificate"]] + list(c.get("chain") or []) + [c["key"]]).encode("ascii"))
-
-
 def certificates_marker():
     return os.path.join(folder(), "certificates.on")
 

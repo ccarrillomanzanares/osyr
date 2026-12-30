@@ -243,12 +243,7 @@ def unlock(args):
         err = need_terminal("unlock")
         if err:
             return err
-        if getattr(args, "for_certificate", False):
-            tty = secure.terminal()
-            secure.say(tty, "A website asks for your digital certificate. Type the vault's master password to choose "
-                            "whether to send it (Enter alone: not now).\n")
-            os.close(tty)
-        session, err = master_session(create=not getattr(args, "for_certificate", False))
+        session, err = master_session(create=True)
         if err:
             return err
         try:
@@ -999,8 +994,9 @@ def cert_import(args):
         notes.append("It does not say it is meant for identifying you to websites: some sites may refuse it.")
     r = Result(data={"certificate": c},
                text=f"Imported: {c['name']} (issued by {c['issuer']}), valid until {day(c['not_after'])}. When a "
-                    "site asks for it, OSYR asks you first, in a window of the vault: once for each site in each "
-                    "tab. " + " ".join(notes))
+                    "site asks for it, the browser asks you first, and before the first signature OSYR asks you in a "
+                    "window of the vault. The vault has to be open: if it was locked, open it and load the page "
+                    "again. " + " ".join(notes))
     r.hint = f"{args.file} is still where it was (its password protects it). Keep it as your copy, or delete it."
     return r
 
@@ -1026,8 +1022,8 @@ def cert_remove(args):
     if not args.yes and not secure.confirm(f"Remove the certificate {args.id} from the vault?"):
         return fail("CANCELLED", "Nothing removed.")
     out = with_vault({"op": "certificate-remove", "id": args.id})
-    return as_result(out, lambda o: f"Removed: {o['certificate']['name']}. Tabs that already sent it keep it until "
-                                    "they close.")
+    return as_result(out, lambda o: f"Removed: {o['certificate']['name']}. Sites you already signed in to with it "
+                                    "may keep you signed in until you close the browser.")
 
 
 def hardened(fn):
@@ -1045,7 +1041,6 @@ def register(sub):
     s = p.add_subparsers(dest="action", required=True)
     u = s.add_parser("unlock", help="open the vault with its master password, typed here")
     u.add_argument("--fill", action="store_true", help="then fill the browser's sign-in form")
-    u.add_argument("--for-certificate", action="store_true", help=argparse_suppress())
     u.set_defaults(func=hardened(unlock))
     s.add_parser("lock", help="lock the vault now").set_defaults(func=hardened(lock))
     ff = s.add_parser("forget-fills", help="forget this session's fills (the browser is no longer marked)")

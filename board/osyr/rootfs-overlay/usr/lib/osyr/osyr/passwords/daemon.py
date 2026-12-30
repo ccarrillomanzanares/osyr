@@ -18,26 +18,18 @@ out of $XDG_RUNTIME_DIR/osyr) and answers only this user's programs (SO_PEERCRED
     {"op": "generate", "site", "user", "url", "length", "symbols"}   a new entry; the password is not answered
     {"op": "delete", "id"}
     {"op": "import", "entries": [...]}
-    {"op": "fill", "tab": "t1"}                           autofill in the browser's tab, after the person's key
+    {"op": "fill", "tab": "f12"}                          autofill in the browser's tab, after the person's key
     {"op": "lock"}
     {"op": "certificate-add", "certificate", "chain", "key"}   a personal certificate (osyr passwords certificate
                                                           import, which read the .p12); answers its public facts
     {"op": "certificates"}                                [{id, name, serial_number, issuer, dates, state}]: no key
     {"op": "certificate-remove", "id"}
-    {"op": "certificate", "host", "port", "page"}         only from the browser's certificate helper (below)
     {"op": "certificate-tokens"}                          only from OSYR Browser: the certificates, public parts
     {"op": "certificate-sign", "id", "how", "digest"}     only from OSYR Browser: a signature made here (below)
 
 No answer ever carries a password, a one-time code, a note or a card number. Only `fill` sends a password
 anywhere: to the page's own web extension, through the browser's link, after the person pressed the key shown in
 a window of their own (prompt.py), and only into a page whose origin is exactly the entry's.
-
-The one answer that carries a secret is `certificate` (docs/PASSWORDS-PLAN.md, section 6): a site asked the
-browser for the person's certificate (TLS client authentication), the browser's engine (cog, OSYR's patch) started
-the certificate helper (osyr-vault-cert), and the helper asks here. It is answered only when the process asking is
-the system's Python whose parent is the engine of one of the browser's tabs (its pid and start time in tabs.json,
-its program cog), and only after the person pressed the key shown in the vault's window, which names the site that
-asks; it answers the certificate and its key as PEM, which the helper hands to that engine, and nothing else.
 
 OSYR Browser never gets the key (docs/FIREFOX-MAIN-PLAN.md, stage 4b): its PKCS#11 module
 (package/osyr-vault-pkcs11) asks for the public parts and for signatures, which are made here. Both are answered only
@@ -56,7 +48,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import socket
 import stat
@@ -75,8 +66,8 @@ PROMPT_WAIT = 60          # seconds the person has to press the key
 PAGE_WAIT = 5             # seconds for the page's answer
 DEPTH = 8                 # parents walked up from the prompt's process to the window it was started in
 KEYS = "ACDEFGHJKLMPRTUVWXZ"   # the letters a prompt asks for (not Y, N, Q, S, O, I, B: easy to press by habit)
-EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed", "certificate", "certificate_refused",
-          "certificate_allowed", "certificate_signed"}
+EVENTS = {"start", "lock", "fill", "fill_refused", "prompt_failed", "certificate_refused", "certificate_allowed",
+          "certificate_signed"}
 LOG_MAX = 64 * 1024
 
 # The browser's certificate (certificate-tokens, certificate-sign)
@@ -318,7 +309,7 @@ def link_program():
 
 
 class Browser:
-    """The Falken browser's link (apps/browser/browser_link.py): its control socket, in the application's private
+    """The browser's link (apps/browser/browser_link.py): its control socket, in the application's private
     folder $XDG_RUNTIME_DIR/falken/browser, which no page's sandbox sees. Nothing is sent to it unless it is this
     user's and is the link program as the browser application starts it (link_ok)."""
 
@@ -336,35 +327,6 @@ class Browser:
             if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
                 return False
         return True
-
-    def tabs(self):
-        if not self.private():
-            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_folder")
-        try:
-            with open(os.path.join(self.dir, "tabs.json"), encoding="utf-8") as fh:
-                st = json.load(fh)
-        except (OSError, ValueError):
-            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_tabs")
-        if not isinstance(st, dict):
-            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_bad_tabs")
-        ids = [t.get("id") for t in st.get("tabs") or [] if isinstance(t, dict) and isinstance(t.get("id"), str)]
-        return ids, st.get("current")
-
-    def tab_engines(self):
-        """[(tab, pid, start)] of the tabs' engines (cog), as the browser application wrote them in tabs.json."""
-        try:
-            with open(os.path.join(self.dir, "tabs.json"), encoding="utf-8") as fh:
-                st = json.load(fh)
-        except (OSError, ValueError):
-            return []
-        if not self.private() or not isinstance(st, dict):
-            return []
-        out = []
-        for t in st.get("tabs") or []:
-            if isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("pid"), int) \
-                    and not isinstance(t.get("pid"), bool) and isinstance(t.get("start"), int):
-                out.append((t["id"], t["pid"], t["start"]))
-        return out
 
     def link_ok(self, pid):
         """The process at the other end is the link: the system's Python (/proc/PID/exe), started exactly as the
@@ -413,8 +375,8 @@ class Browser:
                 if len(buf) > (1 << 20):
                     raise Refused("PAGE_NOT_ANSWERING", "The page gave too long an answer.")
         except OSError:
-            # (no control.sock: the link does not run; it starts with cog's first tab, the assistant's use of
-            # Firefox, or the vault itself for a Firefox window in front, browser_in_front)
+            # (no control.sock: the link does not run; it starts with the assistant's use of the browser, or the
+            # vault itself for a browser window in front, browser_in_front)
             raise Refused("NO_BROWSER", "The browser is not open.", at="no_link")
         finally:
             s.close()
@@ -508,7 +470,7 @@ OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in OSYR Browser only w
                      "browser engine firefox off). To copy the password instead: osyr passwords copy NAME.")
 OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
                             "again.")
-OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the Firefox window in front is a private window or shows no page. The "
+OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the browser window in front is a private window or shows no page. The "
                          "vault never fills a private window.")
 OTHER_BROWSER_NOTICES = (OTHER_BROWSER_UNSURE, OTHER_BROWSER_OFF, OTHER_BROWSER_NOT_LINKED, OTHER_BROWSER_NO_PAGE)
 OTHER_BROWSER_HINT = OTHER_BROWSER_UNSURE   # (the name earlier versions used)
@@ -517,7 +479,6 @@ OTHER_BROWSER_HINT = OTHER_BROWSER_UNSURE   # (the name earlier versions used)
 # The other browser's window as sway names it: OSYR's launcher's (--name/--class), and Firefox's own names
 FIREFOX_APP_IDS = {"osyr-browser", "osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox"}
 FIREFOX_APP_ID = "osyr-browser"   # (the launcher's: the one the link and the application follow)
-COG_APP = re.compile(r"falken-browser\.(t[1-9][0-9]{0,8})")   # (a cog tab's window: browser_app.tab_of)
 FX_TAB = re.compile(r"f(0|[1-9][0-9]{0,9})")
 FX_LIST = {"op": "firefox", "tabs": "list", "timeout": 3}
 HOST_WAIT = 5      # seconds Firefox's host is given to connect to a link the vault found without one
@@ -660,21 +621,16 @@ def focused_app_id():
 
 
 def sway_last_browser(tree, ff_pid):
-    """Which browser's window sway's focus order names first: "firefox" (the launcher's app id and the connected host's
-    Firefox pid), "cog" (a cog tab's window whose pid is that tab's engine in tabs.json), or None. The browser
-    application's own rule (browser_app.sway_last), for a link that has seen no focus event yet. Its limit: sway
-    orders focus by container."""
+    """"firefox" when sway's focus order reaches a window of the browser's (the launcher's app id and the connected
+    host's Firefox pid), or None. The browser application's own rule (browser_app.sway_last), for a link that has seen
+    no focus event yet. Its limit: sway orders focus by container."""
     if not isinstance(tree, dict):
         return None
-    engines = {tab: pid for tab, pid, start in Browser().tab_engines() if start_time(pid) == start}
 
     def kind(n):
         pid = n.get("pid")
         if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
             return None
-        m = COG_APP.fullmatch(str(n.get("app_id") or ""))
-        if m and engines.get(m.group(1)) == pid:
-            return "cog"
         if n.get("app_id") == FIREFOX_APP_ID and isinstance(ff_pid, int) and pid == ff_pid:
             return "firefox"
         return None
@@ -703,15 +659,14 @@ def fx_view_ok(view):
 
 
 def browser_in_front(b):
-    """Which browser a fill goes to (docs/OTHER-BROWSER-PHASE-B.md 11.1): None for cog (the fill goes on as it always
-    did), or the other browser's tab list (Firefox, the link's {"op": "firefox", "tabs": "list"} answer) whose
-    "current" tab is the one to fill. Refused (OTHER_BROWSER, with the notice's words) whenever it cannot be told, so a
-    fill never goes to cog while the person looks at Firefox (THE GOVERNING RULE, section 10), nor to Firefox while they
-    look at cog. Every fill (the person's key, osyr passwords fill, the assistant's browser.autofill) comes here first."""
+    """The tab list of the browser a fill goes to (docs/OTHER-BROWSER-PHASE-B.md 11.1): the link's {"op": "firefox",
+    "tabs": "list"} answer, whose "current" tab is the one to fill. Refused whenever it cannot be told that the person
+    looks at OSYR Browser, or looked at it last (OTHER_BROWSER, with the notice's words; NO_BROWSER with no window of
+    it at all): the fill never goes anywhere else (THE GOVERNING RULE, section 10). Every fill (the person's key,
+    osyr passwords fill, the assistant's browser.autofill) comes here first."""
     tree = sway_tree()
     app, front_pid, _under = front_for_fill(tree)
     ff_front = app in FIREFOX_APP_IDS
-    cog_front = isinstance(app, str) and COG_APP.fullmatch(app) is not None
     try:
         out = b.request(FX_LIST, timeout=FX_LIST["timeout"] + 4)
     except Refused as e:
@@ -719,49 +674,37 @@ def browser_in_front(b):
             raise   # (whatever is in front: nothing goes to a link that is not ours)
         if not ff_front:
             if e.code == "NO_BROWSER" and firefox_window_open(tree):
-                # (no link, Firefox open but not the window the key was pressed on: never "OSYR's browser is not
+                # (no link, the browser open but not the window the key was pressed on: never "the browser is not
                 # open", which sends the person the wrong way)
                 raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE, at="no_link_ff_not_front")
-            raise   # (no link, nothing of Firefox's in front: cog's NO_BROWSER, as before)
+            raise   # (no link, nothing of the browser's in front: NO_BROWSER)
         out = None
     if ff_front and (out is None or out.get("error") == "HOST_GONE"):
-        # A Firefox window in front and no host on the link (none running yet, or the host not connected yet): the link
-        # is started as the browser application starts it, and Firefox's host is given HOST_WAIT seconds
+        # A browser window in front and no host on the link (none running yet, or the host not connected yet): the link
+        # is started as the browser application starts it, and the browser's host is given HOST_WAIT seconds
         out = b.firefox_wait(start=out is None)
-    if out.get("error") == "SETTING_OFF":
-        if ff_front:
-            raise Refused("OTHER_BROWSER", OTHER_BROWSER_OFF, at="setting_off")
-        return None
+    if out.get("error") == "SETTING_OFF" and ff_front:
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_OFF, at="setting_off")
     if out.get("ok") and fx_view_ok(out.get("answer")):
         view = out["answer"]
         last = view.get("last")
-        if last not in ("cog", "firefox"):
-            # (a link with no focus event yet, as one the vault just started: sway's focus order may name Firefox's
-            # window, with the connected host's Firefox pid. Never cog this way: cog needs the link's own word, as
-            # before step B6)
-            last = "firefox" if sway_last_browser(tree, view.get("pid")) == "firefox" else None
-        if last == "firefox" and not cog_front and (not ff_front or front_pid == view.get("pid")):
+        if last is None:
+            # (a link with no focus event yet, as one the vault just started: sway's focus order may name the
+            # browser's window, with the connected host's Firefox pid)
+            last = sway_last_browser(tree, view.get("pid"))
+        if last == "firefox" and (not ff_front or front_pid == view.get("pid")):
             if view.get("current") is None:
                 raise Refused("OTHER_BROWSER", OTHER_BROWSER_NO_PAGE, at="ff_no_page")
             return view
-        if last == "cog" and not ff_front:
-            return None
         raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE,
-                      at="last_" + str(last or "none") + ("_ff_front" if ff_front else "_cog_front" if cog_front else ""))
-    if out.get("error") in ("HOST_GONE", "NO_LINK"):
-        if ff_front or out.get("last") == "firefox":
-            raise Refused("OTHER_BROWSER", OTHER_BROWSER_NOT_LINKED, at="ff_" + out["error"].lower())
-        if out.get("error") == "HOST_GONE" and out.get("watching") is True and out.get("last") in ("cog", None):
-            return None
+                      at=("last_firefox" if last == "firefox" else "last_none") + ("_ff_front" if ff_front else ""))
     err = out.get("error")
+    if err in ("HOST_GONE", "NO_LINK") and (ff_front or out.get("last") == "firefox"):
+        raise Refused("OTHER_BROWSER", OTHER_BROWSER_NOT_LINKED, at="ff_" + err.lower())
+    if err in ("HOST_GONE", "NO_LINK", "SETTING_OFF") and not firefox_window_open(tree):
+        raise Refused("NO_BROWSER", "The browser is not open.", at="no_window")
     raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE,
                   at="link_" + (err.lower() if isinstance(err, str) and re.fullmatch(r"[A-Z_]{1,30}", err) else "other"))
-
-
-def not_the_other_browser(b):
-    """Refuses a fill (Refused OTHER_BROWSER) unless it goes to cog (browser_in_front); kept for its callers."""
-    if browser_in_front(b) is not None:
-        raise Refused("OTHER_BROWSER", OTHER_BROWSER_UNSURE)
 
 
 def web_origin(url):
@@ -799,71 +742,10 @@ def fx_refusal(code, at_fill):
     return Refused("PAGE_NOT_ANSWERING", "The page does not answer: it may still be loading.")
 
 
-# --- Personal certificates: who may ask for one ------------------------------------------------------------------
+# --- Personal certificates: how they are shown -------------------------------------------------------------------
 
-CERT_HELPER = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-                           "osyr-vault-cert")
-COG_PROGRAM = "/usr/bin/cog"
 HOST_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789.-:[]")
-
-
-def cog_programs():
-    # (tests only: a stand-in engine, which is a Python program)
-    test = os.environ.get("OSYR_TEST_PASSWORDS_COG")
-    return {os.path.realpath(p) for p in ([test] if test else [COG_PROGRAM, shutil.which("cog") or COG_PROGRAM])}
-
-
-def cert_helper_tab(pid):
-    """The tab whose engine started the certificate helper at the other end of the socket (SO_PEERCRED), or None.
-    The helper is the system's Python (/proc/PID/exe), running osyr-vault-cert, and its parent is the engine of a
-    tab of the browser: that tab's pid and start time in tabs.json, and its program cog. The engine starts nothing
-    else that runs Python (its own children are WebKit's network process and, through bubblewrap, the pages')."""
-    if not pid or pid <= 1:
-        return None
-    try:
-        exe = os.path.realpath(f"/proc/{pid}/exe")
-        with open(f"/proc/{pid}/cmdline", "rb") as fh:
-            # (procname.own() pads the rewritten command line with zeros: the empty words at its end are not words)
-            argv = [a.decode("utf-8", "replace") for a in fh.read().rstrip(b"\0").split(b"\0")]
-    except OSError:
-        return None
-    pythons = {os.path.realpath(p) for p in ("/usr/bin/python3", sys.executable) if p}
-    helper = os.path.realpath(os.environ.get("OSYR_TEST_PASSWORDS_CERT_HELPER") or CERT_HELPER)
-    # (its command line: as the kernel started it from its #! line, or as procname.own() rewrote it)
-    named = [os.path.realpath(a) if a.startswith("/") else a for a in argv]
-    if exe not in pythons or not (named == [helper] or named[1:] in (["-I", helper], ["-I", "-B", helper])):
-        return None
-    ppid = parent(pid)
-    if not ppid or ppid <= 1:
-        return None
-    try:
-        engine = os.path.realpath(f"/proc/{ppid}/exe")
-    except OSError:
-        return None
-    if engine not in cog_programs():
-        return None
-    for tab, tpid, tstart in Browser().tab_engines():
-        if tpid == ppid and start_time(ppid) == tstart:
-            return tab
-    return None
-
-
 SITE_MAX = 100   # a longer name is refused, never shown cut (no window: nothing is sent)
-
-
-def cert_site(host, port):
-    """The site that asks, as shown to the person: the host (as the engine connected to it), and the port when it
-    is not 443. None when what came is not a host."""
-    h = str(host or "").strip().lower()
-    if not h or len(h) > SITE_MAX or any(c not in HOST_CHARS for c in h):
-        return None
-    if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
-        return None
-    if ":" in h or "[" in h or "]" in h:   # (an IPv6 address: shown [addr], and [addr]:port)
-        h = bracketed(h)
-        if h is None:
-            return None
-    return h if port == 443 else f"{h}:{port}"
 
 
 def bracketed(h):
@@ -1010,8 +892,7 @@ def prompt_command(sock, size="72x14"):
 def ask_person(question, cancelled=lambda: False, said=None):
     """Shows the question in the vault's own window and waits for the person's key.
     question: {"action": "fill", "site": ..., "choices": [user, ...]}, or {"action": "certificate-sign", "site" (a
-    hint or ""), "choices": [label]}, or {"action": "certificate", "site",
-    "page", "choices": [label, ...], "expired": [label, ...]}, or {"action": "send", "site", "provider", "via",
+    hint or ""), "choices": [label]}, or {"action": "send", "site", "provider", "via",
     "choices": ["yes"] or ["yes", "site"]} (the chat's question after a fill: sendask.py). Returns the index chosen, or None: also when
     cancelled() turns true meanwhile (the vault locked), and then the window is closed."""
     d = runtime()
@@ -1035,8 +916,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
     proc = None
     try:
         try:
-            size = {"certificate": "104x22", "certificate-sign": "104x22",
-                    "send": "84x18"}.get(question["action"], "72x14")
+            size = {"certificate-sign": "104x22", "send": "84x18"}.get(question["action"], "72x14")
             proc = subprocess.Popen(prompt_command(path, size), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                     env=dict(os.environ, **{PROMPT_TOKEN_ENV: token}),
                                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
@@ -1068,7 +948,7 @@ def ask_person(question, cancelled=lambda: False, said=None):
                         continue
                     shown = {"action": question["action"], "site": question["site"],
                              "choices": [{"user": u, "key": k} for u, k in zip(question["choices"], letters)]}
-                    for extra in ("page", "expired", "provider", "via", "certificate"):
+                    for extra in ("provider", "via", "certificate"):
                         if extra in question:
                             shown[extra] = question[extra]
                     f.write(json.dumps(shown).encode("utf-8") + b"\n")
@@ -1140,8 +1020,8 @@ class Vault:
         note("lock", why)
 
     # --- requests ---
-    def answer(self, req, peer=None, early=None, who=None):
-        """The answer to one request; peer: the pid at the other end of the socket (only `certificate` uses it).
+    def answer(self, req, who=None):
+        """The answer to one request.
         who: browser_peer's answer for a connection that passed certificate_connection; without it, the browser's
         two requests are refused."""
         op = req.get("op") if isinstance(req, dict) else None
@@ -1225,8 +1105,6 @@ class Vault:
                     gone = self.session.change(drop_cert)
                 vault.note_certificates(after[0])   # (after the vault was written)
                 return {"ok": True, "certificate": vault.public_certificate(gone)}
-            if op == "certificate":
-                return self.certificate(req, peer, early)
             if op in CERT_OPS:
                 if who is None:
                     note("certificate_refused", "NOT_BROWSER")
@@ -1270,66 +1148,10 @@ class Vault:
             return refuse("BAD_NONCE")
         if browser_peer(pid) != who:
             return refuse("NOT_BROWSER")
-        out = self.answer(req, peer=pid, who=who)
+        out = self.answer(req, who=who)
         if browser_peer(pid) != who:     # (again, just before anything is told)
             return note("certificate_refused", "NOT_BROWSER")
         send(out)
-
-    def certificate(self, req, peer, early=None):
-        """A site asks the browser for the person's certificate: the person chooses in the vault's window."""
-        try:
-            out = self._certificate(req, peer, early)
-        except Refused as e:
-            note("certificate_refused", e.code)
-            raise
-        if not out.get("ok"):
-            note("certificate_refused", out.get("code"))
-        return out
-
-    def _certificate(self, req, peer, early=None):
-        tab = cert_helper_tab(peer)
-        if tab is None:
-            raise Refused("NOT_BROWSER", "Only the browser's engine asks for a certificate, when a site asks it.")
-        site = cert_site(req.get("host"), req.get("port"))
-        if site is None:
-            raise Refused("BAD_REQUEST", "That is not a site.")
-        if early is not None and req.get("early") is True:
-            # The helper has been checked (its program and its parent, through /proc/PID/exe, which a process that
-            # is not dumpable hides): it may now make itself not dumpable before anything secret is sent to it
-            early({"asking": True})
-        page = page_site(req.get("page"))
-        with self.lock:
-            content = self.session.load()
-        certs = vault.certificates(content)
-        content = None
-        if not certs:
-            return {"ok": False, "code": "NO_CERTIFICATE"}
-        shown = [vault.public_certificate(c) for c in certs]
-        usable = [c for c, p in zip(certs, shown) if p["state"] == "valid"][:len(KEYS)]
-        others = [f"{cert_label(c)}: " + ("EXPIRED" if p["state"] == "expired" else "not valid yet")
-                  for c, p in zip(certs, shown) if p["state"] != "valid"]
-        if not self.filling.acquire(timeout=PROMPT_WAIT + 10):
-            raise Refused("BUSY", "The vault is asking the person something else.")
-        said = []
-        try:
-            choice = ask_person({"action": "certificate", "site": site, "page": page,
-                                 "choices": [cert_label(c) for c in usable], "expired": others},
-                                cancelled=lambda: self.closed, said=said)
-        finally:
-            self.filling.release()
-        if self.closed:
-            return {"ok": False, "code": "CANCELLED"}   # (the vault locked while the person was asked: nothing)
-        if not usable:
-            return {"ok": False, "code": "CERTIFICATE_EXPIRED"}
-        if choice is None:   # (Esc: the person's no; the window closed or left unanswered: not a no)
-            return {"ok": False, "code": "DECLINED" if said else "UNANSWERED"}
-        chosen = usable[choice]
-        pem = vault.certificate_pem(chosen)
-        try:
-            note("certificate")
-            return {"ok": True, "pem": pem.decode("ascii"), "tab": tab}
-        finally:
-            ossl.zero(pem)
 
     def usable_certificates(self):
         """[(certificate, public parts)] the browser is shown: valid now, of a kind of key it can sign with."""
@@ -1496,57 +1318,10 @@ class Vault:
 
     def _fill(self, req):
         b = Browser()
-        view = browser_in_front(b)
-        if view is not None:
-            return self._fill_firefox(b, req, view)
-        ids, current = b.tabs()
-        tab = req.get("tab") or current
-        if tab not in ids:
-            raise Refused("NO_BROWSER", "The browser is not open.", at="cog_no_tab")
-        page = b.page_on_show(tab)
-        login = b.ask(page, {"op": "login"})
-        if not login.get("ok"):
-            raise Refused(page_code(login.get("code"), "NO_LOGIN_FORM"),
-                          "This page has no sign-in form in the main page that the vault fills.")
-        page_origin = str(login.get("origin") or "")
-        with self.lock:
-            content = self.session.load()
-        found = vault.for_origin(content, page_origin)
-        site = page_origin.split("://", 1)[-1]
-        if not found:
-            near, count = vault.near_sites(content, page_origin)
-            raise Refused("NO_ENTRY_FOR_SITE", f"The vault has no password for {site} (exactly this address). "
-                                               "The person adds one: osyr passwords add.",
-                          {"site": site, "near_count": count,
-                           # the site names go only to a caller that asks for them (the person's own notice or terminal)
-                           "near": near if req.get("names") is True else []})
-        users = [e.get("user") or "(no user name)" for e in found][:len(KEYS)]
-        choice = ask_person({"action": "fill", "site": page_origin, "choices": users})
-        if choice is None:
-            return {"ok": False, "code": "CANCELLED", "hint": "The person did not confirm: nothing was filled.",
-                    "data": {"site": site}}
-        entry_id = found[choice]["id"]
-        # The page and the form must still be the ones asked about: the extension checks the ticket and the origin
-        with self.lock:
-            content = self.session.load()
-        entry = next((e for e in content["entries"] if e["id"] == entry_id), None)
-        if entry is None:
-            raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
-        # Before the page gets it, whatever happens next (a page that never answers has it all the same): from now
-        # on nothing takes a picture of the screen for the assistant while a tab shows this site (onscreen.py)
-        mark_filled(page_origin)
-        done = b.ask(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""), "origin": page_origin,
-                            "user": entry.get("user") or "", "password": entry.get("password") or ""})
-        entry = content = None
-        if not done.get("ok"):
-            raise Refused(page_code(done.get("code"), "NOT_FILLED"),
-                          "The page changed before the fill: nothing was filled.")
-        note("fill")
-        return {"ok": True, "site": site, "user": users[choice], "user_filled": bool(done.get("user_filled"))}
-
+        return self._fill_firefox(b, req, browser_in_front(b))
 
     def _fill_firefox(self, b, req, view):
-        """The fill in the other browser (docs/OTHER-BROWSER-PHASE-B.md 11.2): the active tab of the Firefox window the
+        """The fill in the browser (docs/OTHER-BROWSER-PHASE-B.md 11.2): the active tab of the Firefox window the
         person looked at last, its top document only, and only on an entry of exactly its origin. The origin is
         checked three times with fresh facts: here (the tab's parent address in the link's list, before and after the
         person's choice), by the extension's background when the fill is sent (rules.js fillCheck) and by the page's
@@ -1605,8 +1380,10 @@ class Vault:
         content = None
         if entry is None:
             raise Refused("NOT_FOUND", "That entry was deleted meanwhile.")
-        mark_filled(page_origin)   # (before the page gets it, as for cog)
-        mark_filled(page_origin, FX_FILLED)   # (and that it was Firefox: onscreen.firefox_exposed)
+        # Before the page gets it, whatever happens next (a page that never answers has it all the same): from now
+        # on nothing takes a picture of the screen for the assistant while a tab shows this site (onscreen.py)
+        mark_filled(page_origin)
+        mark_filled(page_origin, FX_FILLED)   # (and that the browser got it: onscreen.firefox_exposed)
         done, code = b.ask_code(page, {"op": "autofill", "ticket": str(login.get("ticket") or ""),
                                        "origin": page_origin, "user": entry.get("user") or "",
                                        "password": entry.get("password") or ""})
@@ -1782,7 +1559,7 @@ def serve_one(v, conn):
         if time.monotonic() - start <= HELLO_WAIT:
             v.certificate_connection(incoming, pid, start + HELLO_WAIT, send)
         return
-    out = v.answer(req, peer=pid, early=send) if req is not None else {"ok": False, "code": "BAD_REQUEST"}
+    out = v.answer(req) if req is not None else {"ok": False, "code": "BAD_REQUEST"}
     send(out)
     if out.get("lock"):
         v.close("asked")
