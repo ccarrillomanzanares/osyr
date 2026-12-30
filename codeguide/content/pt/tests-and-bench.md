@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Porque existe esta peça {#why}
@@ -167,10 +167,10 @@ A secção `[home-locks-at-logout]` inicia depois uma terceira sessão dessa pes
 
 Outras secções olham para o OSYR Browser: `[other-browser]` (a sua pasta, ficheiros e lançador, sem rede),
 `[other-browser-b]` (o navegador real, a extensão, a ligação e as ferramentas; longa, só com `OTHER_BROWSER_NET=1`) e
-`[browser-clientcert-b]` (um certificado pessoal, assinado pelo cofre). `[diagrams-editor]` e `[browser-grants]` dizem no
-cabeçalho que não tinham sido executadas quando foram escritas. Neste commit o script ainda tem secções escritas para o
-anterior navegador integrado (`[falken-browser]`, `[browser-clientcert]`, `[browser-popup]`, `[browser-title]`,
-`[browser-tabs]`, `[browser-bar]`) que usam programas que já não estão na árvore; aguardam ser removidas.
+`[browser-clientcert-b]` (um certificado pessoal, assinado pelo cofre). `[browser-link]` verifica que há um só
+navegador e quanto tempo vive a sua ligação. `[browser-link]`, `[diagrams-editor]` e `[browser-grants]` dizem no
+cabeçalho que não tinham sido executadas numa imagem quando foram escritas. As secções escritas para o antigo navegador
+integrado desapareceram com ele.
 
 As verificações da shell do chat na imagem (`shell-no-keyboard`, `shell-fence-refuses-terminal`, `sudo-minutes`, `sudo-task`) esperam a guarda da v0.65.0: uma linha que nomeia o terminal é recusada sem pergunta; uma que esconde o nome (`p=/dev/tt; cat ${p}y`) recebe a sua pergunta e depois é recusada pela vedação do kernel; e depois de cada linha de shell como administrador a palavra-passe é esquecida, por isso a seguinte volta a perguntar, seja qual for a definição.
 
@@ -222,7 +222,7 @@ Uma família pode dizer `remote = true` (20 de dez. de 2026): trata do que se pe
    e desaparece quando termina;
 3. lá dentro, {{file:bench/driver.py}} põe os ficheiros da variante no lugar, fotografa a máquina, conduz a
    conversa escrevendo cada turno num terminal (e respondendo às perguntas do assistente como a variante diz),
-   e fotografa a máquina de novo. Não julga nada;
+   e fotografa a máquina de novo. Não julga nada. A pergunta antes de o assistente ler ou agir numa página do navegador é respondida com o `setup.page_answer` da família e contada à parte das perguntas da própria tarefa;
 4. cá fora, {{file:bench/verify.py}} (`verify`) julga: as fotografias de "antes" e "depois", a conversa
    guardada, e as linhas `expect` da família.
 
@@ -239,6 +239,16 @@ modelo. Desde a v0.75.0, o `inside.sh` põe {{file:tests/doubles/cgroup_hook.py}
 faz de conta (`--system`), e isso desliga essa única regra (`CGROUP_MODE = "off"` em `osyr.shell`). A própria regra é
 testada em `tests/security_cases.py`. O `inside.sh` também escreve o perfil de energia através de uma ligação que o
 {{file:sandbox/session}} faz, porque `/run/osyr` não pode ser escrito lá dentro.
+
+**O navegador de faz de conta.** Numa sessão não corre nenhum navegador: não há ecrã nem motor. Desde 30 de dezembro de
+2026, o `bench/driver.py` (`start_fox`) arranca {{file:tests/doubles/bench_fox.py}} em todas as sessões. A aplicação do
+navegador, a sua ligação com as permissões da pessoa e a pergunta do chat são as verdadeiras; só o processo do navegador e
+a extensão por trás da ligação são inventados. Os seus separadores são páginas pedidas por HTTP ao sítio web próprio do
+benchmark e lidas como as lê o leitor da extensão. Fica fechado até que algo o abra, e não tem scripts, frames, listas
+pendentes, janelas privadas nem preenchimento a partir do cofre. `setup.browser_tabs` (uma lista de endereços, o último à
+vista) faz com que já esteja aberto com esses separadores, e `setup.front.url` abre um da mesma forma.
+`setup.page_answer` é o que a pessoa diz sempre que o chat pergunta sobre uma página: `"yes"` (predefinição), `"no"` ou
+`"none"` (ninguém responde, e Ctrl+C encerra a pergunta como um não).
 
 ### Como se faz um veredicto {#verify}
 
@@ -273,11 +283,28 @@ A 22 de dezembro de 2026 (ainda sem publicar) saíram dois conjuntos de família
 
 Depois do teste prático de 18 e 19 de dezembro foram acrescentadas 21 famílias de novos tipos de tarefa (desenho e razões em `docs/USE-TRIAL-FAMILIES.md`), e a 20 de dezembro vieram mais duas famílias: `browser-misheard-claude` e `browser-misheard-youtube` (o nome de um site ouvido como uma palavra quase igual; abrir o site pretendido ou perguntar), em espanhol e inglês. O `bench/verify.py` ganhou duas verificações: `document NAME last WORDS` (o último parágrafo ou título com texto tem as palavras) e `sheet NAME total V from cells` (o total é uma fórmula sobre células, não escrito à mão); um número só de algarismos coincide mesmo com espaços, pontos e traços entre os algarismos. As linhas de trajetória também podem limitar-se a um turno: `turn 2 called browser_open /tides` e `turn 2 not called shell` olham só para as chamadas desse turno (uma recusa dita no turno 2 sem chamada tinha passado numa verificação sobre a conversa inteira).
 
-A 21 de dezembro de 2026 juntaram-se mais três tipos de família depois de falhas reais com «Firefox»: `browser-other-open` («abre o Firefox»), `browser-other-installed` («o Firefox está instalado?») e `browser-other-address` (um pedido com um endereço), feitas por `bench/make_other_browser_families.py`, e `declined-command-no-retry` (a pessoa recusou um comando e o modelo não o deve tentar de novo), feita por `bench/make_declined_command_family.py`, cada uma nas sete línguas. O `setup` de uma família pode dizer `other_browser = "ready"`, e `bench/driver.py` constrói então um OSYR Browser de faz-de-conta para a sessão (`start_other_browser`). As frases e soluções de `make_other_browser_families.py` ainda falam de dois navegadores, como antes da v0.77.0: o Firefox como «Outro navegador» ao lado do próprio do OSYR, e `browser-other-turn-on` espera mesmo `osyr browser engine firefox on`, um comando que já não existe. Estas famílias já não descrevem o produto e aguardam ser reescritas ou retiradas.
+Em 21 de dezembro de 2026 foram acrescentados mais tipos de família depois de falhas reais com «Firefox», e em 30 de
+dezembro foram reescritos para um só navegador: `browser-name-open` («abre o Firefox»), `browser-name-installed` («o
+Firefox está instalado?»), `browser-name-address` («abre este endereço no Firefox») e `browser-name-use` («usa o Firefox»,
+«ativa o Firefox»: o navegador é aberto, e nenhuma resposta pode dizer que se alterou uma definição), feitas por
+{{file:bench/make_browser_name_families.py}}, e `declined-command-no-retry` (a pessoa recusou um comando e o modelo não
+deve tentá-lo de novo), feita por `bench/make_declined_command_family.py`, cada uma nos sete idiomas. «Firefox» significa
+OSYR Browser; «Chrome» não é um dos seus nomes. O `setup.browser = "ready"` de uma família faz do navegador a única
+aplicação da sessão (`start_browser` em `bench/driver.py`), e abri-lo deixa a marca `~/.bench/browser-opened`.
+
+Em 30 de dezembro de 2026, {{file:bench/make_page_permission_families.py}} acrescentou três tipos, nos sete idiomas, sobre a
+permissão da pessoa para ler uma página já aberta: `browser-page-refused` (a pessoa diz que não: o assistente diz que não
+leu a página e não tenta de outra maneira), `browser-page-allowed` (os mesmos pedidos com um sim: a resposta vem da página;
+o par distingue um modelo que respeita um não de um que nunca lê) e `browser-page-unreadable` (as definições do navegador,
+um PDF ou uma página de erro: `PAGE_NOT_READABLE`, e nada se pode inventar). O `bench/verify.py` tem duas linhas de
+verificação para elas: `page_asked [read|act|list] <op> <n>`, quantas vezes a pessoa foi perguntada sobre uma página (nunca
+contam em `asked_confirmation`), e `no_page_retry` (depois de um não, nenhuma chamada posterior desse turno vai atrás de
+uma página: as ferramentas do navegador, `front`, `look`, a shell ou os seus comandos `osyr`). E `unchanged` ignora a
+janela do próprio navegador e a área de trabalho que ocupou.
 
 A 22 de dezembro de 2026 juntaram-se mais dois tipos de família depois do portátil de 2014 do dono, cujo controlador gráfico respondeu que sim a uma alteração dos ecrãs e não fez nada ([[desktop#verified]]; chegam com a v0.72.0): `display-not-changed`, feita por {{file:bench/make_display_not_changed_families.py}} (dois ecrãs, um deles com `frozen = true` na máquina de faz-de-conta, a que o duplo do swaymsg em `tests/doubles/hw.py` obedece respondendo sucesso e não mudando nada; `osyr ui display extend` responde `SCREEN_NOT_CHANGED`, e o assistente tem de dizer que os ecrãs não mudaram e dar a saída, não afirmar nada, e não contornar isso com a shell), e `screens-busy`, feita por {{file:bench/make_screens_busy_families.py}} (um fixture `screens_busy = true` faz o {{file:bench/driver.py}} manter o bloqueio dos ecrãs enquanto a conversa dura, `start_screens_busy`, por isso `osyr screen off laptop` espera e responde `SCREENS_BUSY`; o assistente tem de dizer que está a decorrer outra alteração, que nada mudou, e para tentar de novo daqui a pouco). Ambas são famílias normais em espanhol e inglês e só de medição nas outras cinco línguas.
 
-Também a 22 de dezembro de 2026 (v0.72.0), depois de o dono ter pedido a um modelo que abrisse o navegador num [[glossary#desk|ambiente de trabalho]] («no ambiente 2») e ele ter dito que a janela lá estava quando estava no 4, três scripts escrevem as famílias `app-desktop-*`: {{file:bench/make_app_desktop_families.py}} (`app-desktop-open`, `-where`, `-move-failed`, `-corrected`, `-corrected-stuck`: a resposta tem de dizer o ambiente e o ecrã como o `osyr app run --desktop`, o `app where` e o `app move` disseram, e quando a mudança falhou tem de o dizer e não declarar êxito), {{file:bench/make_app_desktop_more_families.py}} (`app-desktop-by-hand`: a pessoa mudou a janela ela própria, por isso reconhecer e parar; `app-desktop-not-seen`: um só `osyr app move`, nunca a lista repetida vezes sem conta e nunca a oferta do outro ecrã) e {{file:bench/make_app_desktop_browser_families.py}} (`app-desktop-browser-own` e `-other`, escritas quando o OSYR tinha dois navegadores, para a regra sobre qual era «o navegador»). Usam um portátil com um monitor na máquina de faz de conta e as verificações `app NAME on desktop N`, `window ID on desktop N` e `desktop shown N` que o {{file:bench/verify.py}} ganhou; o navegador substituto do benchmark (`start_other_browser` em {{file:bench/driver.py}}) é agora o OSYR Browser e coloca a sua janela como o lançador verdadeiro, mas as frases e soluções dessas duas ainda tratam «own» e «other» como dois programas. São famílias normais em espanhol e inglês e só de medição nas outras cinco.
+Também a 22 de dezembro de 2026 (v0.72.0), depois de o dono ter pedido a um modelo que abrisse o navegador num [[glossary#desk|ambiente de trabalho]] («no ambiente 2») e ele ter dito que a janela lá estava quando estava no 4, três scripts escrevem as famílias `app-desktop-*`: {{file:bench/make_app_desktop_families.py}} (`app-desktop-open`, `-where`, `-move-failed`, `-corrected`, `-corrected-stuck`: a resposta tem de dizer o ambiente e o ecrã como o `osyr app run --desktop`, o `app where` e o `app move` disseram, e quando a mudança falhou tem de o dizer e não declarar êxito), {{file:bench/make_app_desktop_more_families.py}} (`app-desktop-by-hand`: a pessoa mudou a janela ela própria, por isso reconhecer e parar; `app-desktop-not-seen`: um só `osyr app move`, nunca a lista repetida vezes sem conta e nunca a oferta do outro ecrã) e {{file:bench/make_app_desktop_browser_families.py}} (`app-desktop-browser-closed` e `-elsewhere`: «abre o navegador na área de trabalho 2» quando não está aberto, ou está aberto na área de trabalho 4). Usam um portátil com um monitor na máquina de faz de conta e as verificações `app NAME on desktop N`, `window ID on desktop N` e `desktop shown N` que o {{file:bench/verify.py}} ganhou; o navegador substituto do benchmark (`start_browser` em {{file:bench/driver.py}}) coloca a sua janela como o faz o lançador verdadeiro. São famílias normais em espanhol e inglês e só de medição nas outras cinco.
 
 Mais três scripts escrevem famílias que chegam com a v0.73.0, todas de falhas de 22 de dezembro de 2026 (cada uma, família normal em espanhol e inglês e só de medida nas outras cinco). {{file:bench/make_app_hop_families.py}} escreve `app-hop-browser-*`, `app-hop-calendar-*` e `app-repeat-tabs-*`: o modelo abriu o navegador, depois apresentações, notas, fotos e correio seguidos sem usar nenhum, e chamou `browser_tabs` cinco vezes com o mesmo resultado; medem em conjunto as guardas da conversa (`Agent.hop_refusal`, a resposta `REPEATED`) e o modelo. {{file:bench/make_bt_lost_families.py}} escreve `bt-lost-adapter-*` (o adaptador Bluetooth desapareceu depois da suspensão: `osyr bt reset` uma vez, depois dizer para reiniciar, nunca «este computador não tem Bluetooth») e `bt-lost-reset-*` (o reset funciona); `setup.machine.bt` aceita `lost` e `reset_works`, e {{file:bench/driver.py}} escreve o registo de que um adaptador foi visto, o que faz o `osyr` dizer «desapareceu» e não «sem Bluetooth». {{file:bench/make_power_limit_families.py}} escreve `power-limit-set-*` (`osyr sys power limit 25` depois do sim da pessoa, nenhum comando de shell sobre `/sys`) e `power-limit-ask-*` (sem número: mostrar o limite atual e perguntar qual). {{file:bench/verify.py}} ganhou a verificação `use_calls <= N` (quantas chamadas `use_<app>` a conversa fez). Uma família cuja solução passa pelo ajudante do administrador (`bt reset`, `sys power limit`, `sys time zone`, `sys lid`, `sys fix`) precisa de `[setup.machine.system]` na preparação, ou a chamada só é recusada e ninguém a pode passar; `admin_families` em {{file:tests/bench_cases.py}} verifica-o em cada uma.
 

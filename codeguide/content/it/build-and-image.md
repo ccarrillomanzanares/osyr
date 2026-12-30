@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -56,6 +56,11 @@ Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzi
   piccole librerie X, le icone Adwaita di GTK), il modulo PKCS#11 della cassaforte per i certificati personali
   (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) e `BR2_STRIP_EXCLUDE_DIRS`, perché lo `strip` di Buildroot lasci la cartella del
   browser com'è stata fissata.
+- **Le librerie che prima arrivavano con il vecchio motore del browser** (v0.77.0): `cog` e WPE WebKit, il motore del
+  browser che OSYR aveva prima, sono usciti dalla configurazione. Alcune delle loro librerie servivano anche ad altri
+  programmi, quindi ora ne sono nominate quattro: `BR2_PACKAGE_NGHTTP2` (HTTP/2) e `BR2_PACKAGE_LIBPSL` (l'elenco dei
+  suffissi pubblici, che dice quali cookie un sito può impostare) per `curl` e `git`, `BR2_PACKAGE_BROTLI` (compressione:
+  `curl`, `git`, i font WOFF2 di FreeType, GnuTLS, libass) e `BR2_PACKAGE_DAV1D` (video AV1 in `ffmpeg` e `mpv`).
 
 ## La configurazione del kernel {#kernel}
 
@@ -103,12 +108,6 @@ Due file fanno vedere le cartelle a Buildroot. {{file:Config.in}} elenca il `Con
   richiede `make bash-dirclean` e `make readline-dirclean`.
 - **SQLite** con la ricerca a testo pieno (`-DSQLITE_ENABLE_FTS5`), di cui ha bisogno la ricerca nei documenti e che Buildroot non offre.
 - **CUPS e SANE** (stampa e scansione) vengono ridotti dopo l'installazione: pagine web, backend e il demone dello scanner di rete sono cancellati, lasciando solo la stampa e la scansione senza driver.
-- **Resti del vecchio browser integrato.** A questo commit il defconfig seleziona ancora WPE WebKit e `cog`
-  (`BR2_PACKAGE_COG`), il motore del browser che OSYR aveva prima di [[build-and-image#browser|OSYR Browser]], con le loro
-  librerie, quindi vengono ancora compilati nell'immagine anche se nulla in OSYR avvia `cog`. `external.mk` conserva anche
-  due agganci per loro. Uno applica patch da `package/falken-browser-ext/cog`, una cartella che non esiste più, e non
-  viene mai eseguito, perché il suo simbolo `BR2_PACKAGE_FALKEN_BROWSER_EXT` non è più dichiarato. L'altro,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, modifica ancora `wpebackend-fdo`. Tutto questo è in attesa di essere rimosso.
 - **Firmware** per un chip wifi viene aggiunto all'elenco di Buildroot.
 
 ## OSYR Browser: compilato a parte, fissato con l'hash {#browser}
@@ -153,7 +152,7 @@ Due tabelle gestiscono ciò che una copia di file non sa dire:
 
 Buildroot esegue {{file:board/osyr/post-build.sh}} quando la cartella radice è completa e prima che sia impacchettata. Fa due lavori: finisce il sistema e **ferma la build quando qualcosa non va**. I controlli esistono perché ciascuno ha scoperto un'immagine vera costruita male. Più o meno nell'ordine dello script:
 
-1. **Fine riga e permessi.** Gli script modificati su Windows possono arrivare con fine riga CRLF, e allora la loro prima riga fallisce. Lo script toglie `\r` dai programmi `osyr`, dai file Python del pacchetto `osyr` e dal profilo della shell, e solo dopo imposta il bit di esecuzione. I programmi compilati sono saltati in questo passaggio: togliere i byte 0x0d ne ha rotto uno nelle versioni 0.54 e 0.55. Le cartelle `__pycache__` vecchie vengono cancellate. Installa anche `scripts/sign-release.sh` come `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Cancella anche i file del vecchio aggiornatore del browser (rimosso nella v0.77.0) che una cartella di build conservata da una versione precedente avrebbe ancora, perché l'overlay viene copiato sul target senza cancellare.
+1. **Fine riga e permessi.** Gli script modificati su Windows possono arrivare con fine riga CRLF, e allora la loro prima riga fallisce. Lo script toglie `\r` dai programmi `osyr`, dai file Python del pacchetto `osyr` e dal profilo della shell, e solo dopo imposta il bit di esecuzione. I programmi compilati sono saltati in questo passaggio: togliere i byte 0x0d ne ha rotto uno nelle versioni 0.54 e 0.55. Le cartelle `__pycache__` vecchie vengono cancellate. Installa anche `scripts/sign-release.sh` come `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Cancella anche i file del vecchio aggiornatore del browser (rimosso nella v0.77.0) che una cartella di build conservata da una versione precedente avrebbe ancora, perché l'overlay viene copiato sul target senza cancellare. Poi **ferma la compilazione se il vecchio motore del browser è ancora nella destinazione** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` o `wpe-webkit-*` sotto `/usr/bin` o `/usr/lib`). Buildroot non cancella i file di un pacchetto tolto dalla configurazione, quindi una cartella di compilazione fatta prima della v0.77.0 non si può riusare: la prima compilazione parte da una destinazione pulita (`make clean`, poi `make`).
 2. **I file della shell di ogni persona.** Copia `usr/share/osyr/skel/` in `/home/osyr` (la persona della chiavetta) e in `/etc/skel` (da cui parte la cartella personale di ogni nuova persona). Si ferma se manca `/etc/skel/.bash_profile`. Vedi [[install-and-first-start]].
 3. **Le varianti CPU di llama.cpp** vengono spostate in `/usr/lib/ggml`, dove il programma le cerca. Se non ne trova nessuna, avvisa che bisogna controllare `external.mk`.
 4. **I modelli** (vedi [[build-and-image#models|Modelli]]). Il modello vocale viene controllato: lo script legge i nomi dei file e le somme SHA-256 fissati in `scripts/download-model.sh` e copia entrambi i file in `/usr/share/osyr/models/stt`. Se uno manca o ha la somma sbagliata, la build si ferma, perché un'immagine senza di essi non può ascoltare affatto. `OSYR_NO_STT=1` costruisce un'immagine di sviluppo senza di essi, con un avviso.

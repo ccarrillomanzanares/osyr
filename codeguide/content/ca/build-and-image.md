@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -75,6 +75,11 @@ defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la
   petites biblioteques d'X, les icones Adwaita de GTK), el mòdul PKCS#11 del clauer per a certificats personals
   (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) i `BR2_STRIP_EXCLUDE_DIRS`, perquè l'`strip` de Buildroot deixi la carpeta del
   navegador tal com es va fixar.
+- **Biblioteques que abans duia l'antic motor del navegador** (v0.77.0): `cog` i WPE WebKit, el motor del navegador que
+  OSYR tenia abans, van sortir de la configuració. Algunes de les seves biblioteques les feien servir també altres
+  programes, així que ara se n'anomenen quatre: `BR2_PACKAGE_NGHTTP2` (HTTP/2) i `BR2_PACKAGE_LIBPSL` (la llista de
+  sufixos públics, que diu quines galetes pot posar un lloc) per a `curl` i `git`, `BR2_PACKAGE_BROTLI` (compressió:
+  `curl`, `git`, les lletres WOFF2 de FreeType, GnuTLS, libass) i `BR2_PACKAGE_DAV1D` (vídeo AV1 a `ffmpeg` i `mpv`).
 
 ## La configuració del kernel {#kernel}
 
@@ -145,12 +150,6 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.
-- **Restes del navegador integrat anterior.** En aquest commit el defconfig encara selecciona WPE WebKit i `cog`
-  (`BR2_PACKAGE_COG`), el motor del navegador que OSYR tenia abans d'[[build-and-image#browser|OSYR Browser]], amb les
-  seves biblioteques, de manera que encara es compilen dins la imatge tot i que res d'OSYR arrenca `cog`. `external.mk`
-  també conserva dos ganxos per a ells. Un aplica pedaços de `package/falken-browser-ext/cog`, una carpeta que ja no
-  existeix, i no s'executa mai, perquè el seu símbol `BR2_PACKAGE_FALKEN_BROWSER_EXT` ja no es declara. L'altre,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, encara aplica pedaços a `wpebackend-fdo`. Tot això està pendent de treure's.
 - **Microprogramari** (*firmware*) d'un xip wifi s'afegeix a la llista de Buildroot.
 
 ## OSYR Browser: compilat a part i fixat pel hash {#browser}
@@ -214,7 +213,7 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 1. **Finals de línia i modes.** Els scripts editats a Windows poden arribar amb finals de línia CRLF, i llavors la seva
    primera línia falla. L'script treu `\r` dels programes `osyr`, dels fitxers Python del paquet `osyr` i del perfil
    del shell, i només després posa el bit d'executable. Els programes compilats s'ometen en aquest pas: treure bytes 0x0d en va
-   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren. També instal·la `scripts/sign-release.sh` com a `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). També esborra els fitxers de l'antic actualitzador del navegador (tret a la v0.77.0) que una carpeta de compilació conservada d'una versió anterior encara tindria, perquè la superposició es copia sobre el destí sense esborrar.
+   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren. També instal·la `scripts/sign-release.sh` com a `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). També esborra els fitxers de l'antic actualitzador del navegador (tret a la v0.77.0) que una carpeta de compilació conservada d'una versió anterior encara tindria, perquè la superposició es copia sobre el destí sense esborrar. Després **atura la compilació si l'antic motor del navegador encara és al destí** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` o `wpe-webkit-*` sota `/usr/bin` o `/usr/lib`). Buildroot no esborra els fitxers d'un paquet tret de la configuració, així que una carpeta de compilació feta abans de la v0.77.0 no es pot reutilitzar: la primera compilació parteix d'un destí net (`make clean` i després `make`).
 2. **Els fitxers de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona del llapis USB) i a
    `/etc/skel` (amb el que comença la carpeta personal de cada persona nova). S'atura si falta `/etc/skel/.bash_profile`. Vegeu
    [[install-and-first-start]].

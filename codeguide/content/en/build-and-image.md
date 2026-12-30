@@ -29,7 +29,7 @@ files:
   - scripts/weekly/
   - browser-build/
   - scripts/check-osyr-browser.py
-commit: 981e7eb9
+commit: 842d583d
 ---
 
 ## Why this piece exists {#why}
@@ -101,6 +101,11 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
   X libraries, GTK's Adwaita icons), the vault's PKCS#11 module for personal certificates
   (`BR2_PACKAGE_OSYR_VAULT_PKCS11`), and `BR2_STRIP_EXCLUDE_DIRS`, so that Buildroot's strip leaves the browser's
   folder as it was pinned.
+- **Libraries the old browser engine used to bring** (v0.77.0): `cog` and WPE WebKit, the engine of the browser OSYR
+  had before, left the configuration. Some of their libraries were also used by other programs, so four are now named:
+  `BR2_PACKAGE_NGHTTP2` (HTTP/2) and `BR2_PACKAGE_LIBPSL` (the public suffix list, which says which cookies a site may
+  set) for `curl` and `git`, `BR2_PACKAGE_BROTLI` (compression: `curl`, `git`, the WOFF2 fonts of FreeType, GnuTLS,
+  libass) and `BR2_PACKAGE_DAV1D` (AV1 video in `ffmpeg` and `mpv`).
 
 ## The kernel configuration {#kernel}
 
@@ -171,12 +176,6 @@ and then adds options to packages that Buildroot already has, without copying th
 - **SQLite** with full-text search (`-DSQLITE_ENABLE_FTS5`), which document search needs and Buildroot does not offer.
 - **CUPS and SANE** (printing and scanning) are cut down after install: web pages, backends and the network scanner
   daemon are deleted, leaving only driverless printing and scanning.
-- **Leftovers of the earlier built-in browser.** At this commit the defconfig still selects WPE WebKit and `cog`
-  (`BR2_PACKAGE_COG`), the engine of the browser OSYR had before [[build-and-image#browser|OSYR Browser]], with their
-  libraries, so they are still compiled into the image although nothing in OSYR starts `cog`. `external.mk` also still
-  has two hooks for them. One applies patches from `package/falken-browser-ext/cog`, a folder that no longer exists, and
-  never runs, because its symbol `BR2_PACKAGE_FALKEN_BROWSER_EXT` is no longer declared. The other,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, still patches `wpebackend-fdo`. All of this is waiting to be removed.
 - **Firmware** for one wifi chip is added to Buildroot's list.
 
 ## OSYR Browser: built apart, pinned by hash {#browser}
@@ -241,7 +240,11 @@ caught a real image that was built wrong. Roughly in the order of the script:
    The script removes `\r` from the `osyr` programs, the Python files of the `osyr` package and the shell profile, and
    only then sets the executable bit. Compiled programs are skipped in this pass: removing 0x0d bytes broke one in
    versions 0.54 and 0.55. Stale `__pycache__` folders are deleted. It also installs `scripts/sign-release.sh` as
-   `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). It also deletes the files of the old browser updater (gone in v0.77.0) that a build folder kept from an earlier version would still hold, because the overlay is copied over the target without deleting.
+   `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). It also deletes the files of the old browser updater (gone in v0.77.0) that a build folder kept from an earlier version would still hold, because the overlay is copied over the target without deleting. It then **stops the build if the old browser engine
+   is still in the target** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` or `wpe-webkit-*` under
+   `/usr/bin` or `/usr/lib`). Buildroot does not delete the files of a package taken out of the configuration, so a
+   build folder made before v0.77.0 cannot be reused: the first build is from a clean target (`make clean`, then
+   `make`).
 2. **The shell files of every person.** It copies `usr/share/osyr/skel/` to `/home/osyr` (the USB person) and to
    `/etc/skel` (what each new person's home starts with). It stops if `/etc/skel/.bash_profile` is missing. See
    [[install-and-first-start]].

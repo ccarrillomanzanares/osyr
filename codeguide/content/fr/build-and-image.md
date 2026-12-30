@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -55,6 +55,12 @@ Un **defconfig** est la forme courte d'une configuration Buildroot : seulement l
   X11, trois petites bibliothèques X, les icônes Adwaita de GTK), le module PKCS#11 du coffre pour les certificats
   personnels (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) et `BR2_STRIP_EXCLUDE_DIRS`, pour que le `strip` de Buildroot laisse le
   dossier du navigateur tel qu'il a été fixé.
+- **Les bibliothèques que l'ancien moteur du navigateur apportait** (v0.77.0) : `cog` et WPE WebKit, le moteur du
+  navigateur qu'OSYR avait auparavant, ont quitté la configuration. Certaines de leurs bibliothèques servaient aussi à
+  d'autres programmes, quatre sont donc désormais nommées : `BR2_PACKAGE_NGHTTP2` (HTTP/2) et `BR2_PACKAGE_LIBPSL` (la
+  liste des suffixes publics, qui dit quels cookies un site peut poser) pour `curl` et `git`, `BR2_PACKAGE_BROTLI`
+  (compression : `curl`, `git`, les polices WOFF2 de FreeType, GnuTLS, libass) et `BR2_PACKAGE_DAV1D` (la vidéo AV1 dans
+  `ffmpeg` et `mpv`).
 
 ## La configuration du noyau {#kernel}
 
@@ -92,12 +98,6 @@ Deux fichiers font voir les dossiers à Buildroot. {{file:Config.in}} liste le `
 - **bash** : `BASH_OSYR_SYSTEM_BASHRC` applique {{dir:board/osyr/patches/bash}}, qui fait lire `/etc/bash.bashrc` à tout shell interactif. Il va avec le `BR2_PACKAGE_READLINE_BRACKETED_PASTE` du defconfig ; une construction plus ancienne demande `make bash-dirclean` et `make readline-dirclean`.
 - **SQLite** avec la recherche en texte intégral (`-DSQLITE_ENABLE_FTS5`), dont la recherche de documents a besoin et que Buildroot ne propose pas.
 - **CUPS et SANE** (impression et numérisation) sont allégés après l'installation : les pages web, les moteurs et le démon de numérisation réseau sont supprimés, ne laissant que l'impression et la numérisation sans pilote.
-- **Restes de l'ancien navigateur intégré.** À ce commit, le defconfig sélectionne encore WPE WebKit et `cog`
-  (`BR2_PACKAGE_COG`), le moteur du navigateur qu'OSYR avait avant [[build-and-image#browser|OSYR Browser]], avec leurs
-  bibliothèques : ils sont donc encore compilés dans l'image alors que rien dans OSYR ne lance `cog`. `external.mk` garde
-  aussi deux crochets pour eux. L'un applique des correctifs de `package/falken-browser-ext/cog`, un dossier qui n'existe
-  plus, et ne s'exécute jamais, car son symbole `BR2_PACKAGE_FALKEN_BROWSER_EXT` n'est plus déclaré. L'autre,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, corrige encore `wpebackend-fdo`. Tout cela reste à retirer.
 - **Le micrologiciel** d'une puce wifi est ajouté à la liste de Buildroot.
 
 ## OSYR Browser : construit à part, fixé par son empreinte {#browser}
@@ -143,7 +143,7 @@ Deux tables prennent en charge ce qu'une copie de fichier ne peut pas dire :
 
 Buildroot lance {{file:board/osyr/post-build.sh}} une fois le dossier racine complet et avant qu'il soit empaqueté. Le script fait deux choses : il termine le système, et il **arrête la construction quand quelque chose ne va pas**. Les vérifications existent parce que chacune a attrapé une vraie image mal construite. À peu près dans l'ordre du script :
 
-1. **Fins de ligne et modes.** Les scripts modifiés sous Windows peuvent arriver avec des fins de ligne CRLF, et leur première ligne échoue alors. Le script retire `\r` des programmes `osyr`, des fichiers Python du paquet `osyr` et du profil du shell, et ne met le bit exécutable qu'ensuite. Les programmes compilés sont ignorés à cette étape : retirer des octets 0x0d en a cassé un dans les versions 0.54 et 0.55. Les dossiers `__pycache__` périmés sont supprimés. Il installe aussi `scripts/sign-release.sh` sous `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Il supprime aussi les fichiers de l'ancien programme de mise à jour du navigateur (retiré en v0.77.0) qu'un dossier de construction conservé d'une version précédente contiendrait encore, car la surcouche est copiée sur la cible sans rien supprimer.
+1. **Fins de ligne et modes.** Les scripts modifiés sous Windows peuvent arriver avec des fins de ligne CRLF, et leur première ligne échoue alors. Le script retire `\r` des programmes `osyr`, des fichiers Python du paquet `osyr` et du profil du shell, et ne met le bit exécutable qu'ensuite. Les programmes compilés sont ignorés à cette étape : retirer des octets 0x0d en a cassé un dans les versions 0.54 et 0.55. Les dossiers `__pycache__` périmés sont supprimés. Il installe aussi `scripts/sign-release.sh` sous `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Il supprime aussi les fichiers de l'ancien programme de mise à jour du navigateur (retiré en v0.77.0) qu'un dossier de construction conservé d'une version précédente contiendrait encore, car la surcouche est copiée sur la cible sans rien supprimer. Puis il **arrête la construction si l'ancien moteur du navigateur est encore dans la cible** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` ou `wpe-webkit-*` sous `/usr/bin` ou `/usr/lib`). Buildroot ne supprime pas les fichiers d'un paquet retiré de la configuration : un dossier de construction fait avant la v0.77.0 ne peut donc pas être réutilisé, et la première construction part d'une cible propre (`make clean`, puis `make`).
 2. **Les fichiers du shell de chaque personne.** Il copie `usr/share/osyr/skel/` vers `/home/osyr` (la personne de la clé USB) et vers `/etc/skel` (ce que contient au départ le dossier personnel de chaque nouvelle personne). Il s'arrête si `/etc/skel/.bash_profile` manque. Voir [[install-and-first-start]].
 3. **Les variantes de processeur de llama.cpp** sont déplacées dans `/usr/lib/ggml`, où le programme les cherche. Si aucune n'est trouvée, il avertit qu'il faut vérifier `external.mk`.
 4. **Les modèles** (voir [[build-and-image#models|Les modèles]]). Le modèle vocal est vérifié : le script lit les noms de fichiers et les sommes SHA-256 fixés dans `scripts/download-model.sh` et copie les deux fichiers dans `/usr/share/osyr/models/stt`. Si l'un manque ou a une mauvaise somme, la construction s'arrête, car une image sans eux ne peut pas écouter du tout. `OSYR_NO_STT=1` construit une image de développement sans eux, avec un avertissement.
