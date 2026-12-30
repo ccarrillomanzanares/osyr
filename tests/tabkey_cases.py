@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Super+Left and Super+Right (osyr/tabkey.py): a tab of OSYR Browser on its launcher's window, what they did before
-everywhere else. Standard library only; pretend sway, wtype and falken-tabbar."""
+everywhere else. Standard library only; pretend sway and wtype."""
 import os
 import re
 import subprocess
@@ -33,7 +33,7 @@ def binding_cases(sway):
     """sway's own line, run by sh with the real tabkey.main: a browser whose wtype fails keeps the focus."""
     with tempfile.TemporaryDirectory() as d:
         done = os.path.join(d, "done")
-        for name, code in (("wtype", 1), ("swaymsg", 0), ("falken-tabbar", 0)):
+        for name, code in (("wtype", 1), ("swaymsg", 0)):
             with open(os.path.join(d, name), "w") as f:
                 f.write(f'#!/bin/sh\necho "{name} $*" >> "{done}"\nexit {code}\n')
             os.chmod(os.path.join(d, name), 0o755)
@@ -74,14 +74,14 @@ def main():
             check(f"browser-{way}", rc == 0 and got == [["wtype", "-M", "ctrl", "-k", key, "-m", "ctrl"]], got)
         rc, got = press("left", tree("osyr-browser", 100, floating=True))
         check("browser-floating", got and got[0][0] == "wtype", got)
-        before = ["falken-tabbar", "--send", "left"]
+        before = [front.SWAYMSG, "focus", "left"]
         for name, t in (("another-program", tree("foot", 100)), ("claims-the-app-id", tree("osyr-browser", 7)),
                         ("falken-browser", tree("falken-browser.t1", 100)), ("nothing-focused", tree("osyr-browser", 100, focus=False)),
                         ("no-sway-tree", None)):
             rc, got = press("left", t)
             check(f"elsewhere-{name}", rc == 0 and got == [before], got)
-        rc, got = press("right", tree("foot", 100), fails=["falken-tabbar"])
-        check("no-tabbar-plain-focus", rc == 0 and got[-1] == [front.SWAYMSG, "focus", "right"], got)
+        rc, got = press("right", tree("foot", 100), fails=[front.SWAYMSG])
+        check("focus-not-moved", rc == 1 and got == [[front.SWAYMSG, "focus", "right"]], got)
         rc, got = press("left", tree("osyr-browser", 100), fails=["wtype"])
         check("not-typed-no-focus-move", rc == 0 and len(got) == 1, got)
         check("other-words-refused", tabkey.main(["up"]) == 2 and tabkey.main([]) == 2)
@@ -104,7 +104,8 @@ def main():
                  "python3 -c 'import sys; sys.path.insert(0, \"/usr/lib/osyr\"); from osyr import tabkey; tabkey.main([\"left\"])'",
                  "python3 -c 'import osyr.tabkey'"):
         out = shellguard.classify(line, cwd="/home/ana", home="/home/ana")
-        check(f"guard {line}", out.get("class") == "block" and out.get("code") == "USER_ONLY", out)
+        check(f"guard {line}", out.get("class") == "block" and out.get("code") == "USER_ONLY"
+              and out.get("reason") == shellguard.BROWSERS_REASON, out)
     for line in ("cat notes/tabkey.txt", "echo osyr-tabkeys"):
         out = shellguard.classify(line, cwd="/home/ana", home="/home/ana")
         check(f"guard allows {line}", out.get("class") != "block", out)

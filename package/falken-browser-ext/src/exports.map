@@ -1,4 +1,0 @@
-{
-  global: webkit_web_process_extension_initialize;
-  local: *;
-};

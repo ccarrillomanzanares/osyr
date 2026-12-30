@@ -324,8 +324,7 @@ def main():
     for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-browser", "name": secret_title}, ""),
                        (pad, {"app_id": "firefox", "name": secret_title}, ""),
                        (pad, {"app_id": "org.mozilla.firefox", "name": secret_title}, ""),
-                       (pad, {"window_properties": {"class": "Firefox-ESR"}, "name": secret_title}, ""),
-                       (pad, {"app_id": "falken-browser.t3", "name": secret_title}, "")):
+                       (pad, {"window_properties": {"class": "Firefox-ESR"}, "name": secret_title}, "")):
         check(f"told-title-{w.get('app_id') or w.get('window_properties')}", drive.told_title(a, w) == want,
               drive.told_title(a, w))
 

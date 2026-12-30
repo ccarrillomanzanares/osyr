@@ -476,11 +476,11 @@ def dirclean_for_an_incremental_build():
                                  {"falken-browser-ext": ["falken-browser-ext"], "shaderc": ["host-shaderc"]})
     real = wb.package_targets(ROOT)
     # M8: every changed package of package/ (greetd is not a local package), host- for a host-only one
-    return (pk == ["cog", "falken-browser-ext", "greetd", "host-shaderc", "osyr-browser", "osyr-browser-ext",
+    return (pk == ["cog", "greetd", "host-shaderc", "osyr-browser", "osyr-browser-ext",
                    "osyr-call-rtc", "wmenu"]
             and len(notes) == 3 and any("greetd.mk" in n for n in notes)
             and real.get("shaderc") == ["host-shaderc"] and real.get("greetd") == ["greetd"]
-            and real.get("falken-browser-ext") == ["falken-browser-ext"]), (pk, notes)
+            and "falken-browser-ext" not in real), (pk, notes)
 
 
 # --- time and decisions ---------------------------------------------------------------------------------------------
