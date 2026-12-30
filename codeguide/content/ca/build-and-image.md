@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 934d8e2c
+commit: c938481d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -80,6 +80,10 @@ defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la
   programes, així que ara se n'anomenen quatre: `BR2_PACKAGE_NGHTTP2` (HTTP/2) i `BR2_PACKAGE_LIBPSL` (la llista de
   sufixos públics, que diu quines galetes pot posar un lloc) per a `curl` i `git`, `BR2_PACKAGE_BROTLI` (compressió:
   `curl`, `git`, les lletres WOFF2 de FreeType, GnuTLS, libass) i `BR2_PACKAGE_DAV1D` (vídeo AV1 a `ffmpeg` i `mpv`).
+- **Una eina per a les proves** (`BR2_PACKAGE_HOST_OSYR_QJS`): {{dir:package/osyr-qjs/}} construeix un petit intèrpret
+  de JavaScript només per a la màquina de compilació (QuickJS darrere d'`osyr-qjs.c`, instal·lat com a
+  `build/output/host/bin/osyr-qjs`; no entra res a la imatge). S'hi prova el JavaScript de l'extensió del navegador
+  ([[tests-and-bench]]).
 
 ## La configuració del kernel {#kernel}
 

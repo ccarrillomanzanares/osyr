@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: be28ecde
+commit: c938481d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -455,7 +455,10 @@ più il suo `oom_score_adj`. Su un portatile da 7 GB con sette schede del browse
 dei messaggi della sessione prima della grande pagina web che occupava la memoria, perché systemd dà 200 a tutti i
 servizi dell'utente. Ora ogni tipo di programma ha il suo posto, scritto in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: prima OSYR Browser (800, lo imposta il suo programma di avvio, come il motore dell'editor di diagrammi e il modello di embedding), poi la scatola (700), i modelli (600 e
 500), i servizi normali dell'utente e ciò che avviano la persona o l'assistente (100), i servizi di sistema (0) e per ultimi la sessione (-100) e il blocco dello
-schermo (-200).
+schermo (-200). All'avvio il browser scrive 0 per il proprio processo principale, perciò il suo 800 gli viene dato una
+seconda volta quando è in funzione: al browser della persona dall'host nativo dell'estensione
+([[falken-apps#firefox]]), alla copia dell'editor di Diagrammi da un piccolo programma dell'editor
+([[falken-apps#drawio]]). Le modifiche successive fatte dal browser stesso sono disattivate dalla policy.
 
 Un programma può alzare il suo valore, e abbassarlo solo fino a un pavimento che root ha dato a uno dei suoi genitori.
 Per questo i pavimenti si fissano dal lato del sistema: l'accesso su tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), il gestore utente della

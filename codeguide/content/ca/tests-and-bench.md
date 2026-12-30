@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Proves, l'arnès de QEMU i el benchmark
 short: Proves i benchmark
 summary: Com es comprova OSYR: els conjunts de proves natius, les proves de la imatge a QEMU, el benchmark de l'assistent amb famílies de tasques i verificadors, i les dades fetes per a l'entrenament.
-commit: 934d8e2c
+commit: c938481d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -63,7 +63,9 @@ procés i fa d'extensió, i {{file:tests/doubles/osyr_fox.py}} executa les ordre
   que diuen la documentació i els textos per a la persona.
 - `tests/otherbrowser_b_cases.py`: l'`engine.sock` de l'enllaç i qui s'hi pot connectar, el host natiu i les regles de
   l'extensió (s'executen si es troba un motor de JavaScript), inclòs que `policy.js` decideix com `policy.c`.
-  `tests/otherbrowser_engine_cases.py`: les eines del navegador a través de l'enllaç.
+  `tests/otherbrowser_engine_cases.py`: les eines del navegador a través de l'enllaç. El motor és el que anomeni
+  `OSYR_JSC` o, si no, l'intèrpret de la mateixa compilació, `osyr-qjs` ([[build-and-image#defconfig]]). També
+  comprova que l'amfitrió natiu torna els processos del navegador al seu lloc per a quan s'acaba la memòria.
 - `tests/osyr_browser_pkg_cases.py`: el paquet, el pas posterior a la compilació, el fitxer de polítiques i
   `check-osyr-browser.py` ([[build-and-image#browser]]), amb carpetes inventades i un substitut de `readelf`.
 - `tests/browser_sealed_cases.py`: treure el navegador anterior no va canviar res del que llegeix el model tret del que
@@ -164,7 +166,7 @@ finestra de davant i la guarda a la imatge arrencada.
 
 La versió v0.75.0 hi afegeix quatre seccions. `[edit-keys]` prova desfer, refer i suspendre al bash de la mateixa imatge i en un indicador llegit com el llegeix el xat, i que foot i wmenu s'han compilat amb els pegats d'OSYR. `[home-locks-at-logout]` fa iniciar sessió dues vegades a una persona nova pel `/bin/login` real: la carpeta personal ha de continuar oberta després del primer tancament de sessió, i després del segon la clau i un programa que s'havia deixat en marxa han d'haver desaparegut, amb la neteja del minut aturada perquè no hi pugui ajudar (al llapis USB es posa un petit sistema de fitxers xifrat damunt de `/home` per a aquesta comprovació). `[fx-restore]` comprova la unitat d'apagada i el seu ordre i, amb OSYR Browser a la imatge i un sway en marxa, que dues finestres del navegador tornen en un mateix escriptori. `[session-restore]` tanca la sessió i cerca un terminal i una finestra de Notes a l'escriptori nou; la seva capçalera diu que encara no s'havia executat quan es va escriure. `[screen]` també comprova la imatge al porta-retalls i que el servei d'Alt+Tab està en marxa.
 
-La secció `[home-locks-at-logout]` fa després que aquella persona iniciï sessió una tercera vegada, després del tancament de la carpeta, i comprova que WirePlumber (el gestor de sessió del so) acaba funcionant amb la seva carpeta d'estat i sense errors en desar-hi (`home-sound-state-after-unlock`); la secció `[sound]` compta aquests errors al journal i abans comprova que el journal es pot llegir. A la secció `[browser]`, quan la prova del maquinari no aconsegueix obrir la seva pàgina web, les comprovacions imprimeixen el final dels registres del navegador i de les eines i tornen a obrir la pàgina, per mostrar el perquè.
+La secció `[home-locks-at-logout]` fa després que aquella persona iniciï sessió una tercera vegada, després del tancament de la carpeta, i comprova que WirePlumber (el gestor de sessió del so) acaba funcionant amb la seva carpeta d'estat i sense errors en desar-hi (`home-sound-state-after-unlock`); la secció `[sound]` compta aquests errors al journal i abans comprova que el journal es pot llegir. A la secció `[browser]`, quan la prova del maquinari no aconsegueix obrir la seva pàgina web, les comprovacions imprimeixen el final dels registres del navegador i de les eines i tornen a obrir la pàgina, per mostrar el perquè. Si una pàgina posterior no es lliura al navegador que està en marxa, s'imprimeixen les línies dels registres del llançador i de l'enllaç. Una pestanya de prova que no ha contestat a temps en tancar-la només s'anota, però el navegador mateix ha de quedar tancat. La secció `[memorder]` espera que el navegador recuperi el seu lloc (800), i `[diagrams-editor]` comprova el mateix a la còpia de l'editor (`diaged-*-memory-place`).
 
 Altres seccions miren OSYR Browser: `[other-browser]` (la seva carpeta, els fitxers i el llançador, sense xarxa),
 `[other-browser-b]` (el navegador real, l'extensió, l'enllaç i les eines; llarga, només amb `OTHER_BROWSER_NET=1`) i

@@ -3,7 +3,7 @@ id: the-box
 title: "Die Box: Programme, die nicht in OSYR sind"
 short: Die Box
 summary: Warum das System keinen Paketmanager hat und wie osyr box pro Person einen Debian-Container für alles andere hält und wie osyr app Programme öffnet und in sie tippt.
-commit: cce617bf
+commit: c938481d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -229,7 +229,10 @@ Karten sowie die Entwicklerwerkzeuge (`DisableDeveloperTools`) ab. Außerdem:
 - installiert sie den Werbeblocker uBlock Origin (`ExtensionSettings`), den der Browser selbst aus Mozillas Store holt;
   die Richtlinie erlaubt außerdem, Erweiterungen aus diesem Store zu installieren (`install_sources`); eine Erweiterung
   muss signiert sein;
-- lädt sie das Modul des Passwort-Tresors für persönliche Zertifikate (`SecurityDevices`, [[everyday-tools#passwords]]).
+- lädt sie das Modul des Passwort-Tresors für persönliche Zertifikate (`SecurityDevices`, [[everyday-tools#passwords]]);
+- schaltet ab, dass der Browser selbst den Platz seiner Prozesse für den Fall ändert, dass der Speicher ausgeht
+  (`dom.ipc.processPriorityManager.enabled`, gesperrt), damit der Platz bleibt, den OSYR ihm gibt
+  ([[login-and-session#memory]]).
 
 OSYRs eigene Erweiterung wird dort nicht genannt: Sie liegt im Ordner des Browsers selbst, `browser/extensions/`, dem einzigen Ort,
 von dem der Build eine Erweiterung ohne Signatur annimmt. Zwei Vorgaben, die eine Richtlinie nicht setzen kann, stehen in

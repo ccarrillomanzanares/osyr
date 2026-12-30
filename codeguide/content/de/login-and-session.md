@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: be28ecde
+commit: c938481d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -278,7 +278,10 @@ sein `oom_score_adj`. Auf einem Laptop mit 7 GB und sieben Browser-Tabs beendete
 Nachrichtenbus der Sitzung vor der großen Webseite, die den Speicher belegte, weil systemd jedem Benutzerdienst 200
 gibt. Jetzt hat jede Art von Programm ihren Platz, festgehalten in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: zuerst OSYR Browser (800, das setzt sein Starter, wie die Engine des Diagrammeditors und das Embedding-Modell), dann die Box (700), die Modelle (600 und
 500), die gewöhnlichen Benutzerdienste und was die Person oder der Assistent startet (100), die Systemdienste (0) und zuletzt die Sitzung (-100) und die
-Bildschirmsperre (-200).
+Bildschirmsperre (-200). Der Browser schreibt beim Start 0 für seinen eigenen Hauptprozess, deshalb bekommt er seine
+800 ein zweites Mal, sobald er läuft: der Browser der Person vom Native Host der Erweiterung
+([[falken-apps#firefox]]), die Kopie des Diagramm-Editors von einem kleinen Programm des Editors
+([[falken-apps#drawio]]). Spätere Änderungen durch den Browser selbst sind per Richtlinie abgeschaltet.
 
 Ein Programm darf seinen Wert erhöhen und ihn nur bis zu einem Boden senken, den root einem seiner Eltern gab. Deshalb
 werden die Böden von der Systemseite gesetzt: die Anmeldung auf tty1 auf -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), der Benutzer-Manager der

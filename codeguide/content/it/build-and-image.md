@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 934d8e2c
+commit: c938481d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -61,6 +61,10 @@ Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzi
   programmi, quindi ora ne sono nominate quattro: `BR2_PACKAGE_NGHTTP2` (HTTP/2) e `BR2_PACKAGE_LIBPSL` (l'elenco dei
   suffissi pubblici, che dice quali cookie un sito può impostare) per `curl` e `git`, `BR2_PACKAGE_BROTLI` (compressione:
   `curl`, `git`, i font WOFF2 di FreeType, GnuTLS, libass) e `BR2_PACKAGE_DAV1D` (video AV1 in `ffmpeg` e `mpv`).
+- **Uno strumento per i test** (`BR2_PACKAGE_HOST_OSYR_QJS`): {{dir:package/osyr-qjs/}} costruisce una piccola shell
+  JavaScript solo per la macchina di compilazione (QuickJS dietro `osyr-qjs.c`, installata come
+  `build/output/host/bin/osyr-qjs`; nell'immagine non entra nulla). Vi si prova il JavaScript dell'estensione del
+  browser ([[tests-and-bench]]).
 
 ## La configurazione del kernel {#kernel}
 

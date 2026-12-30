@@ -3,7 +3,7 @@ id: the-box
 title: La boîte : les programmes qui ne sont pas dans OSYR
 short: La boîte
 summary: Pourquoi le système n'a pas de gestionnaire de paquets, comment osyr box garde un conteneur Debian par personne pour tout le reste, et comment osyr app ouvre des programmes et y tape du texte.
-commit: cce617bf
+commit: c938481d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -253,7 +253,10 @@ enregistrées, et les outils de développement (`DisableDeveloperTools`). De plu
 - installe le bloqueur de publicités uBlock Origin (`ExtensionSettings`), que le navigateur lui-même récupère dans la boutique de Mozilla ;
   la politique permet aussi d'installer des extensions depuis cette boutique (`install_sources`) ; une extension doit
   être signée ;
-- charge le module du coffre de mots de passe pour les certificats personnels (`SecurityDevices`, [[everyday-tools#passwords]]).
+- charge le module du coffre de mots de passe pour les certificats personnels (`SecurityDevices`, [[everyday-tools#passwords]]) ;
+- empêche le navigateur de changer lui-même la place de ses processus pour le cas où la mémoire manque
+  (`dom.ipc.processPriorityManager.enabled`, verrouillé), pour que la place que lui donne OSYR reste
+  ([[login-and-session#memory]]).
 
 L'extension propre d'OSYR n'y est pas nommée : elle est livrée dans le dossier du navigateur, `browser/extensions/`, le seul endroit
 d'où la compilation accepte une extension sans signature. Deux valeurs par défaut qu'une politique ne peut pas fixer sont dans

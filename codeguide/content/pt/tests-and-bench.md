@@ -3,7 +3,7 @@ id: tests-and-bench
 title: Testes, o ambiente QEMU e o benchmark
 short: Testes e benchmark
 summary: Como o OSYR é verificado: as suites de testes nativas, os testes da imagem no QEMU, o benchmark do assistente com famílias de tarefas e verificadores, e os dados feitos para o treino.
-commit: 934d8e2c
+commit: c938481d
 ---
 
 ## Porque existe esta peça {#why}
@@ -63,7 +63,9 @@ seu próprio processo e faz de extensão, e {{file:tests/doubles/osyr_fox.py}} e
   dizem a documentação e os textos para a pessoa.
 - `tests/otherbrowser_b_cases.py`: o `engine.sock` da ligação e quem se pode ligar, o anfitrião nativo e as regras da
   extensão (correm se for encontrado um motor de JavaScript), incluindo que o `policy.js` decide como o `policy.c`.
-  `tests/otherbrowser_engine_cases.py`: as ferramentas do navegador através da ligação.
+  `tests/otherbrowser_engine_cases.py`: as ferramentas do navegador através da ligação. O motor é o que for indicado
+  em `OSYR_JSC` ou, se não houver, a shell da própria compilação, `osyr-qjs` ([[build-and-image#defconfig]]). Também
+  verifica que o anfitrião nativo volta a pôr os processos do navegador no seu lugar para quando a memória acaba.
 - `tests/osyr_browser_pkg_cases.py`: o pacote, o passo após a construção, o ficheiro de políticas e o
   `check-osyr-browser.py` ([[build-and-image#browser]]), com pastas inventadas e um substituto do `readelf`.
 - `tests/browser_sealed_cases.py`: retirar o navegador anterior não mudou, no que o modelo lê, nada além do pretendido.
@@ -163,7 +165,7 @@ escondidos, a janela da frente e a guarda na imagem arrancada.
 
 A v0.75.0 acrescenta quatro secções. `[edit-keys]` experimenta anular, refazer e suspender no bash da própria imagem e num indicador lido como o chat o lê, e que o foot e o wmenu foram construídos com os patches do OSYR. `[home-locks-at-logout]` inicia duas vezes a sessão de uma pessoa nova através do verdadeiro `/bin/login`: o home tem de ficar aberto depois do primeiro fim de sessão, e depois do segundo a chave e um programa deixado a correr têm de ter desaparecido, com a limpeza do minuto parada para não poder ajudar (na pen USB, um pequeno sistema de ficheiros cifrado é posto sobre `/home` para esta verificação). `[fx-restore]` verifica a unidade de encerramento e a sua ordem e, com o OSYR Browser na imagem e um sway a correr, que duas janelas do navegador voltam num mesmo ambiente de trabalho. `[session-restore]` termina a sessão e procura um terminal e uma janela de Notes no novo ambiente de trabalho; o seu cabeçalho diz que ainda não tinha sido executada quando foi escrita. `[screen]` verifica também a imagem na área de transferência e que o serviço do Alt+Tab está a correr.
 
-A secção `[home-locks-at-logout]` inicia depois uma terceira sessão dessa pessoa, após o fecho do home, e verifica que o WirePlumber (o gestor de sessão do som) acaba a funcionar com a sua pasta de estado e sem erros ao guardar nela (`home-sound-state-after-unlock`); a secção `[sound]` conta esses erros no journal e primeiro verifica que o journal se pode ler. Na secção `[browser]`, quando o teste do hardware não consegue abrir a sua página web, as verificações imprimem o fim dos registos do navegador e das ferramentas e voltam a abrir a página, para mostrar porquê.
+A secção `[home-locks-at-logout]` inicia depois uma terceira sessão dessa pessoa, após o fecho do home, e verifica que o WirePlumber (o gestor de sessão do som) acaba a funcionar com a sua pasta de estado e sem erros ao guardar nela (`home-sound-state-after-unlock`); a secção `[sound]` conta esses erros no journal e primeiro verifica que o journal se pode ler. Na secção `[browser]`, quando o teste do hardware não consegue abrir a sua página web, as verificações imprimem o fim dos registos do navegador e das ferramentas e voltam a abrir a página, para mostrar porquê. Se uma página posterior não for entregue ao navegador que está a funcionar, são impressas as linhas dos registos do lançador e da ligação. Um separador de teste que não respondeu a tempo ao ser fechado é apenas assinalado, mas o próprio navegador tem de ficar fechado. A secção `[memorder]` espera que o navegador recupere o seu lugar (800), e `[diagrams-editor]` verifica o mesmo na cópia do editor (`diaged-*-memory-place`).
 
 Outras secções olham para o OSYR Browser: `[other-browser]` (a sua pasta, ficheiros e lançador, sem rede),
 `[other-browser-b]` (o navegador real, a extensão, a ligação e as ferramentas; longa, só com `OTHER_BROWSER_NET=1`) e

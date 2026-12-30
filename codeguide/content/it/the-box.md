@@ -3,7 +3,7 @@ id: the-box
 title: Il box: i programmi che non sono in OSYR
 short: Il box
 summary: Perché il sistema non ha un gestore di pacchetti, come osyr box tiene un container Debian per persona per tutto il resto, e come osyr app apre i programmi e ci scrive dentro.
-commit: cce617bf
+commit: c938481d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -377,7 +377,10 @@ salvate, e gli strumenti di sviluppo (`DisableDeveloperTools`). Inoltre:
 
 - installa il blocco della pubblicità uBlock Origin (`ExtensionSettings`), che il browser stesso scarica dal negozio di Mozilla;
   la policy consente inoltre di installare estensioni da quel negozio (`install_sources`); un'estensione deve essere firmata;
-- carica il modulo del vault delle password per i certificati personali (`SecurityDevices`, [[everyday-tools#passwords]]).
+- carica il modulo del vault delle password per i certificati personali (`SecurityDevices`, [[everyday-tools#passwords]]);
+- disattiva il cambiamento, da parte del browser stesso, del posto dei suoi processi per quando finisce la memoria
+  (`dom.ipc.processPriorityManager.enabled`, bloccato), così resta il posto che gli dà OSYR
+  ([[login-and-session#memory]]).
 
 L'estensione propria di OSYR non è nominata lì: si trova nella cartella del browser stesso, `browser/extensions/`, l'unico posto
 da cui la compilazione accetta un'estensione senza firma. Due valori predefiniti che una politica non può fissare sono in

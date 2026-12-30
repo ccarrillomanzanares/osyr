@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla de entrada, la sesión y la pantalla de bloqueo
 short: Entrada y sesión
 summary: Quién inicia sesión y cómo: osyr-getty en tty1, la pantalla de entrada de greetd dibujada en un terminal, las pilas de PAM, osyr-session arrancando sway, los servicios propios de la persona una vez abierta su carpeta personal, cerrar la sesión y la pantalla de bloqueo.
-commit: be28ecde
+commit: c938481d
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -276,7 +276,10 @@ Cuando un portátil se queda sin memoria, el núcleo termina el programa con la 
 de la sesión antes que la página web grande que ocupaba la memoria, porque systemd da 200 a todos los servicios del
 usuario. Ahora cada clase de programa tiene su sitio, escrito en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primero OSYR Browser (800, lo pone su lanzador, como el motor del editor de diagramas y el modelo de embeddings), luego la caja (700), los modelos
 (600 y 500), los servicios normales del usuario y lo que ejecutan la persona o el asistente (100), los servicios del sistema (0) y al final la sesión (-100) y el
-bloqueo de pantalla (-200).
+bloqueo de pantalla (-200). El navegador escribe 0 para su propio proceso principal al arrancar, así que su 800 se le
+da una segunda vez cuando ya está en marcha: al navegador de la persona, el anfitrión nativo de la extensión
+([[falken-apps#firefox]]); a la copia del editor de Diagramas, un pequeño programa del propio editor
+([[falken-apps#drawio]]). Los cambios posteriores del propio navegador están desactivados por política.
 
 Un programa puede subir su valor, y bajarlo solo hasta un suelo que root dio a uno de sus padres. Por eso los suelos
 se ponen desde el lado del sistema: el inicio de sesión en tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), el gestor de usuario de la persona a

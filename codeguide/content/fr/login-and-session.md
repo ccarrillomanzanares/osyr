@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: be28ecde
+commit: c938481d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -277,7 +277,10 @@ Quand un portable manque de mémoire, le noyau termine le programme au score le 
 messages de la session avant la grande page web qui tenait la mémoire, parce que systemd donne 200 à tous les services
 de l'utilisateur. Désormais chaque sorte de programme a sa place, écrite dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}} : d'abord OSYR Browser (800, fixé par son lanceur, comme le moteur de l'éditeur de diagrammes et le modèle d'embeddings), puis la boîte (700), les
 modèles (600 et 500), les services ordinaires de l'utilisateur et ce que la personne ou l'assistant lance (100), les services du système (0), et en dernier la
-session (-100) et le verrouillage de l'écran (-200).
+session (-100) et le verrouillage de l'écran (-200). Le navigateur écrit 0 pour son propre processus principal en
+démarrant ; son 800 lui est donc redonné une fois qu'il tourne : au navigateur de la personne par l'hôte natif de
+l'extension ([[falken-apps#firefox]]), à la copie de l'éditeur de Diagrammes par un petit programme de l'éditeur
+([[falken-apps#drawio]]). Les changements que le navigateur ferait ensuite lui-même sont désactivés par la politique.
 
 Un programme peut monter sa valeur, et ne la descendre que jusqu'à un plancher que root a donné à l'un de ses parents.
 Les planchers sont donc posés côté système : la connexion sur tty1 à -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), le gestionnaire d'utilisateur de

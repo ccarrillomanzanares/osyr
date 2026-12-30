@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: be28ecde
+commit: c938481d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -425,7 +425,10 @@ Quan un portàtil es queda sense memòria, el nucli acaba el programa amb la pun
 missatges de la sessió abans que la pàgina web gran que ocupava la memòria, perquè systemd dona 200 a tots els serveis
 de l'usuari. Ara cada mena de programa té el seu lloc, escrit a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primer OSYR Browser (800, ho posa el seu llançador, com el motor de l'editor de diagrames i el model d'embeddings), després la caixa (700), els models
 (600 i 500), els serveis normals de l'usuari i el que executen la persona o l'assistent (100), els serveis del sistema (0) i al final la sessió (-100) i el
-bloqueig de pantalla (-200).
+bloqueig de pantalla (-200). El navegador escriu 0 per al seu propi procés principal quan s'engega, així que el seu
+800 se li dona una segona vegada quan ja està en marxa: al navegador de la persona, l'amfitrió natiu de l'extensió
+([[falken-apps#firefox]]); a la còpia de l'editor de Diagrames, un petit programa del mateix editor
+([[falken-apps#drawio]]). Els canvis posteriors del mateix navegador estan desactivats per política.
 
 Un programa pot pujar el seu valor, i baixar-lo només fins a un terra que root va donar a un dels seus pares. Per això
 els terres es posen des del costat del sistema: l'inici de sessió a tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), el gestor d'usuari de la
