@@ -365,18 +365,6 @@ def traces_cases():
           f'  File "/home/someone/{CANARY}/view.py", line 77, in draw\n    show({CANARY!r})\n'
           f"ValueError: {CANARY}\n")
     write(os.path.join(fstate, "browser-engine.err"), f"WebKit: could not load https://{CANARY}.example/\n")
-    # The tab bar's own log: its fixed sentences pass; what the programs it starts wrote on the same file never does
-    write(os.path.join(fstate, "browser-bar.err"),
-          "falken-tabbar: 2026-12-19T09:00:00 the bar started\n"
-          "falken-tabbar: 2026-12-19T09:00:05 one tab on show: sway refused a step\n"
-          "falken-tabbar: 2026-12-19T09:00:06 --send left: sway did not change the tab\n"
-          "falken-tabbar: 2026-12-19T09:01:00 the bar ended (exit 1): started again\n"
-          "falken-tabbar: 2026-12-19T09:01:01 poll: Interrupted system call\n"
-          f"falken-tabs: 2026-12-19T09:02:00 {1} slots of strip.json left out for https://{CANARY}.example/\n"
-          "Traceback (most recent call last):\n"
-          f'  File "/home/someone/{CANARY}/strip.py", line 9, in main\n'
-          f"KeyError: {CANARY}\n"
-          f"falken-tabbar: 2026-12-19T09:03:00 the bar started {CANARY}\n")
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     write(os.path.join(fstate, "browser-link.log"),
           json.dumps({"t": now, "event": "page_refused", "why": "no_hello"}) + "\n" +
@@ -420,12 +408,6 @@ def traces_cases():
     errors = text.get("apps/errors.txt", "")
     check("traces-falken-view", "views: view.py:77 draw ; ValueError" in errors, errors)
     check("traces-falken-engine", "browser-engine: 1 line(s) of error output" in errors, errors)
-    bar = text.get("apps/browser-bar.txt", "")
-    check("traces-browser-bar", "2026-12-19T09:00:00 the bar started" in bar
-          and "one tab on show: sway refused a step" in bar and "--send left: sway did not change the tab" in bar
-          and "the bar ended (exit 1): started again" in bar and "poll: Interrupted system call" in bar
-          and "5 other line(s)" in bar and "falken-tabs:" not in bar and "Traceback" not in bar, bar)
-    check("traces-browser-bar-no-canary", CANARY not in bar and "strip.json" not in bar, bar)
     link = text.get("apps/browser-link.txt", "")
     check("traces-browser-link", "page_refused (no_hello): 1" in link and "page_linked: 1" in link, link)
     dls = text.get("apps/browser-downloads.txt", "")

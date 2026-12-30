@@ -1,8 +1,8 @@
-// The Falken browser's reader: runs in an isolated script world of each page (WebKitScriptWorld "falken-browser"),
-// so the page's own scripts can neither see it nor change the functions it uses. The extension (extension.c) calls
-// __falken.handleLine(line) with one request (a JSON line) and sends back what it returns.
+// Falken's page reader: runs in the content script's own world of each page, so the page's own scripts can neither see
+// it nor change the functions it uses. content.js calls __falken.handleLine(line) with one request (a JSON line) and
+// sends back what it returns.
 //
-// Two functions come from the C side, the same ones the build machine tests (policy.c):
+// Two functions come from policy.js, which decides as policy.c, the copy the build machine tests them against:
 //   __falkenSensitive(type, autocomplete, name, id, placeholder, label, inputmode, maxlength)  password, code, card
 //   __falkenCard(type, autocomplete, name, id, placeholder, label, inputmode, maxlength)       a payment field
 // The value of a sensitive field is never read here, so it can never be sent: every input is checked, whatever it
@@ -12,7 +12,7 @@
   'use strict';
   if (globalThis.__falken) return;
   const SENSITIVE = globalThis.__falkenSensitive, CARD = globalThis.__falkenCard;
-  // (from the C side too: tells cog the page has form work not sent, so its tab is kept awake; see extension.c)
+  // (when the content script gives one: told that the page has form work not sent)
   const TOUCHED = globalThis.__osyrTouched;
   const TICKET_LIFE = 300000;  // ms: as long as the host's confirmation
   const FIELDS_LISTED = 100;   // fields of a form a press preview lists (with how many there are in all)
@@ -20,7 +20,7 @@
   const SEL = 'a[href], button, input, textarea, select, [role=button], [role=link], [role=textbox], ' +
               '[contenteditable=""], [contenteditable=true]';
   // What the engine says of this page: document.visibilityState, read through the prototype (a page cannot shadow
-  // it). cog hides a page under a window it opened (a sign-in popup) and shows it again when that closes.
+  // it): a page under another is hidden, and shown again when that one closes.
   const visibility = (() => { try { return Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState').get; }
                               catch (e) { return null; } })();
   const shownNow = () => { try { return !visibility || visibility.call(document) !== 'hidden'; } catch (e) { return true; } };

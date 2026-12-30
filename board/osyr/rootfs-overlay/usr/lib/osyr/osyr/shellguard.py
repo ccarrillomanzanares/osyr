@@ -1887,18 +1887,10 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
                       # a glob that may name the unit (osyr-sync*, osyr-sync.t*), and the unit by its systemd path
                       r"|(?<![\w./-])osyr-sync[\w.-]*[*?\[]"
                       r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
-# The browser's tab bar and its strip (pinned tabs, tabs not loaded): the person's own, their clicks and keys. Named
-# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them, the strip's code and
-# its site icons' helper)
-TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken-tab[\w-]*[*?\[]"
-                      r"|\bbrowser_(strip|icon)\b"
-                      # (and Super+Left/Right's program and its module, osyr/tabkey.py: it types into the browser)
-                      r"|(?<![\w.-])osyr-tabkey(?![\w.-])|(?<![\w.-])osyr-tab[\w-]*[*?\[]|(?<![\w-])osyr[./]tabkey\b"
-                      r"|\bfrom\s+osyr\s+import\s+[\w, ]*\btabkey\b")
-# The browser's file chooser (cog's patch 0010): named anywhere in the line, as TABS_OWN (python3 /usr/bin/..., swaymsg
-# exec, sh -c, a glob that may name it)
-FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"
-                           r"|(?<![\w.-])osyr-fil[*?\[]")
+# Super+Left/Right's program and its module (osyr/tabkey.py): it types into the browser, the person's own keys. Named
+# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them)
+TABKEY_OWN = re.compile(r"(?<![\w.-])osyr-tabkey(?![\w.-])|(?<![\w.-])osyr-tab[\w-]*[*?\[]|(?<![\w-])osyr[./]tabkey\b"
+                        r"|\bfrom\s+osyr\s+import\s+[\w, ]*\btabkey\b")
 # The person's own voice and words (docs/VOICE-ANYWHERE.md, SECURITY.md 17b, 22 Dec 2026): what reaches the chat by
 # push to talk counts as the person's own words, so a line the assistant runs never starts, stops or drives the voice
 # (osyr-voice, by any road: setsid, nohup, env, exec, systemd-run, swaymsg exec, a glob that may name it), never asks
@@ -5592,18 +5584,10 @@ def classify_simple(c, cwd, home):
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()
-    if prog in ("falken-tabs", "falken-tabbar", "osyr-tabkey") or TABS_OWN.search(raw):
-        # The browser's tab bar and its strip (pinned tabs, tabs not loaded) are the person's own, their clicks and
-        # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9). Its own
-        # text: no training example has this command (the sealed test lists it as a deliberate difference)
-        return block("the browser's pinned and restored tabs are the user's own: they change them with the tab bar",
-                     "USER_ONLY")
-    if prog == "osyr-file-pick" or FILE_PICK_OWN.search(raw):
-        # The browser's file chooser (cog's patch 0010): the person picks the files a page gets, in a list on the
-        # screen; it is no way for the assistant to list or choose files (docs/BROWSER-PLAN.md section 15)
-        return block("only the user chooses the files a web page gets, with the page's own button", "USER_ONLY")
+    if prog == "osyr-tabkey" or TABKEY_OWN.search(raw):
+        return block(BROWSERS_REASON, "USER_ONLY")
     if SWAY_EXEC.search(raw):
-        # (after the own programs above: 'swaymsg exec osyr-file-pick' keeps their own refusal)
+        # (after the own programs above: 'swaymsg exec osyr-tabkey' keeps its own refusal)
         return block("it asks the desktop to start a program, outside every check", "USE_OSYR_TOOL", hint=SWAY_HINT)
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it

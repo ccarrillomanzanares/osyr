@@ -4,7 +4,7 @@
 #
 ################################################################################
 
-# The sources stay in package/falken-browser-ext while cog is in the image: reader.js is read by both browsers
+# The sources are in package/falken-browser-ext (firefox/ and src/reader.js), which is no package of its own
 # (scripts/weekly-build.py rebuilds this package when they change). Packed reproducibly into one XPI, installed in
 # the browser's own folder. No dependency on osyr-browser here: it only adds one file to that folder, and with
 # per-package folders a dependency would bring an old copy of the whole browser along.

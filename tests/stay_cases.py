@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OSYR — acting without moving the person (docs/VOICE-ANYWHERE.md section 7, "voice anywhere"): the quiet mode of the
 Falken browser (env FALKEN_STAY=1, the `screen` parameter), `osyr app run` coming back to the workspace the person was
-on when the program fails, and the system's sway rule for cog.
+on when the program fails, and the system's sway window rules.
 
 Usage: tests/stay_cases.py     prints the cases that fail; exit code 1 if any.
 No browser, no sway: the browser's engine layer and sway are replaced by recorders. Without FALKEN_STAY the browser
@@ -344,10 +344,9 @@ if a[:2] == ["-t", "get_workspaces"]:
 
 def config_cases():
     cfg = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "sway", "config")).read()
-    rules = [line for line in cfg.splitlines() if "(?i)cog" in line and not line.lstrip().startswith("#")]
-    check("sway's cog rule exists and no longer switches the person's workspace (WP2's change in etc/sway/config)",
-          bool(rules) and all("move container to workspace number 2" in r and ", workspace number 2" not in r
-                              for r in rules), rules)
+    rules = [line for line in cfg.splitlines() if line.startswith("for_window")]
+    check("no sway window rule switches the person's workspace", bool(rules)
+          and all(", workspace number" not in r for r in rules), rules)
 
 
 def main():

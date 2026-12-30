@@ -1,6 +1,6 @@
-// The fields the reader never reads and the assistant never writes, for the other browser's content script: a port
-// of the Falken browser's policy.c (package/falken-browser-ext/src/policy.c), which cog's extension gives reader.js
-// as __falkenSensitive and __falkenCard. Here they are plain JavaScript in the content script's own world.
+// The fields the reader never reads and the assistant never writes, for the browser's content script: a port of
+// policy.c (package/falken-browser-ext/src/policy.c), which reader.js gets as __falkenSensitive and __falkenCard.
+// Here they are plain JavaScript in the content script's own world.
 //
 // It works on the UTF-8 bytes of each text, byte for byte as policy.c does (the C side gets the strings as UTF-8
 // from JavaScriptCore, cut at a NUL as a C string is), so the two decide alike: tests/otherbrowser_b_cases.py runs

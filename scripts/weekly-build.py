@@ -343,7 +343,9 @@ def dirclean_plan(changed, targets):
     for path in changed:
         parts = path.split("/")
         if parts[0] == "package" and len(parts) > 2:
-            pk.update(targets.get(parts[1]) or [parts[1]])
+            # (falken-browser-ext is no package: only the sources of osyr-browser-ext's XPI)
+            if parts[1] != "falken-browser-ext":
+                pk.update(targets.get(parts[1]) or [parts[1]])
             if parts[1] == "falken-browser-ext" and parts[2] == "cog":
                 pk.add("cog")
             # osyr-browser-ext packs its XPI from this folder's firefox/ and src/reader.js

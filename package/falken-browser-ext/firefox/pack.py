@@ -4,8 +4,7 @@
 Usage: pack.py <firefox/src folder> <reader.js> <out.xpi>
 
 The XPI holds manifest.json, the scripts it names (the background's) and those the background injects, each
-taken from the src folder except reader.js, which is the Falken browser's own file (package/falken-browser-ext/src),
-so both browsers read pages with the same code. Reproducible: the same sources give the same bytes on any machine
+taken from the src folder except reader.js (package/falken-browser-ext/src). Reproducible: the same sources give the same bytes on any machine
 (files in a fixed order, stored uncompressed, one fixed date, fixed modes, no extra fields), so a test can check that
 the image's XPI is the tree's sources and nothing else.
 """

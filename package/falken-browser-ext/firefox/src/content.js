@@ -1,9 +1,9 @@
 // The other browser's Falken extension: the content script's link to the background (docs/OTHER-BROWSER-PHASE-B.md
-// section 1.1). Firefox runs policy.js, then reader.js (the same file as the Falken browser's, package
+// section 1.1). Firefox runs policy.js, then reader.js (package
 // falken-browser-ext/src/reader.js, copied in when the extension is packed), then this, in the main frame of http(s)
 // pages only, in a tab the background injected (docs/FIREFOX-MAIN-PLAN.md, ruling 3). The page's own scripts see none of it (Xray
 // wrappers). It listens to nothing of the page: it answers only the lines its port brings, with reader.js's
-// handleLine, as the Falken browser's web extension does (extension.c answer()). It also follows the browser's own
+// handleLine. It also follows the browser's own
 // pagehide and pageshow (trusted only) for a page kept for "back": in the VM (21 Dec 2026, ESR 153) such a page kept
 // its port open while frozen, so the tab had two documents, one silent, and every tool on it was refused (NO_HELLO);
 // now it lets go of its port while kept, and links again when shown.

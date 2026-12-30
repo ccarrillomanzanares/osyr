@@ -1,5 +1,5 @@
-/* The Falken browser's web extension: what the extension refuses, kept apart from WebKit so that it is tested
- * on the build machine (test_policy.c). */
+/* What Falken's browser extension refuses, in C, tested on the build machine (test_policy.c): the reference that
+ * firefox/src/policy.js is checked against (tests/otherbrowser_b_cases.py). */
 #ifndef FALKEN_POLICY_H
 #define FALKEN_POLICY_H
 

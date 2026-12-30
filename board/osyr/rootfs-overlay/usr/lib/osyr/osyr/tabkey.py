@@ -2,9 +2,9 @@
 
 On a window of OSYR Browser, the one its launcher started (app id and process), they show the tab before or after: the
 browser is sent its own Ctrl+PageUp or Ctrl+PageDown (it goes round at the first and the last tab). Anywhere else they
-do what they did: falken-tabbar --send (the Falken browser's tabs), and where that cannot, `swaymsg focus`.
+do what they did: `swaymsg focus`.
 
-The assistant has no use for this program: the shell guard refuses it with falken-tabbar (osyr/shellguard.py)."""
+The assistant has no use for this program: the shell guard refuses it (osyr/shellguard.py)."""
 import subprocess
 import sys
 
@@ -55,8 +55,6 @@ def main(argv):
             return 0
         trace.record("tabkey", "fail", "NOT_TYPED")
         return 0            # (0 all the same: sway's "|| swaymsg focus" must not move it, a tab was asked for)
-    if run(["falken-tabbar", "--send", way]):
-        return 0
     if run([front.SWAYMSG, "focus", way]):
         return 0
     trace.record("tabkey", "fail", "FOCUS_NOT_MOVED")

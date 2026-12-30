@@ -69,7 +69,7 @@ NEVER_STOP = re.compile(r"^(systemd-.*|dbus.*|iwd|wpa_supplicant|bluetooth|pipew
 FRIENDLY = {
     "llama-server": "the AI model", "osyr-chat": "the assistant (this chat)", "sway": "the desktop",
     "foot": "the terminal", "pipewire": "sound", "wireplumber": "sound", "iwd": "wifi", "Xwayland": "older programs' display",
-    "WebKitWebProces": "a browser tab", "WebKitNetworkPr": "the browser's network", "cog": "the web browser",
+    "WebKitWebProces": "a browser tab", "WebKitNetworkPr": "the browser's network",
     "falken-browser": "the web browser", "firefox": "Firefox", "osyr-browser": "OSYR Browser", "osyr-browser-bi": "OSYR Browser", "chromium": "Chromium", "chrome": "Chrome",
     "podman": "the box (installed programs)", "conmon": "the box (installed programs)", "apt": "installing programs",
     "apt-get": "installing programs", "dpkg": "installing programs", "ffmpeg": "a video converter",
