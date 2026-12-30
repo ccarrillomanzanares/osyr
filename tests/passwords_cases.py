@@ -1094,14 +1094,33 @@ def editor_copy_cases():
           and not daemon.firefox_window_open(tree) and daemon.sway_last_browser(tree, 4242) is None, app)
     base = tempfile.mkdtemp(prefix="osyr-editor-copy-")
     program = os.path.join(base, "osyr-browser-bin")
-    shutil.copy(os.path.realpath(shutil.which("sleep")), program)
+    # (the interpreter, not sleep: where sleep is one program of many names, a copy under another name ends at once
+    # and the check below passed only when it looked in time, 30 Dec 2026)
+    shutil.copy(os.path.realpath(sys.executable), program)
     saved = onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE
     onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE = base, os.path.join(base, "none")
     try:
         check("no program of the browser's folder runs: none", not onscreen.firefox_running())
-        p = subprocess.Popen(["sleep", "30"], executable=program)
+        p = subprocess.Popen([program, "-I", "-c", "import time; time.sleep(60)"])
         try:
+            for _ in range(100):   # (until it is that program: just after the fork it is still this one)
+                try:
+                    if os.readlink(f"/proc/{p.pid}/exe") == program:
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.05)
             check("the editor's copy alone counts as the browser running", onscreen.firefox_running())
+            # the browser of earlier versions, left running by a code update: told by its program alone
+            was = onscreen.OLD_BROWSER
+            onscreen.OLD_BROWSER = os.path.join(base, "none-cog")
+            check("no old browser runs: none", not onscreen.old_browser_running())
+            onscreen.OLD_BROWSER = program
+            check("an old browser still running is seen", onscreen.old_browser_running())
+            os.unlink(program)
+            check("and seen when an update replaced its file", onscreen.old_browser_running(), str(p.poll()))
+            shutil.copy(os.path.realpath(sys.executable), program)
+            onscreen.OLD_BROWSER = was
         finally:
             p.kill()
             p.wait()

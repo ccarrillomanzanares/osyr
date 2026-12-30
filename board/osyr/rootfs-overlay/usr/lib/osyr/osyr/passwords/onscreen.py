@@ -120,6 +120,34 @@ def firefox_running():
     return False
 
 
+OLD_BROWSER = "/usr/bin/cog"
+
+
+def old_browser_running():
+    """Whether the browser of earlier versions (cog) still runs for this person: a code update that came while it was
+    open leaves its tabs running until they are closed, and a page filled there before the update can still draw the
+    password. Then nothing is shown, whatever site its tabs show: its rule, as it was (review of 30 Dec 2026). True
+    when /proc cannot be read. Goes with the old browser's profile, one version after it."""
+    uid = os.getuid()
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return True
+    for n in names:
+        if not n.isdigit():
+            continue
+        try:
+            if os.stat(f"/proc/{n}").st_uid != uid:
+                continue
+            exe = os.readlink(f"/proc/{n}/exe")
+        except OSError:
+            continue
+        # (a program whose file an update replaced: the kernel adds " (deleted)" to its name)
+        if exe in (OLD_BROWSER, OLD_BROWSER + " (deleted)"):
+            return True
+    return False
+
+
 def filled_list(name="filled"):
     """The origins in one of the vault's lists of fills (strings only)."""
     d = folder()
@@ -203,7 +231,7 @@ def reason(apps=None):
     code = window_code(apps)
     if code:
         return code
-    if fills_noted() and firefox_exposed():
+    if fills_noted() and (firefox_exposed() or old_browser_running()):
         return "browser"
     return None
 
