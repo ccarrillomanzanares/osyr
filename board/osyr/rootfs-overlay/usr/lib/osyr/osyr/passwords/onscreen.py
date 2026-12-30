@@ -11,12 +11,11 @@ The screen may hold a password while:
   people's faces and what is shared are not the person's to send to a model): the call's state file says a camera
   (own or another's) or a share is on, or the call's video window (app id osyr-call-video) is open,
 - the vault filled a password in this session (the list "filled", written before the page gets the password)
-  and the browser has any tab running, whatever site it shows: a page can draw the password (a canvas, an image)
-  and can move its tab to another site with it encoded. Until the browser closes, the person logs out, or
-  `osyr passwords forget-fills`. Fails closed: a list of tabs that cannot be read counts as a tab running.
-- the same, for the other browser (Firefox) while it runs: some active tab of it shows a site filled in this session
-  or no web page (the link's `exposed`, Firefox's part); the link not reachable or its host not connected count as
-  showing it when the vault filled in Firefox in this session (docs/OTHER-BROWSER-PHASE-B.md 11.5).
+  and, while the browser runs, some active tab of it shows a site filled in this session or no web page (the link's
+  `exposed`, the browser's part): a page can draw the password (a canvas, an image) and can move its tab to another
+  site with it encoded. The link not reachable or its host not connected count as showing it when the vault filled
+  in the browser in this session (docs/OTHER-BROWSER-PHASE-B.md 11.5). Until the browser closes, the person logs
+  out, or `osyr passwords forget-fills`.
 
 reason() gives None, or a short word for why; the caller refuses then. Cheap when nothing was ever filled.
 """
@@ -96,7 +95,7 @@ OLD_FIREFOX_BASE = "/home/.osyr/firefox"
 
 
 def firefox_running():
-    """Whether a program of this person's runs from the other browser's installation (Firefox's main process or any
+    """Whether a program of this person's runs from the browser's installation (Firefox's main process or any
     of its own): the vault fills there too (docs/OTHER-BROWSER-PHASE-B.md 11.5). True when /proc cannot be read.
     The Diagrams editor's copy (the same program, a throw-away profile, never filled) counts on purpose: telling it
     apart would rest on arguments any program of this person's can give, and counting it can only refuse more."""
@@ -140,11 +139,11 @@ def filled_list(name="filled"):
 
 
 def firefox_exposed():
-    """After a fill: whether the other browser may show a filled site now. Only while a Firefox of OSYR's runs; then
+    """After a fill: whether the browser may show a filled site now. Only while a Firefox of OSYR's runs; then
     the link (the vault's own check of it, link_ok) is asked for Firefox's part of `exposed` with this session's filled
     origins. Any answer but a plain false counts as showing it. The link not reachable, or its host not connected,
     counts only when the vault filled in Firefox in this session (list "filled-fx", written before Firefox gets the
-    password): a Firefox that never got one cannot draw it, and the link may well not run (no cog tab, no assistant)."""
+    password): a Firefox that never got one cannot draw it, and the link may well not run (no assistant)."""
     if not firefox_running():
         return False
     from .daemon import Browser, Refused
@@ -157,34 +156,6 @@ def firefox_exposed():
     if out.get("ok") is True and "exposed" in out and out["exposed"] is None:
         return bool(filled_list("filled-fx"))
     return True
-
-
-def browser_open():
-    """Whether the Falken browser (cog) has a tab running: True also when that cannot be told (its folder is not a
-    private one of this user's, or its list of tabs cannot be read). False only when there is no browser folder, no
-    list, or every tab in it has ended. (The other browser: firefox_exposed.)"""
-    from .daemon import Browser, start_time
-    b = Browser()
-    if not os.path.lexists(b.dir) and not os.path.lexists(os.path.dirname(b.dir)):
-        return False   # the browser never ran in this session
-    if not b.private():
-        return True
-    path = os.path.join(b.dir, "tabs.json")
-    if not os.path.lexists(path):
-        return False
-    try:
-        with open(path, encoding="utf-8") as fh:
-            st = json.load(fh)
-    except (OSError, ValueError):
-        return True
-    if not isinstance(st, dict) or not isinstance(st.get("tabs") or [], list):
-        return True
-    for t in st.get("tabs") or []:
-        if not isinstance(t, dict) or isinstance(t.get("pid"), bool) or not isinstance(t.get("pid"), int):
-            return True
-        if alive(t["pid"]) and (t.get("start") is None or start_time(t["pid"]) in (None, t.get("start"))):
-            return True
-    return False
 
 
 def fills_noted():
@@ -232,7 +203,7 @@ def reason(apps=None):
     code = window_code(apps)
     if code:
         return code
-    if fills_noted() and (browser_open() or firefox_exposed()):
+    if fills_noted() and firefox_exposed():
         return "browser"
     return None
 

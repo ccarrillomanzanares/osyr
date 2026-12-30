@@ -172,8 +172,8 @@ CLOCK = [1000.0]
 _real_answer = daemon.Vault.answer
 
 
-def _spy(self, req, peer=None, early=None, who=None):
-    out = _real_answer(self, req, peer, early, who)
+def _spy(self, req, who=None):
+    out = _real_answer(self, req, who)
     ANSWERS.append(json.dumps(out, ensure_ascii=False).encode())
     return out
 
@@ -585,7 +585,7 @@ def peer_cases(ids):
             out = read_answer(c)
         check(f"{op}: this test's own process is not the browser", out == {"ok": False, "code": "NOT_BROWSER"}, out)
         check(f"{op}: the vault answers it to no caller that did not pass the hello",
-              V[0].answer(req, peer=os.getpid()).get("code") == "NOT_BROWSER")
+              V[0].answer(req).get("code") == "NOT_BROWSER")
         s = Standin()
         out = s.ask(req)
         check(f"{op}: the browser's main process, as the launcher starts it, is served", out.get("ok") is True, out)
@@ -624,6 +624,33 @@ def peer_cases(ids):
             check("... a refused program gets no window", len(asked()) == n + 2, len(asked()) - n)
     with open(daemon.log_path()) as fh:
         check("a refusal is logged", '"why": "NOT_BROWSER"' in fh.read())
+
+
+def old_request_cases(ids):
+    """The request that carried the key to the old browser (stage 5) is gone: unknown to every caller."""
+    browser_rules()
+    old = {"op": "certificate", "host": "sede.example", "port": 443, "page": ""}
+    unknown = {"ok": False, "code": "BAD_REQUEST"}
+    n = len(asked())
+    c = connect()
+    with c:
+        say(c, old)
+        got = read_answer(c)
+    check("the old certificate request from any program: an unknown request", got == unknown, got)
+    got = as_browser_standin(old)
+    check("... from the browser's own main process: an unknown request too", got == unknown, got)
+    with i_am_the_browser():
+        c = connect()
+        with c:
+            say(c, old)
+            got = read_answer(c)
+        check("... from a caller taken for the browser, with no hello: an unknown request", got == unknown, got)
+        got = as_browser(old)
+        check("... on a connection that passed the hello (only the two requests go there): refused",
+              got == {"ok": False, "code": "NOT_BROWSER"}, got)
+    check("... and the vault's own answer to it, as anyone and as the browser: an unknown request",
+          V[0].answer(old) == unknown and V[0].answer(old, who=(os.getpid(), 1, 1)) == unknown)
+    check("... no window for any of them", len(asked()) == n, len(asked()) - n)
 
 
 def token_cases(ids):
@@ -1504,6 +1531,7 @@ def main():
             return 1 if bad else 0
         writer_cases(ids)
         peer_cases(ids)
+        old_request_cases(ids)
         token_cases(ids)
         sign_cases(ids)
         memory_cases(ids)

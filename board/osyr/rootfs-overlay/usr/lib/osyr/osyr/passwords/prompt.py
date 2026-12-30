@@ -1,5 +1,5 @@
 """The vault's window: where the person confirms an autofill with a key (docs/PASSWORDS-PLAN.md, section 2), or
-chooses whether to send a personal certificate to a site that asks for one (section 6), or, after a fill, whether
+allows the browser to sign in with a personal certificate (section 6), or, after a fill, whether
 the chat sends what the browser answered to a remote model (sendask.py; there a key counts only pressed alone).
 
 The vault (daemon.py) starts it in a terminal window of its own (foot, app id falken-passwords: sway floats it, a
@@ -42,39 +42,6 @@ def whole(text, indent):
     """A site's name shown whole, never cut: broken over as many lines as it needs."""
     room = WIDTH - len(indent)
     return [indent + text[i:i + room] for i in range(0, len(text), room)] or [indent]
-
-
-def show_certificate(question):
-    """A site asks the browser for the person's digital certificate (TLS client authentication): which one to send,
-    or none. Default: none (Esc, any other key, the window closed, 60 seconds). In this order, each name whole: the
-    site that asks (the server the engine connected to, with its port when not 443), then the page's site when it
-    is another one, with a warning."""
-    site = "".join(c for c in str(question.get("site") or "").lower() if c in HOST_SAFE)
-    page = "".join(c for c in str(question.get("page") or "").lower() if c in HOST_SAFE)
-    if site.startswith("[") and "]" in site:   # (an IPv6 address: [addr] or [addr]:port)
-        host = site[:site.index("]") + 1]
-    else:
-        host = site.rsplit(":", 1)[0] if ":" in site else site
-    lines = ["", "  OSYR — your digital certificate", "", "  This site asks you to identify yourself with your digital certificate:"]
-    lines += whole(site, "      ")
-    if page == "-":   # (a page whose name is too long to show whole: the daemon never sends it cut)
-        lines += ["", "  asked by a page of another site."]
-    elif page and page != host:
-        lines += ["", "  asked by a page of:"] + whole(page, "      ")
-    if page and page != host:
-        lines += ["  Careful: the site that asks is not the page you opened. Send it only if you expected this."]
-    lines += ["", "  Sending it tells this site who you are (the name and ID number in the certificate).", ""]
-    for c in question.get("choices") or []:
-        lines.append(f"    press  {c['key']}   to send  {plain(c['user'], 110)}")
-    for e in question.get("expired") or []:
-        lines.append(f"    (not offered: {plain(e, 110)})")
-    if not question.get("choices"):
-        lines += ["", "  No certificate of yours can be sent: import a new one in a terminal with",
-                  "    osyr passwords certificate import FILE.p12"]
-    lines += ["", "    Esc    to send nothing (the site gets no certificate)", "",
-              "  The assistant cannot press these keys for you, and never sees the certificate's key.", ""]
-    sys.stdout.write("\x1b[2J\x1b[H" + "\n".join(lines))
-    sys.stdout.flush()
 
 
 def columns(c):
@@ -144,8 +111,6 @@ def show_send(question):
 
 
 def show(question):
-    if question.get("action") == "certificate":
-        return show_certificate(question)
     if question.get("action") == "certificate-sign":
         return show_certificate_sign(question)
     if question.get("action") == "send":

@@ -1757,7 +1757,7 @@ def vault_cases(env):
             with env.fox.flock:
                 news = env.fox.add_tab("https://news.example/")
             wait_for(lambda: (B.fx_view() or {}).get("current") == f"f{news}", 3)
-            check("M2: Firefox shows another site now (cog not open): /look may look", not onscreen.firefox_exposed()
+            check("M2: Firefox shows another site now: /look may look", not onscreen.firefox_exposed()
                   and onscreen.reason() is None, onscreen.reason())
             with env.fox.flock:
                 env.fox.win_active[1] = tid
@@ -1773,7 +1773,7 @@ def vault_cases(env):
                       onscreen.firefox_exposed() and onscreen.reason() == "browser", onscreen.reason())
                 fx_list = os.path.join(onscreen.folder(), daemon.FX_FILLED)
                 os.rename(fx_list, fx_list + ".aside")
-                check("M2: ... after cog fills only (Firefox never had a password): not Firefox's doing",
+                check("M2: ... no fill noted as the browser's: not the browser's doing",
                       not onscreen.firefox_exposed(), onscreen.firefox_exposed())
                 os.rename(fx_list + ".aside", fx_list)
             finally:
@@ -1790,7 +1790,7 @@ def vault_cases(env):
               err == ("PAGE_GONE", "The tab asked about is not the one on show in the other browser: nothing was "
                                    "filled.") and not asked and not env.fox.fill_seen, err)
         out, err = fill(req={"op": "fill", "tab": "t1"})
-        check("vault B6: a cog tab asked about while Firefox is in front: refused, never filled in cog",
+        check("vault B6: a tab asked about that is no tab of the browser's: refused, nothing filled",
               err and err[0] == "PAGE_GONE" and not asked, err)
 
         # -- other origins: an exact comparison, as cog's
@@ -1839,8 +1839,8 @@ def vault_cases(env):
         for between, label in ((to_other_tab, "another tab put on show"),
                                (navigate("https://evil.example/login"), "the tab went to another site"),
                                (navigate("https://shop.example/login"), "the tab loaded again (a new document)"),
-                               (lambda: front.__setitem__("tree", sway_with("falken-browser.t1", os.getpid())),
-                                "a cog window put in front")):
+                               (lambda: front.__setitem__("tree", sway_with("firefox", os.getpid())),
+                                "another browser's window (a Firefox that is not the linked one) put in front")):
             tid = login_tab()
             out, err = fill(between=between)
             check(f"vault B6: between the choice and the fill, {label}: NOT_FILLED, the autofill never sent",
@@ -1938,7 +1938,7 @@ def vault_cases(env):
         finally:
             env.setting(True)
 
-        # -- which browser cannot be told: refused, never cog's, never Firefox's
+        # -- which browser cannot be told: refused
         tid = login_tab()
         front["tree"] = sway_with("osyr-browser", os.getpid())
         out, err = fill()
@@ -2064,39 +2064,52 @@ def vault_cases(env):
             b.request = saved_request
             b.start_link = lambda: False
 
-        # -- cog in front: the cog path, unchanged; Firefox's page never reached (THE GOVERNING RULE)
+        # -- the browser in front is not OSYR Browser: refused, nothing sent to any page (THE GOVERNING RULE)
         tid = login_tab()
-        B.start_tab("https://shop.example/login")
-        cur = B.current_tab()
-        B.settled(cur)
-        st = B.load_tabs()
-        ct = next(t for t in st["tabs"] if t["id"] == st["current"])
-        env.look_at("cog")
-        front["tree"] = sway_with(f"falken-browser.{ct['id']}", ct["pid"])
-        filled_file = os.environ["FAKE_SENT"] + ".filled"
-        before = obb_lines(filled_file)
-        out, err = fill()
-        check("vault B6: cog in front (Firefox running, its sign-in page open): the fill goes to cog, as before",
-              err is None and out.get("ok") and len(obb_lines(filled_file)) == len(before) + 1, (out, err))
-        check("... and never to Firefox", not env.fox.fill_seen and pw_value(tid) != MARK, env.fox.fill_seen)
-        no_leak("cog in front", out)
-        # L3: the link has seen no focus event, sway's focus order names the cog window behind a terminal: refused,
-        # as before step B6 (cog needs the link's own word)
-        env.forget_look()
-        front["tree"] = {"type": "root", "id": 1, "focus": [3], "nodes": [
-            {"type": "workspace", "id": 3, "name": "1", "focus": [5, 4], "nodes": [
-                {"type": "con", "id": 4, "app_id": f"falken-browser.{ct['id']}", "pid": ct["pid"], "nodes": []},
-                {"type": "con", "id": 5, "focused": True, "app_id": "foot", "pid": os.getpid(), "nodes": []}]}]}
-        out, err = fill()
-        check("L3: no browser looked at by the link, sway's focus order names cog: refused, not filled in cog",
-              err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and len(obb_lines(filled_file)) == len(before) + 1,
-              err)
-        env.look_at("cog")
+        for app in ("firefox", "org.mozilla.firefox", "osyr-other-browser"):
+            front["tree"] = sway_with(app, os.getpid())
+            out, err = fill()
+            check(f"vault: a browser window in front ({app}) that is not the linked OSYR Browser: refused",
+                  err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen and not asked, err)
+        saved_request = b.request
+
+        def says_last(value):
+            def request(req, timeout=5):
+                out = saved_request(req, timeout)
+                if isinstance(out.get("answer"), dict):
+                    out["answer"]["last"] = value
+                return out
+            return request
+        try:
+            for value in ("cog", "other", "", 0):
+                b.request = says_last(value)
+                front["tree"] = sway_with("osyr-browser", env.fox.fox.pid)
+                out, err = fill()
+                check(f"vault: the link names another browser as looked at last ({value!r}): refused, also with "
+                      "OSYR Browser in front", err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE)
+                      and not env.fox.fill_seen and not asked, err)
+            b.request = says_last(None)
+            front["tree"] = sway_with("falken-browser.t1", os.getpid())
+            out, err = fill()
+            check("vault: no browser looked at, none of OSYR Browser's windows on the screen: refused",
+                  err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen and not asked, err)
+            for error, extra in (("HOST_GONE", {"watching": True, "last": None}), ("NO_LINK", {}), ("SETTING_OFF", {})):
+                b.request = lambda req, timeout=5, a=dict({"ok": False, "error": error}, **extra): dict(a)
+                front["tree"] = sway_with("foot", os.getpid())
+                out, err = fill()
+                check(f"vault: {error} and no window of the browser anywhere: NO_BROWSER, nothing filled",
+                      err == ("NO_BROWSER", "The browser is not open.") and not env.fox.fill_seen and not asked, err)
+                front["tree"] = vault_over(("foot", os.getpid()), ("osyr-browser", env.fox.fox.pid))
+                out, err = fill()
+                check(f"vault: {error} with a window of the browser behind: refused (click in the browser)",
+                      err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen and not asked,
+                      err)
+        finally:
+            b.request = saved_request
         front["tree"] = sway_with("osyr-browser", env.fox.fox.pid)
         out, err = fill()
-        check("vault B6: sway shows Firefox in front, the link last saw cog: refused (cannot tell), neither filled",
-              err == ("OTHER_BROWSER", daemon.OTHER_BROWSER_UNSURE) and not env.fox.fill_seen
-              and len(obb_lines(filled_file)) == len(before) + 1, err)
+        check("... (with the link's own answer again, the same page is filled)", err is None and out.get("ok"),
+              (out, err))
         env.close_cog()
     finally:
         for k, val in saved.items():
