@@ -202,6 +202,56 @@ def choosing():
     check("kinds", kinds == ["terminal", "terminal", "browser", "picture"], kinds)
 
 
+def hidden():
+    """A window read as a picture (OSYR Browser's, any program's): never while the screen is not to be pictured (a
+    password shown, a page the vault filled). Neither the reading asked for nor the one that runs after it."""
+    from osyr import look
+    from osyr.passwords import onscreen
+    ran, said = [], []
+    browser = {"id": 1, "type": "root", "focus": [3], "nodes": [{"id": 3, "type": "output", "name": "eDP-1", "focus": [5],
+               "nodes": [{"id": 5, "type": "workspace", "focus": [20], "floating_nodes": [],
+                          "nodes": [window(20, 0, "osyr-browser", focused=True)]}]}]}
+    real = (a11y.in_session, display.swaymsg, a11y.vision_ready, subprocess.Popen, subprocess.run, onscreen.reason,
+            look.describe, voice.speak, voice.mark_reading, a11y.chat_pids)
+    a11y.in_session = lambda: True
+    display.swaymsg = lambda *a: (True, json.dumps(browser)) if a == ("-t", "get_tree") else (True, "")
+    a11y.vision_ready = lambda: True
+    a11y.chat_pids = lambda: set()
+    subprocess.Popen = lambda *a, **k: ran.append(("popen", a[0]))
+
+    def run(argv, **k):
+        if argv[0] != "grim":   # (is the screen locked? no)
+            return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+        ran.append(("run", argv))
+        return types.SimpleNamespace(returncode=0, stdout=b"png", stderr=b"")
+    subprocess.run = run
+    look.describe = lambda *a, **k: "the page's words"
+    voice.speak = lambda text, lang=None, wait=False, limit=2000, reader=False: said.append(text)
+    voice.mark_reading = lambda: None
+    try:
+        onscreen.reason = lambda apps=None: "browser"
+        r = a11y.read(types.SimpleNamespace(selection=False, from_key=False, ocr=None))
+        check("hidden: a page the vault filled is not read as a picture", not r.ok and r.code == "A11Y_HIDDEN" and not ran,
+              (r.code, ran))
+        check("hidden: the answer says why, and not to look another way",
+              "password" in (r.hint or "") and "another way" in (r.hint or ""), r.hint)
+        r = a11y.read(types.SimpleNamespace(selection=False, from_key=False, ocr="0,0 800x600"))
+        check("hidden: the reading in the background takes no picture either",
+              not r.ok and r.code == "A11Y_HIDDEN" and not ran and not said, (r.code, ran, said))
+        check("hidden: said aloud in the seven languages",
+              all("A11Y_HIDDEN" in a11y.SPOKEN[c] for c in ("es", "en", "fr", "ca", "de", "it", "pt")))
+        onscreen.reason = lambda apps=None: None
+        r = a11y.read(types.SimpleNamespace(selection=False, from_key=False, ocr=None))
+        check("hidden: with nothing to hide the reading starts as before",
+              r.ok and r.data.get("source") == "vision" and [k for k, _ in ran] == ["popen"], (r.code, ran))
+        ran.clear()
+        r = a11y.read(types.SimpleNamespace(selection=False, from_key=False, ocr="0,0 800x600"))
+        check("hidden: and the picture is taken and read", r.ok and [k for k, _ in ran] == ["run"] and said, (r.code, ran))
+    finally:
+        (a11y.in_session, display.swaymsg, a11y.vision_ready, subprocess.Popen, subprocess.run, onscreen.reason,
+         look.describe, voice.speak, voice.mark_reading, a11y.chat_pids) = real
+
+
 def cleaning():
     t = a11y.clean("┌──────┐\n│ Hola │\n  ====== \n\x1b[1m3. comprar leche\n_____\n")
     check("clean", t == "Hola\n3. comprar leche", repr(t))
@@ -399,7 +449,7 @@ def bench():
 
 
 def main():
-    for part in (settings, sway_file, foot, zoom, choosing, cleaning, reading, selection, not_cut, speak_done, term, signals,
+    for part in (settings, sway_file, foot, zoom, choosing, cleaning, hidden, reading, selection, not_cut, speak_done, term, signals,
                  commands, bench):
         try:
             part()

@@ -897,8 +897,11 @@ def link_cases(world):
     check("a host of another live Firefox is refused while the first lives (second_browser)",
           wait_for(lambda: [e for e in world.events("engine_refused")[k:] if e.get("why") == "second_browser"], 5)
           and world.host_is(a), world.events("engine_refused")[k:])
+    # (a request let list the tabs: its yes is for the tabs of the browser that runs, review of 30 Dec 2026)
+    link.lists["r-list"] = {"until": time.monotonic() + 120, "who": None}
     a2 = a.second()
     check("a new host of the same Firefox replaces the connected one", wait_for(lambda: world.host_is(a2), 8))
+    check("the yes for the tab list stays when the same browser's host connects again", "r-list" in link.lists)
     a2.docs(2, [doc(2)])
     a.close()   # (Firefox closes the old port: the old host ends)
     check("the old host of that Firefox ends when its port closes",
@@ -911,6 +914,9 @@ def link_cases(world):
     a2.close()
     check("the first Firefox gone, the other one's host is accepted (with the launcher's one address)",
           wait_for(lambda: world.host_is(b), 8))
+    check("the yes for the tab list ends when another browser's host is accepted", "r-list" not in link.lists,
+          list(link.lists))
+    link.lists.clear()
     a.kill_fox()
     b.docs(2, [doc(2)])
     wait_for(lambda: link.answer({"op": "pages", "tab": "f2"})["pages"], 3)
