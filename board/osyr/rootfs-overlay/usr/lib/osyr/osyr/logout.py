@@ -119,7 +119,7 @@ def sway_answers(tries=3, pause=1.0):
 
 
 def close_browser():
-    """The other browser closed in order while its windows still have a screen. Never stops the log-out."""
+    """The browser closed in order while its windows still have a screen. Never stops the log-out."""
     try:
         from . import other_browser
         r = other_browser.quit_in_order()

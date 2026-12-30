@@ -462,13 +462,10 @@ class Browser:
 
 # The notices of a fill refused for the other browser (code OTHER_BROWSER; passwords/cli.py shows the hint after the
 # person's key): docs/OTHER-BROWSER-PHASE-B.md 11.7
-OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell which browser you are looking at. Click in the "
-                        "browser's window and press the key again.")
-OTHER_BROWSER_OFF = ("Nothing was filled: the vault fills in OSYR Browser only while the assistant's use "
-                     "of Firefox is on; turning it on also lets the assistant read and act in Firefox's pages when you "
-                     "ask it. To turn it on, run in a terminal: osyr browser engine firefox on (to turn it off: osyr "
-                     "browser engine firefox off). To copy the password instead: osyr passwords copy NAME.")
-OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: Firefox is not connected to OSYR yet. Wait a moment and press the key "
+OTHER_BROWSER_UNSURE = ("Nothing was filled: the vault cannot tell that the browser is "
+                        "the window you are looking at. Click in the browser's window and press the key again.")
+OTHER_BROWSER_OFF = "Nothing was filled: OSYR Browser is not in this system."
+OTHER_BROWSER_NOT_LINKED = ("Nothing was filled: the browser is not connected to OSYR yet. Wait a moment and press the key "
                             "again.")
 OTHER_BROWSER_NO_PAGE = ("Nothing was filled: the browser window in front is a private window or shows no page. The "
                          "vault never fills a private window.")
@@ -622,8 +619,7 @@ def focused_app_id():
 
 def sway_last_browser(tree, ff_pid):
     """"firefox" when sway's focus order reaches a window of the browser's (the launcher's app id and the connected
-    host's Firefox pid), or None. The browser application's own rule (browser_app.sway_last), for a link that has seen
-    no focus event yet. Its limit: sway orders focus by container."""
+    host's Firefox pid), or None. For a link that has seen no focus event yet. Its limit: sway orders focus by container."""
     if not isinstance(tree, dict):
         return None
 
@@ -653,7 +649,7 @@ def sway_last_browser(tree, ff_pid):
 
 
 def fx_view_ok(view):
-    """The link's tab list of the other browser, as it rebuilt it (browser_link.fx_tab_list): its shape."""
+    """The link's tab list of the browser, as it rebuilt it (browser_link.fx_tab_list): its shape."""
     return isinstance(view, dict) and isinstance(view.get("tabs"), list) \
         and (view.get("current") is None or (isinstance(view.get("current"), str) and FX_TAB.fullmatch(view["current"])))
 
@@ -734,7 +730,7 @@ NOT_KEPT = ("The page did not keep what the vault wrote (it only accepts typing)
 
 
 def fx_refusal(code, at_fill):
-    """What a refusal of the Firefox page at login or at the fill says (section 11.2 step 6)."""
+    """What a refusal of the browser's page at login or at the fill says (section 11.2 step 6)."""
     if code == "PAGE_GONE":
         return Refused("PAGE_GONE", "The page was closed or changed: nothing was filled.")
     if at_fill or code in FX_CHANGED:
@@ -1328,7 +1324,7 @@ class Vault:
         reader (its ticket, its origin, the top document)."""
         tab = view["current"]
         if req.get("tab") and req.get("tab") != tab:
-            raise Refused("PAGE_GONE", "The tab asked about is not the one on show in the other browser: nothing was "
+            raise Refused("PAGE_GONE", "The tab asked about is not the one on show in the browser: nothing was "
                                        "filled.")
         shown = fx_entry(view, tab)
         if not shown or shown.get("active") is not True:

@@ -138,10 +138,6 @@ ALLOW = [
      "the path of the release signing key file (ssh-keygen -f), not the key; owner's machine"),
     ('board/osyr/rootfs-overlay/usr/bin/osyr-firstboot', 'sudo\\(\\["sh", "-c", f"cat > \\{path\\}"\\]',
      "a root file's path; its content goes on stdin"),
-    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cog\\(\\)|proc = subprocess.Popen\\(cmd, stdin',
-     "the browser tab: app id, folders and the address the person or the agent opens. An address of a website may carry the site's own token; OSYR never opens one of its own secrets here (left to the browser work, SECURITY.md 12c)"),
-    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cogctl\\(\\)|return subprocess.run\\(cmd, stdin',
-     "cogctl's app id, object path, action and the address to open: as cog's above"),
     ('board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py', 'subprocess.Popen\\(\\[\\*engine_command\\(',
      "the editor's one-time address (/open/<token>: used once at start, useless after), the throw-away profile's path or "
      "cog's loopback proxy (SECURITY.md 1b)"),

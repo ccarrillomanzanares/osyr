@@ -388,10 +388,12 @@ def falken_state():
         os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "falken")
 
 
-ERR_FILES = ("views", "browser-link", "browser-engine", "browser-download", "mail", "diagrams-editor",
+ERR_FILES = ("views", "browser-link", "browser-download", "mail", "diagrams-editor",
              "diagrams-engine")   # what Falken's programs apart write on stderr
 ERR_READ = 256 * 1024
-LINK_EVENTS = {"start", "end", "page_linked", "page_refused", "ask_failed"}
+# (the events browser_link.py writes, its EVENTS; only the event and a why of fixed words go in the report)
+LINK_EVENTS = {"start", "end", "ask_failed", "engine_linked", "engine_refused", "engine_gone", "engine_dropped",
+               "open_refused", "grant", "grant_refused", "grant_ended"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")
 
 
