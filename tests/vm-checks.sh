@@ -1176,6 +1176,13 @@ fi
 # in QEMU these are only reported (they are what has to be checked on the laptop)
 for t in web-open web-window web-cross-site web-cookie web-codecs; do echo "INFO hwtest $(grep -m1 " $t " /tmp/hwtest-web.out)"; done
 # (a page that did not open: what the browser and the tools left in their logs, or nothing explains it)
+# (and a later page that was not given to the browser that runs: the launcher's and the link's own lines say why)
+if [ "$(hw web-open)" = ok ] && [ "$(hw web-video)" != ok ]; then
+    for f in osyr/other-browser.log falken/browser-link.err falken/browser-link.log; do
+        tail -n 25 "$HOME/.local/state/$f" 2>/dev/null | cut -c1-400 | sed "s|^|INFO web-video $f: |"
+    done
+    /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
+fi
 if [ "$(hw web-open)" != ok ]; then
     for f in osyr/apps.log osyr/tools.log osyr/other-browser.log falken/browser-link.err falken/browser-link.log; do
         tail -n 10 "$HOME/.local/state/$f" 2>/dev/null | cut -c1-500 | sed "s|^|INFO web-open $f: |"
