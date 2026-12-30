@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Porque existe esta peça {#why}
@@ -78,6 +78,11 @@ Um **defconfig** é a forma curta de uma configuração do Buildroot: apenas as 
   pequenas bibliotecas X, os ícones Adwaita do GTK), o módulo PKCS#11 do cofre para certificados pessoais
   (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) e `BR2_STRIP_EXCLUDE_DIRS`, para que o `strip` do Buildroot deixe a pasta do
   navegador tal como foi fixada.
+- **Bibliotecas que antes vinham com o antigo motor do navegador** (v0.77.0): o `cog` e o WPE WebKit, o motor do
+  navegador que o OSYR tinha antes, saíram da configuração. Algumas das suas bibliotecas também serviam a outros
+  programas, por isso agora são nomeadas quatro: `BR2_PACKAGE_NGHTTP2` (HTTP/2) e `BR2_PACKAGE_LIBPSL` (a lista de sufixos
+  públicos, que diz que cookies um site pode definir) para o `curl` e o `git`, `BR2_PACKAGE_BROTLI` (compressão: `curl`,
+  `git`, as fontes WOFF2 do FreeType, GnuTLS, libass) e `BR2_PACKAGE_DAV1D` (vídeo AV1 no `ffmpeg` e no `mpv`).
 
 ## A configuração do kernel {#kernel}
 
@@ -150,12 +155,6 @@ alterações:
   Buildroot não oferece.
 - **CUPS e SANE** (impressão e digitalização) são reduzidos depois da instalação: páginas web, backends e o daemon de
   digitalização em rede são apagados, ficando só a impressão e a digitalização sem controladores.
-- **Restos do anterior navegador integrado.** Neste commit o defconfig ainda seleciona o WPE WebKit e o `cog`
-  (`BR2_PACKAGE_COG`), o motor do navegador que o OSYR tinha antes do [[build-and-image#browser|OSYR Browser]], com as
-  suas bibliotecas, por isso continuam a ser compilados na imagem, embora nada no OSYR arranque o `cog`. O `external.mk`
-  também mantém dois ganchos para eles. Um aplica patches de `package/falken-browser-ext/cog`, uma pasta que já não
-  existe, e nunca é executado, porque o seu símbolo `BR2_PACKAGE_FALKEN_BROWSER_EXT` já não é declarado. O outro,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, continua a corrigir o `wpebackend-fdo`. Tudo isto aguarda ser removido.
 - **Os pontos de controlo do llama-server** (v0.72.0): `LLAMA_CPP_OSYR_CHECKPOINTS`, um gancho
   pós-patch, aplica os patches de {{dir:board/osyr/patches/llama-cpp}} (hoje um: os pontos de controlo do contexto de uma ranhura
   são largados juntamente com o seu prompt) com o `APPLY_PATCHES` do Buildroot, da mesma maneira que as outras pastas de patches
@@ -225,7 +224,7 @@ cada uma apanhou uma imagem real construída mal. Mais ou menos pela ordem do sc
 1. **Fins de linha e modos.** Os scripts editados no Windows podem chegar com fins de linha CRLF, e a sua primeira
    linha falha então. O script remove `\r` dos programas `osyr`, dos ficheiros Python do pacote `osyr` e do perfil da
    shell, e só depois define o bit de execução. Os programas compilados são ignorados nesta passagem: remover bytes
-   0x0d estragou um nas versões 0.54 e 0.55. As pastas `__pycache__` antigas são apagadas. Também instala `scripts/sign-release.sh` como `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Também apaga os ficheiros do antigo atualizador do navegador (retirado na v0.77.0) que uma pasta de construção guardada de uma versão anterior ainda teria, porque a sobreposição é copiada sobre o destino sem apagar.
+   0x0d estragou um nas versões 0.54 e 0.55. As pastas `__pycache__` antigas são apagadas. Também instala `scripts/sign-release.sh` como `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Também apaga os ficheiros do antigo atualizador do navegador (retirado na v0.77.0) que uma pasta de construção guardada de uma versão anterior ainda teria, porque a sobreposição é copiada sobre o destino sem apagar. Depois **interrompe a compilação se o antigo motor do navegador ainda estiver no destino** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` ou `wpe-webkit-*` em `/usr/bin` ou `/usr/lib`). O Buildroot não apaga os ficheiros de um pacote retirado da configuração, por isso uma pasta de compilação feita antes da v0.77.0 não pode ser reutilizada: a primeira compilação parte de um destino limpo (`make clean` e depois `make`).
 2. **Os ficheiros de shell de cada pessoa.** Copia `usr/share/osyr/skel/` para `/home/osyr` (a pessoa da pen USB) e
    para `/etc/skel` (com o que começa a pasta pessoal de cada nova pessoa). Pára se faltar `/etc/skel/.bash_profile`.
    Veja [[install-and-first-start]].

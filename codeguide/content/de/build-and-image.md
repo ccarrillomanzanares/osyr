@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: be28ecde
+commit: 934d8e2c
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -56,6 +56,12 @@ Eine **Defconfig** ist die Kurzform einer Buildroot-Konfiguration: nur die Optio
   drei kleine X-Bibliotheken, die Adwaita-Symbole von GTK), das PKCS#11-Modul des Tresors für persönliche Zertifikate
   (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) und `BR2_STRIP_EXCLUDE_DIRS`, damit Buildroots `strip` den Ordner des Browsers so
   lässt, wie er festgelegt wurde.
+- **Bibliotheken, die früher die alte Browser-Engine mitbrachte** (v0.77.0): `cog` und WPE WebKit, die Engine des
+  früheren Browsers von OSYR, sind aus der Konfiguration verschwunden. Einige ihrer Bibliotheken nutzten auch andere
+  Programme, deshalb werden jetzt vier genannt: `BR2_PACKAGE_NGHTTP2` (HTTP/2) und `BR2_PACKAGE_LIBPSL` (die Liste der
+  öffentlichen Suffixe, die sagt, welche Cookies eine Seite setzen darf) für `curl` und `git`, `BR2_PACKAGE_BROTLI`
+  (Kompression: `curl`, `git`, die WOFF2-Schriften von FreeType, GnuTLS, libass) und `BR2_PACKAGE_DAV1D` (AV1-Video in
+  `ffmpeg` und `mpv`).
 
 ## Die Kernel-Konfiguration {#kernel}
 
@@ -104,12 +110,6 @@ Zwei Dateien lassen Buildroot die Ordner sehen. {{file:Config.in}} listet die `C
   `make bash-dirclean` und `make readline-dirclean`.
 - **SQLite** mit Volltextsuche (`-DSQLITE_ENABLE_FTS5`), die die Dokumentensuche braucht und die Buildroot nicht anbietet.
 - **CUPS und SANE** (Drucken und Scannen) werden nach der Installation beschnitten: Webseiten, Backends und der Netzwerk-Scanner-Daemon werden gelöscht, übrig bleiben nur treiberloses Drucken und Scannen.
-- **Reste des früheren eingebauten Browsers.** Bei diesem Commit wählt die Defconfig noch WPE WebKit und `cog`
-  (`BR2_PACKAGE_COG`), die Engine des Browsers, den OSYR vor dem [[build-and-image#browser|OSYR Browser]] hatte, mitsamt
-  ihren Bibliotheken; sie werden also noch in das Image gebaut, obwohl nichts in OSYR `cog` startet. `external.mk` hat
-  dafür auch noch zwei Hooks. Der eine wendet Patches aus `package/falken-browser-ext/cog` an, einem Ordner, den es nicht
-  mehr gibt, und läuft nie, weil sein Symbol `BR2_PACKAGE_FALKEN_BROWSER_EXT` nicht mehr deklariert ist. Der andere,
-  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, patcht noch immer `wpebackend-fdo`. All das muss noch entfernt werden.
 - **Firmware** für einen WLAN-Chip wird zu Buildroots Liste hinzugefügt.
 
 ## OSYR Browser: getrennt gebaut, per Hash festgelegt {#browser}
@@ -154,7 +154,7 @@ Zwei Tabellen regeln, was eine Dateikopie nicht sagen kann:
 
 Buildroot führt {{file:board/osyr/post-build.sh}} aus, sobald der Wurzelordner vollständig ist und bevor er gepackt wird. Es erledigt zwei Aufgaben: Es vervollständigt das System, und es **stoppt den Build, wenn etwas nicht stimmt**. Die Prüfungen gibt es, weil jede ein tatsächlich falsch gebautes Image aufgedeckt hat. Ungefähr in der Reihenfolge des Skripts:
 
-1. **Zeilenenden und Modi.** Skripte, die unter Windows bearbeitet wurden, können mit CRLF-Zeilenenden ankommen, und ihre erste Zeile schlägt dann fehl. Das Skript entfernt `\r` aus den `osyr`-Programmen, den Python-Dateien des Pakets `osyr` und dem Shell-Profil und setzt erst danach das Ausführungsbit. Kompilierte Programme werden in diesem Durchgang übersprungen: Das Entfernen von 0x0d-Bytes hat eins in den Versionen 0.54 und 0.55 kaputt gemacht. Veraltete `__pycache__`-Ordner werden gelöscht. Außerdem installiert es `scripts/sign-release.sh` als `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Es löscht auch die Dateien des alten Browser-Aktualisierers (in v0.77.0 entfernt), die ein von einer früheren Version behaltener Build-Ordner noch enthielte, weil das Overlay ohne Löschen über das Ziel kopiert wird.
+1. **Zeilenenden und Modi.** Skripte, die unter Windows bearbeitet wurden, können mit CRLF-Zeilenenden ankommen, und ihre erste Zeile schlägt dann fehl. Das Skript entfernt `\r` aus den `osyr`-Programmen, den Python-Dateien des Pakets `osyr` und dem Shell-Profil und setzt erst danach das Ausführungsbit. Kompilierte Programme werden in diesem Durchgang übersprungen: Das Entfernen von 0x0d-Bytes hat eins in den Versionen 0.54 und 0.55 kaputt gemacht. Veraltete `__pycache__`-Ordner werden gelöscht. Außerdem installiert es `scripts/sign-release.sh` als `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Es löscht auch die Dateien des alten Browser-Aktualisierers (in v0.77.0 entfernt), die ein von einer früheren Version behaltener Build-Ordner noch enthielte, weil das Overlay ohne Löschen über das Ziel kopiert wird. Danach **bricht es den Build ab, wenn die alte Browser-Engine noch im Ziel liegt** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` oder `wpe-webkit-*` unter `/usr/bin` oder `/usr/lib`). Buildroot löscht die Dateien eines aus der Konfiguration genommenen Pakets nicht, deshalb lässt sich ein vor v0.77.0 erzeugter Build-Ordner nicht weiterverwenden: Der erste Build beginnt mit einem sauberen Ziel (`make clean`, dann `make`).
 2. **Die Shell-Dateien jeder Person.** Es kopiert `usr/share/osyr/skel/` nach `/home/osyr` (die USB-Person) und nach `/etc/skel` (womit das Home jeder neuen Person beginnt). Es stoppt, wenn `/etc/skel/.bash_profile` fehlt. Siehe [[install-and-first-start]].
 3. **Die CPU-Varianten von llama.cpp** werden nach `/usr/lib/ggml` verschoben, wo das Programm sie sucht. Wird keine gefunden, warnt es, dass `external.mk` geprüft werden sollte.
 4. **Die Modelle** (siehe [[build-and-image#models|Modelle]]). Das Sprachmodell wird geprüft: Das Skript liest die in `scripts/download-model.sh` festgelegten Dateinamen und SHA-256-Summen und kopiert beide Dateien nach `/usr/share/osyr/models/stt`. Fehlt eine oder hat sie die falsche Summe, bricht der Build ab, denn ein Image ohne sie kann gar nicht zuhören. `OSYR_NO_STT=1` baut ein Entwicklungs-Image ohne sie, mit einer Warnung.
