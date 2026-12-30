@@ -11,8 +11,9 @@ yet). The text below is kept as written. See [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN
   `browser/extensions/`, the one place exempt; signatures are required everywhere else.
 - App id `osyr-other-browser` is `osyr-browser`; the name "Other browser" is "OSYR Browser"; the policy file is
   `/etc/osyr-browser/policies/policies.json`.
-- Still as designed: the engine socket, the host, the setting `browser.engine.firefox` and the vault's fill. The setting
-  is to be replaced by a permission at each use (plan, stage 3; not built).
+- Still as designed: the engine socket, the host and the vault's fill. The setting `browser.engine.firefox` is replaced
+  by a permission at each use (plan, stage 3), and cog, beside which this design ran, is removed (stage 5, 30 Dec 2026;
+  not yet in an image).
 
 Status (22 Dec 2026): shipped in v0.70.0 behind the person's setting (off by default); step B6 (the vault fills in
 Firefox, section 11), the review's fixes and the setting asked through OSYR's own question (10.1) ship in v0.71.0,

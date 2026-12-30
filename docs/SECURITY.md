@@ -201,8 +201,8 @@ user's terminal is touched.
 
 ### 1b. The Diagrams editor (v0.57.0, 12 Dec 2026)
 
-`osyr diagrams edit <diagram>` ("open it so I can edit it") shows one diagram in draw.io, in OSYR Browser (cog only on a
-system without it), for the person to change by hand. It opens a window and changes nothing by itself, so it runs without a question. A web application and
+`osyr diagrams edit <diagram>` ("open it so I can edit it") shows one diagram in draw.io, in a copy of OSYR Browser with a
+throw-away profile, for the person to change by hand. It opens a window and changes nothing by itself, so it runs without a question. A web application and
 a local web server are new things in OSYR, so this is what holds them (`apps/diagrams/diagrams_editor.py`, whose
 docstring is the detailed list; two independent reviews on the day of writing, both fixed):
 
@@ -211,8 +211,8 @@ docstring is the detailed list; two independent reviews on the day of writing, b
   that lets the page reach nothing but its own helper.
 - **Who may talk to the helper.** It listens on 127.0.0.1, on a random port, and accepts a connection only from a
   socket of the same user (the kernel's TCP table, checked as it is accepted, so another user can neither talk to it nor
-  fill its 24 slots). The address given to cog is good for one request: it is traded for an HttpOnly, SameSite=Strict
-  cookie, so the secret that other users can read in cog's command line is dead by then. A wrong Host or Origin, a
+  fill its 24 slots). The address given to that browser is good for one request: it is traded for an HttpOnly, SameSite=Strict
+  cookie, so the secret that other users can read in its command line is dead by then. A wrong Host or Origin, a
   proxy request for another address, any method but GET and POST, and a path outside draw.io's folder get a 403.
 - **What it may write.** Only the one diagram, through the Diagrams application's own save (10 MB at most, read back
   as any file from elsewhere is, the version before kept in `Documents/.versions`); unsaved work goes to a recovery
@@ -1539,223 +1539,21 @@ query, no fragment, no user name in the address, and no title for a page whose a
 page's title is the words searched), so what the person searched for is never in it. Reading it (`browser.history`)
 is asked to the person every time (`falken/confirm`). Clearing and pausing it (`osyr browser history_clear`,
 `history_pause`) are the person's alone: unlisted, so the assistant is not offered them, and refused to any caller
-without a terminal or with `--json`, as every assistant command is (`USER_ONLY`). Not covered: pages the person
-opens by hand in the window are not recorded yet, and whoever has the unlocked session can read both files.
+without a terminal or with `--json`, as every assistant command is (`USER_ONLY`). This history holds the pages the
+assistant's tools read, not what the person opens by hand: the browser keeps its own history in its profile, which
+the assistant cannot read. Whoever has the unlocked session can read the files.
 
-The browser's window title and address prompt (19 Dec 2026). The window's title (the title bar and the tab bar, drawn
-by the compositor) is built by cog's patch from the address of the page the view has **committed** and its title:
-`[<site>] <title>`, the site **first, in brackets**. The site is the host of that address (http and https only); a
-host longer than 40 characters is cut from the **left** ("…" and its last 39, so the registrable end stays); a host
-with unusual characters shows `?`; an IDN shows as punycode; a plain http address says "(not secure)" inside the
-brackets. The page's title is normalised (NFKC) and reduced to letters, digits, spaces and `. , : ; ! ? ' " ( ) - _ /
-&` (any other character, brackets, `|`, dashes, box drawing and direction marks included, becomes a space; so do
-letters drawn like a bracket, a bar or a corner, such as lone Hangul jamo, Canadian syllabics, コ or 匚), and cut
-to 60 characters; so the part a page writes always comes after the real site and cannot open or close a site of its
-own. The site changes only when a load **commits** (20 Dec 2026: on v0.67.0 the title read the engine's "active"
-address, `webkit_web_view_get_uri()`, which is the address asked for from the moment a load starts and stays there
-when that load does not commit, while the page on show, its title and its content are still the one before; the
-owner saw "gmail.com | Log in to Contabo"). A change of address without a load (pushState, a fragment) is taken only
-within the same origin; every change of the title, of the address, each step of a load and each change of the view
-on show updates the title. While a page from another site is on its way, the window names the page still on show.
-A view with no web address (about:, blob:, data:, none) says "[no site]", a popup with none "[<opener's site>, blank
-page]". Ctrl+L starts
-`osyr-web-prompt`, whose bar (a layer-shell surface of wmenu, above the page) has the site as its label ("(not
-secure)" for http, NOT A WEB PAGE for other schemes); the whole address (the same committed one), given by cog in the
-prompt's environment,
-is wmenu's first item, on its **standard input**: never on a command line, where any process could read it in
-`/proc/*/cmdline`. Non-printing and non-ASCII characters show as `?`. The prompt writes the tab list with a temporary
-file of a random name made with `O_EXCL`, as the application does, under the application's lock on the list
-(`tabs.lock`, since 20 Dec 2026). What is typed is only an address or words for
-`osyr browser open`, whose rules (0.6 and the rest) are unchanged; the window id is accepted only as
-`falken-browser.t<digits>` and only when it is one of the application's tabs. A new tab by hand (21 Dec 2026:
-Super+T, Ctrl+T in a browser window by cog's patch 0006, the tab bar's "+") runs the same prompt as
-`osyr-web-prompt --new-tab`, its only option: it ignores any window id and address (0006 also takes them out of its
-environment), offers nothing, and opens what is typed with `osyr browser open --target=... --new-tab`, no shell; a
-page cannot send Ctrl+T (the platform's key handler), and the assistant cannot put text in the prompt. Not covered: the title is still a
-page's words (a convincing wording within 60 characters), and a page can show its own fake address inside its
-content; only the title bar and the prompt are the engine's. A page in DOM fullscreen (the Fullscreen API: a video,
-a game) hides the title bar, as in any browser, and can then paint a fake one; Esc leaves fullscreen, and only the
-view on show can enter it.
+The address prompt and the tab the assistant acts on. Super+O and Super+T run `osyr-web-prompt` (a wmenu bar): what
+is typed is only an address or words for `osyr browser open` (its rules, 0.6 and the rest, unchanged), passed as
+`--target=`, with no shell; the prompt takes no other option, and the assistant cannot put text in it. The assistant's
+browser tools work on the tab the browser says is in front, and only with the person's grant for it (section 17). A
+number (follow, fill, press, download) is used only on the page of the tab the last read was of; on any other the
+page's own "page changed" answer comes back and nothing is done. The window, its title bar, tabs, popups, clipboard
+and file chooser are the browser's own (Firefox's code): OSYR adds no patch to them and no control of its own.
 
-The tab the assistant acts on (20 Dec 2026). The browser's tools read the tab the person is looking at: at every
-command the application reads sway's tree and makes current the browser window that has the focus or had it last
-(before, a tab the person changed to with the keyboard or the mouse was not followed, and a read, fill or press went
-to the tab the assistant had opened last, out of sight). A number (follow, fill, press, download) is used only on the
-page of the tab the last read was of; on any other the page's own "page changed" answer comes back and nothing is
-done. The tab list is changed under a lock, so two commands at once cannot lose a tab, and a new engine is in the list
-or it is ended; an engine that is not in the list is never taken in (the link and the vault's certificate helper trust
-the list). A page's address is always its document's own: an error page says about:blank (the engine's active
-address would name a site still on its way).
-
-The browser's own tab bar (20 Dec 2026, BROWSER-PLAN section 14). `falken-tabbar`, a layer-shell surface on
-workspace 2, draws the tabs. Its only inputs are sway's IPC (the windows' application ids, client pids and titles,
-the workspaces) and cog's files for the bar (patch 0005: `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`, folder 0700
-checked as the person's own, file 0600 written atomically with `O_EXCL|O_NOFOLLOW` and a rename, read with
-`O_NOFOLLOW`, only a regular file of the person's, at most 4 KB, one strict format with the engine's pid). **A window
-is a tab only when it is its engine's**: the application id `falken-browser.t<N>` is not enough (any program that
-reaches the Wayland socket, the assistant's box included, can take it); the window's client pid, which sway reads
-from the socket, must be the pid of tab t<N>'s cog (the application: `tabs.json`; the bar and `falken-tabbar
---send`: cog's file, whose process must be alive, the person's and the engine's program). Any other window with that
-id is not drawn, never hidden or shown, never the assistant's current tab, and sway has no rule that moves windows by
-that id (the application moves its own engine's window). The site it shows is the window title's (cog's committed
-address, as above) or the committed address of the view on show from that file; never what a page draws or says.
-Each tab draws its site (the whole one on show, its registrable end on the others) in its own style, never cut at
-its end (cut from the start; the page's title is cut first, or the tile alone); the page's words are drawn in
-another style, and the bar's marks ("Popup", "not secure", "blank page") are pills of their own, never text a title
-could write. Letters drawn like a bracket, a bar or a middle dot are dropped, by one list shared with the window
-title (0002). All text is treated as hostile: UTF-8 checked, control and direction characters replaced, every field
-capped, drawn by pango as plain text (markup off); a query shows as `?…`, a user name or a fragment never. It never
-opens, runs or follows anything it reads, and does not take the keyboard. Its commands to sway name windows only by
-sway's container id; a click acts on the window drawn under it, by that id. `falken-tabbar --send` accepts only
-fixed words (left, right, next, prev, address, pin, 1-9); there is no socket of its own. Its log
-(`~/.local/state/falken/browser-bar.err`, capped) names no page. It sits on the bottom layer, under floating windows
-(the vault's window stays above), full screen and the lock screen. The assistant still acts only on the tab on show
-(the focused browser window or the last focused, never one hidden in the scratchpad), with the numbers rule above.
-Limits: a program of the person's outside the box can write that folder, or talk to sway, as before; a page's title
-still chooses its own words after the site.
-
-Pinned tabs and tabs not loaded (20 Dec 2026, BROWSER-PLAN 14.9). The person's strip,
-`~/.local/share/falken/browser/strip.json` (0600 in a 0700 folder the box does not see: zones' HIDDEN_DIRS), keeps
-the pinned tabs' addresses and, for a restore after a crash or a power cut, the open tabs' committed addresses and
-cleaned titles; never a popup's address, never one with a user name or password, never a non-http(s) one. **An
-address keeps its query** (a restored page needs it: it may hold what was searched, or a token a site put there) and
-**never its fragment**; the person's help says so. An unpinned slot whose address has a query keeps no title (the
-history's rule: a search page's title is the words searched). While the history is paused (`history-paused`) no
-unpinned tab is recorded and the ones kept are dropped at once; `history_clear` and `history_pause` also clear the
-unpinned slots (their answers unchanged). It is read
-as a stranger's bytes (another program of the person's could write it): 256 KB at most, a damaged file (also a link
-or a FIFO) set aside, each slot checked and capped, titles cleaned as the bar does; the bar reads a copy in its own
-runtime folder and checks it again. **An address in it is opened only by the person's selection** (a click, a key
-of the bar's): nothing loads at a session's start. Its program, `falken-tabs`, is the person's alone: no
-capability, schema, help or answer the model reads names it (the sealed test is unchanged); it refuses to run with
-the assistant's marks (OSYR_CHAT_SESSION, FALKEN_REQUEST, FALKEN_CALLER). The shell guard **blocks** any line that
-names `falken-tabs` or `falken-tabbar` anywhere (also behind `swaymsg exec`, `systemd-run`, `exec`, `env -u`, `sh -c`,
-a path, or a glob that may name them) or the strip's code (`browser_strip`), with a refusal of its own (USER_ONLY:
-"the browser's pinned and restored tabs are the user's own: they change them with the tab bar"); it only **asks** for a virtual keyboard
-(`wtype`, `ydotool`: the guard cannot know which keys reach which window, so they are always asked about, never
-"always allowed"), which could press Super+Shift+P. A pin from the bar names the address the bar drew (its check):
-a page that went elsewhere meanwhile is not pinned; the person gets a notice naming the site pinned, and the bar draws
-that tab whole for a few seconds. The bar names a slot by an id of its own, never by its place. `$FALKEN_TABS` (the
-tests' stand-in for falken-tabs) exists only in a test build of the bar (`-DTB_TEST_HOOKS`). A start goes through the application's own `start_tab`, under its lock. Limit: a
-program of the person's outside the box can write the strip, as it could run the browser itself.
-
-Sleeping tabs (21 Dec 2026, BROWSER-PLAN 14.12). When memory is short (the kernel's own figures: `/proc/meminfo`
-and PSI, read by the bar without any privilege), the bar runs `falken-tabs sleep --auto`, which ends ONE tab's
-engine: under the application's lock, by the pid `tabs.json` recorded and checked as this user's cog, its process
-group, never by name or pattern. The figures it is given are for the log only; what it reads to choose (sway's tree,
-cog's file of each tab, the bar's `shown` file) are this user's regular files, never through a link, each line of
-its shape or left out; a cog file naming another pid tells nothing, and that tab stays awake. A page cannot name or
-choose a tab to sleep; it can use memory, as any program can, which brings the next sleep of the oldest eligible tab
-closer (bounded: one in 30 s, none for 10 minutes after one that freed little). A page can keep itself awake only
-as a real page does (sound, even silent, or a sign-in window open): accepted. "Typed" comes from the compositor's key
-events in cog's platform code, which a page cannot send, and from work not sent that the web extension sees in its
-isolated world (a trusted `input` or `change` event, a field the assistant or the vault filled) or cog sees (a file
-given to the page): a page can mark itself "typed" only through a real person's input, and that only keeps it
-awake. A sleep by hand is refused for a tab typed into or with a page's window open (a notice says why). A tab holding a yes to a certificate request (0004) is
-never put to sleep by itself (patch 0007 marks it), so the vault is not asked again behind the person's back. What
-sleep loses (session cookies, `sessionStorage`, a POST page, the scroll) is said in help.md; nothing is written to
-disk for it. `$FALKEN_TABBAR_MEMINFO` and `$FALKEN_TABBAR_PSI` (made-up figures) exist only in a test build of the
-bar (`-DTB_TEST_HOOKS`).
-
-Site icons (20 Dec 2026, BROWSER-PLAN 14.10). The tab bar draws a site's icon: `https://<site>/favicon.ico` of a
-site a tab committed, fetched **outside the engine** by `browser_icon.py` (never by the bar): no cookie, no
-referrer, a fixed User-Agent, so the site sees the laptop's address once more but nothing ties the request to an
-account. The name is resolved by the fetch and only a public address is connected to (the site's own address
-apart), with the name for TLS: no DNS rebinding to this computer or the local network; https only, 3 redirects each
-checked again, 5 s, 64 KB. Nothing is fetched with a proxy set for https (it would be gone around), nor while the
-history is paused; clearing or pausing the history empties the icon cache (a running fetch ended first, by its
-recorded and checked process group; a write after a clear is refused by the cache's secret, which the clear
-replaces). The icons are named by an HMAC of the site with a random secret of the cache's own, so the cache cannot
-be tested against a list of sites; it is left out of backups (a `cache` folder), the pinned copies are not. The picture is decoded by Pillow (ICO,
-PNG, GIF, JPEG, WebP; never SVG; 1 megapixel, first frame) in **bubblewrap with no network, no home and no
-environment**, under rlimits (256 MB, 6 s of CPU, no file written); the fetch step is a separate process with the
-same rlimits and an empty environment, killed at 8 s: limits, not a kernel sandbox, for the fetch. Kept: 32x32
-pictures in `~/.local/share/falken/browser/icons/cache` (hidden from the box, at most 500, a
-week) and a pinned tab's own copy. The bar reads exactly 4096 bytes of a regular file of this user's and draws them;
-it never decodes.
-
-The browser's popups (19 Dec 2026). cog used to load every window a page asked for (`window.open`, `target=_blank`)
-in the page's own view, which broke sign-in popups ("Continue with Google" ends on a blank page that talks to
-`window.opener`). cog's third patch: a window a page's **script** opens is a WebKitWebView of its own, created with
-`related-view` (the opener's web context, network session, settings, content filters and website policies: no
-other profile, no other sandbox, the same web extension and its rules), shown on top in the **same** window (the
-same tab, the same cog process, the same application id); `window.close()`, Ctrl+W or closing the window takes it
-away and shows the opener again. Limits: no window opens without the person's click or key (WebKit's own popup
-blocker, and the patch checks the user gesture again), at most 3 at a time per tab, and a popup denies every
-permission request. A link with `target=_blank` still loads in the page's own view; a form with `target=_blank`
-takes the popup path (same limits), so WebKit sends its data (a POST) to the new view, as bank, 3-D Secure, SAML
-and public-administration redirects need. A new view is hidden (not visible, not "shown" to the assistant) until
-WebKit says it is ready to show and it is put on show; one not ready within 5 seconds is closed, and it counts
-against the limit of 3 until then. The title bar names the view on show (a popup shows its own site, from the
-engine's address); while a view comes on show a plain buffer of its background colour is shown until it paints, so
-one page's pixels never sit under another's title. Every view is told when it is hidden and shown (WPE's activity
-state), so a page under its popup is hidden (`document.visibilityState`), and the reader tells the assistant
-which page the engine shows: the assistant reads, fills and presses the page on show (the popup, then its opener
-again), even when the opener reloads under the popup. The keys, back, forward and reload act on the view on show;
-an address opened (the person's Ctrl+L or Super+O, the assistant's `open`, all through cog's remote control) first
-closes the tab's popups and loads in the tab's own view. A tab's own page that closes itself (`window.close()` with
-one history entry) closes its popups and ends the tab, so no view is left pointing at a page that is gone.
-
-The browser's clipboard, selection and file chooser (21 Dec 2026, BROWSER-PLAN section 15; cog's patches 0008 to
-0010). **Selection** (0008) only fixes which buttons a pointer event says are held; nothing else changes. **The
-clipboard** (0009): WPE's own clipboard is a table inside the tab's cog process (libwpe's pasteboard), now kept
-**empty** except in the second after the person's copy key or click. *Paste*: only on the person's Ctrl+V, Ctrl+Shift+V or Shift+Insert, as the
-compositor delivers it to the tab on show (a page cannot make such an event; the assistant's tools act through the
-page's web extension, not the keyboard, and the shell already asks the person before a virtual-keyboard program
-runs: TYPING_PROGS); cog then reads the desktop's selection (text UTF-8 up to 4 MiB in 1 s, else a PNG
-picture up to 16 MiB in 3 s, its signature checked) and gives it to the page's web extension as a WebKit user
-message, which only cog can send; the extension makes a `paste` event on the focused element (the picture as a
-file) and types the text the page did not take. The key itself does not reach the page. So a page's script reading
-the clipboard by itself (`navigator.clipboard.readText()`, `execCommand('paste')`) reads the empty table, never the
-desktop's clipboard and never the vault's "copy for 30 seconds" (`wl-copy --sensitive`): tested with a page polling
-both every 150 ms while a secret sat on the clipboard. The extension's isolated world is in every frame, so a
-paste goes to the frame that has the focus whatever its site, and only there: the other frames get nothing. (Until
-the review of 20 Dec 2026 a frame of another site got Latin-1 text through the table for 2 seconds, readable then
-by the tab's other frames with a gesture of their own; that way is gone. The same review found the tab's own copy
-pasted back as a C string from bytes with no nul after them, a read past their end that could carry bytes of cog's
-memory into the page: now exactly their length, tested with poisoned bytes after them.) One paste at a time: a
-held key's repeats are dropped. A tab not on show never gets a paste: its window has no keyboard focus. *Copy*: the table is emptied when the person presses Ctrl+C, Ctrl+X,
-Ctrl+Insert or a mouse button in the view; whatever the page writes into it in the next second (its copy, or a
-button's `navigator.clipboard.writeText`) becomes the desktop's selection (text/plain, and text/html when given,
-4 MiB at most, UTF-8 only; a program that asks for it and never reads is given up after 10 seconds), and the table
-is emptied again; writes at any other moment never leave the process. A
-page can still replace the clipboard when the person clicks in it, as in any browser. **What a page can do to the
-clipboard since 21 Dec 2026** (the owner's failure: a sign-in page's "copy code" button said "copied" and nothing
-went out, on the 2014 laptop, because the page was busy for more than the 1 second cog waited; reproduced in the
-real engine with a page busy 2.5 s): it can **write** text only as the result of the person's own click, Enter or
-Space (or copy key) in the tab on show, and only the first write that reaches cog within 10 seconds of that gesture
-goes out. Two rules hold together: WebKit's own (a page's `writeText`, `write` or `execCommand('copy')` is refused
-unless the page is handling a real input event of the person, or a timer that event set within a second, in the
-frame that got it, whatever its site), and cog's (only real Wayland input in the view arms the clipboard, so a tab
-not on show, a timer alone or a frame by itself never does). The assistant's `browser.press` clicks with
-`element.click()` from the extension's isolated world, which WebKit never counts as the person's gesture: tested in
-the real engine through the extension, right after a click of the person (the page's write is refused,
-`NotAllowedError`; `execCommand('copy')` returns false; the clipboard is unchanged). A copy after a click, Enter or
-Space is text only (no HTML), at most 100000 characters, and shows a desktop notice "Copied from <site>" (the site
-as the window title shows it, the committed address's host in plain characters, else "a page"; the notice carries
-no other word of the page; for a frame of another site it names the tab's site). A page can never **read** the
-clipboard: unchanged, tested again with the same page polling `readText()` while a secret sat on the clipboard. A
-write after the 10 seconds, or a second one for the same gesture, is dropped and said in the log at the next
-gesture. Pages where the vault filled a password: a page's button may still copy (the person's click, and the
-field's value is the page's own already; selecting and Ctrl+C in a password field copies nothing, so this is the
-only way, and the page could send the value anywhere without the clipboard); the notice and the log line show it,
-never the content. The clipboard history keeps such a copy unless it looks like a password (its usual rule). The engine's log
-(`browser-engine.err`) says what happened in fixed words and the page's site, never the content, and no clipboard
-content is kept on disk by cog. The assistant gains no way to read the clipboard (CLIPBOARD_READERS unchanged). **The file chooser**
-(0010): a page's `<input type=file>` (WebKit asks only on the person's click or key; a script's `click()` without one
-opens nothing, tested) starts `osyr-file-pick` for the tab on show only, one at a time, with fixed words on its
-command line (`--multiple`, `--accept` and the page's MIME types if made of plain characters: a hint for the order,
-never a filter that hides). The picker is a wmenu list in the person's look (osyr-menu): it offers the home and
-`/run/media/<person>` only, no names starting with a dot (nor anything under such a folder), nothing that zones.py
-`hidden()` names (keys, passwords, OSYR's own folders), each path resolved first (a link must land in an offered
-place too), names with control characters left out; every file is confirmed with its full path before it goes;
-Esc sends nothing; with several files each line is marked (`* ` chosen, two spaces not), so a file named like a
-mark or like the send line is only that file. It prints the confirmed paths nul-ended; cog accepts only absolute paths of existing regular
-files, at most 100, or cancels the whole request. The page gets those files and nothing else: never a folder's list.
-The shell refuses `osyr-file-pick` to the assistant (USER_ONLY, as the tab bar's own commands), named anywhere in
-the line (through `python3`, `swaymsg exec`, `sh -c`, a glob). Only the web
-process is in WebKit's sandbox; the files chosen are read through the network process, which is not (checked in the
-QEMU checks, `browser-bar`: the build machine cannot run WebKit's sandbox).
+The browser of earlier versions (cog on WPE WebKit) had its own title format, tab bar, tab sleep, site icons, popup,
+clipboard and file-chooser code, all removed in v0.77.0. What protected them is in this file at the tags up to
+v0.76.0.
 
 The browser's downloads (13 Dec 2026, the owner's decision; reviewed the same day). `browser.download` saves a
 file the person asked for into `~/Downloads`. Who asks: its risk is `create` with no undo, so in a turn that read
@@ -1846,11 +1644,6 @@ What the report sends and never sends about the Falken applications and the scre
   name (the process's `comm`, cut to letters, digits and `._+-`; never the command line, which can hold addresses and
   file names), how many, RAM and swap (`VmRSS`, `VmSwap` of `/proc/PID/status`), the top 25. Other people's programs
   are added up in one line without names; kernel threads and unreadable processes are only counted.
-- **The browser's tab bar** (`apps/browser-bar.txt`): the bar's own log lines, only when they have the exact shape of
-  a `tb_log` call (a time and a fixed sentence, with a tab number, a count, an exit or signal number, a key word of
-  `--send` or the system's text for an error number: every call in `package/falken-tabbar/src` was read on 20 Dec 2026
-  and none logs a page address or title). The file also takes the standard error of the programs the bar starts
-  (`falken-tabs`, tracebacks), which can name a page: those lines are only counted.
 
 **Screen recording** (8 Dec 2026, approved by the owner). A red band is on top of the screen the whole time a recording runs and cannot be turned off but by stopping; without it nothing is recorded. The assistant asks every time before a recording and never offers "always" for one (with or without the microphone, since 11 Dec 2026: what is on the screen changes). No recording starts while a private call shows video or shares a screen (`SCREEN_CALL_VIDEO`), as for look and screenshots. It stops by itself after the limit (30 minutes) or with the disk nearly full. Nothing is uploaded and the trace holds only the duration and the size in MB.
 
@@ -1926,23 +1719,22 @@ after `#`), a hyphen or camelCase piece of its last part, or the value of `actio
 delete (Portuguese). The lists are words, not understanding: a button named otherwise, or drawn as another picture,
 is a plain button, and `open` of such a path on a site the person typed is not judged by it.
 
-| Action | Falken browser | Firefox (the person's own logins; setting `browser.engine.firefox` on) |
-|---|---|---|
-| press a button that pays, sends, deletes, grants, stops, or sends a form elsewhere | asks | asks |
-| press any other button | asks in a turn that read outside text | **asks, always** |
-| follow a link whose words or address path name one of those actions | asks, the address whole | the same |
-| tick a box, choose a radio button or an option | does not ask (in a turn that read outside text it is told at the end: it has an undo) | **asks, always** |
-| write a text the person did not type | asks | asks |
-| switch or close a tab (by the number of the list shown; refused if the tabs changed since) | does not ask | **asks, always** |
-| list the tabs, read | does not ask | does not ask |
-| any tool call that holds a web address (open, follow, download, a feed to add, a command, a text), after something was read from Firefox in this conversation | asks if the address has a query or fragment, or its scheme, host or port is not that of the pages read | the same |
+| Action | Question |
+|---|---|
+| read a page, move between pages, list the tabs' titles and addresses | the grant of this request (section 17) |
+| press a button that pays, sends, deletes, grants, stops, or sends a form elsewhere | asks |
+| press any other button, tick a box, choose a radio button or an option | **asks, always** |
+| follow a link whose words or address path name one of those actions | asks, the address whole |
+| write a text the person did not type | asks |
+| switch or close a tab (by the number of the list shown; refused if the tabs changed since) | **asks, always** |
+| any tool call that holds a web address (open, follow, download, a feed to add, a command, a text), after something was read from the browser in this conversation | asks if the address has a query or fragment, or its scheme, host or port is not that of the pages read |
 
 The last row lasts for the rest of the conversation (until a new one): a site the person typed or agreed to before,
 a search and a link of the page itself do not pass it. A yes is for that exact address in that application's command
 only (a yes to saving it in a note does not open it), which is not asked again in the conversation. One question per call shows every such address whole (for a risky link it carries the link's words
 too). A name or IPv4 number with a query or fragment holding `=`, written without `http://`, counts as `https://`.
 With any such doubt, `memory add` is asked too, with its text. An open with no address (the start page) is not asked. With pages of two or more sites read, every address is
-on another site than one of them, so all are asked. A picture of the screen taken while a Firefox window is on show
+on another site than one of them, so all are asked. A picture of the screen taken while a browser window is on show
 counts as a read; the chat's own look at the list of tabs does not. The record is the chat's own (`Session.fx_sites`), filled from a file of the session that the
 browser application writes at each read; it only grows, and a record lost during a call counts as an unknown page read.
 Nothing of it is in what the model reads.
@@ -1953,8 +1745,7 @@ having read an unknown page (every address asks). What the note or `memory chat`
 got it and is not saved with it (only what a conversation read itself, or its own saved messages recorded, is): so the
 doubt ends once the note is drawn from another conversation, even if the later one quoted the earlier.
 
-Known limits that stay: for the Falken browser the mark of outside text still ends with the person's next message, so
-a site they typed earlier opens with a query without a question. `memory chats` shows each chat's first question
+Known limits that stay: `memory chats` shows each chat's first question
 without bringing a record, and reading the saved files themselves with a command brings none. An address without a
 scheme is seen only with a query or fragment holding `=`.
 
@@ -1968,7 +1759,7 @@ session is no longer the active one; nobody is put in the `video` group. Who tha
 
 - **root**, and so every system service running as root.
 - **The person on the screen** (until v0.59.0, the `osyr` account, then the only member of `video`), and so every
-  process that person runs: the chat and the assistant's commands, the browser's process (cog), any program started from the
+  process that person runs: the chat and the assistant's commands, the browser's processes, any program started from the
   desktop or a terminal, and a box's processes if they could see the node.
 - **Not the boxes**: podman gives them only `/dev/dri` (`osyr/box.py`), and PipeWire is built without its v4l2
   plugin and without libcamera, so the session's PipeWire socket, which the boxes share, offers no camera.
@@ -1998,8 +1789,9 @@ after it ended is said loudly and listed by `osyr box camera` (section 4, "The c
 not part of this: the box's sound is a server of its own, without capture since v0.71.0 (`box.py` `MICROPHONE`,
 section 4); a program gets the microphone the same way, as its own grant (`osyr box microphone`, section 4, "The
 microphone's container"); the bar's `● TALK`/`● REC` are OSYR's own recordings only.
-- **Not the browser's pages**: WPE WebKit is built without MediaStream and WebRTC, and cog refuses every
-  permission request, so no page can ask for the camera or the microphone (CAMERA-PLAN 1: not now, and why).
+- **The browser's pages.** OSYR Browser is Firefox's code and has its own camera and microphone permissions. OSYR's
+  policy file adds no rule for them and it has not been tried in an OSYR image: what a page gets is the browser's own
+  question to the person, and the indicator below shows any camera that opens.
 - **Not the local model** (`osyr-llama.service`: a dynamic account with `render` only).
 
 **Never without the indicator.** The bar (`osyr-status`) watches every camera node with inotify: `IN_OPEN` and
@@ -2197,7 +1989,7 @@ descriptor, in a 0600 file of the user's runtime folder the program deletes, or 
   `pass:`, `curl -u`, an `Authorization` header or a `user:password@` address on a command line, data given to
   `qrencode`, `wl-copy` or `espeak` as an argument, or a new command-line option for a secret. Secret-looking names
   include codes, PINs, one-time codes, invites, links, cookies, sessions and keys. Programs that open, show or run
-  what they are given (cog, cogctl, xdg-open, foot and OSYR's terminal, sh, systemd-run, mpv, browsers) are stricter:
+  what they are given (xdg-open, foot and OSYR's terminal, sh, systemd-run, mpv, browsers) are stricter:
   any argument that is not a constant needs its own reviewed entry, so the draw.io editor's address would have been
   caught. It follows lists built with `append`, `extend` and `+=`. Each reviewed
   exception is in its `ALLOW` list with its reason (a stale one fails too). It also runs the fixed places with
@@ -2206,7 +1998,7 @@ descriptor, in a 0600 file of the user's runtime folder the program deletes, or 
 - **Left, and why:** `osyr net wifi connect --password` and `osyr ai add --api-key` still exist for the person's
   own use (their help says they are visible; nothing of OSYR's uses them); the text the assistant types (`wtype`),
   notices (`busctl`), Piper's sentence when the voice reads aloud (sherpa-onnx takes it only as an argument) and the
-  address the browser opens (`cog`) are personal text but not secrets by rule; a Falken or `osyr` confirmation token
+  address the browser opens are personal text but not secrets by rule; a Falken or `osyr` confirmation token
   on `--confirm` is single-use and bound to its action.
 
 ### 13. The password vault
@@ -2232,9 +2024,10 @@ a one-time code or a card number:
   assistant's keyboard tool does not type into. The password goes from the vault to the page's extension through
   the browser link's private socket, and never through the assistant.
 - The assistant does not look at the screen (the look tool, `osyr ai look`, `osyr ui screenshot`) while a
-  password may be on it: shown in a terminal, in the vault's window, or, after a fill, while the browser has
-  any tab open (until it closes, the person logs out or runs `osyr passwords forget-fills`; when unsure, it
-  does not look).
+  password may be on it: shown in a terminal, in the vault's window, or, after a fill, while a tab on show in the
+  browser is of a site the vault filled or is not a web page, or that cannot be told (until the browser closes, the
+  person logs out or runs `osyr passwords forget-fills`). Reading a window aloud (`osyr a11y read`, Super+R) takes
+  no picture then either (`A11Y_HIDDEN`).
 - A plain copy of a filled password that a page makes, whole or a piece of 4 characters or more, is replaced by
   `[hidden]` in what the browser tells the assistant. Only plain copies: a hostile page of the filled site can
   still write the password encoded (reversed, base64...) for the assistant to read. The site already has it;
@@ -2281,7 +2074,7 @@ a one-time code or a card number:
 Limits: Python cannot zero its strings, so a password may linger in the memory of the vault's process (not
 dumpable) until it is reused. A program of the person's that runs outside the box can still do what the person
 can, such as watch the screen while a password is shown, or read the page's fields after a fill. The
-autofill's JavaScript has not yet been run in a real WebKit (the plan lists what to check on a laptop). A
+autofill in the browser has been run under a headless sway, not on a real laptop. A
 program in the box reaches the session's Wayland socket, so it too can capture the screen or read the clipboard;
 sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied yet (the plan says what it needs).
 
@@ -2289,7 +2082,7 @@ sway 1.12 could restrict that (`wp_security_context_v1`), which is not applied y
 
 Design in [`PASSWORDS-PLAN.md`](PASSWORDS-PLAN.md), section 6. Some sites (public administrations, mostly) identify a
 person by a certificate in the TLS handshake (client authentication). The person brings in their `.p12` / `.pfx`
-once; the browser sends it to a site only after the person's yes in the vault's window.
+once; the browser signs in with it only after the person's yes, and the key never leaves the vault.
 
 **Where the key is, at every moment.**
 - **The `.p12` file and its password.** The person types the password in a terminal (`osyr passwords certificate
@@ -2300,96 +2093,22 @@ once; the browser sends it to a site only after the person's yes in the vault's 
   inside the vault's age file (scrypt and ChaCha20-Poly1305 under the master password, 0600 in a 0700 folder the
   assistant and the box never see), per person. The vault's process checks again what it is given before it keeps
   it (`pkcs12.check_entry`): the key must be the certificate's, and any other certificate must be the authority that
-  issued the one before it. Outside the vault there is only an empty marker, `certificates.on` (0600), written after
-  the vault was, and set again each time the vault is unlocked: it tells the browser's helper that asking is worth
-  it while the vault is locked. Without it, the helper asks an unlocked vault anyway, and does nothing (no window)
-  when the vault is locked. Sync never carries the vault. The vault file is in the person's backups (`osyr backup`),
+  issued the one before it. Sync never carries the vault. The vault file is in the person's backups (`osyr backup`),
   encrypted twice (age, then the backup's own key), as it always was; an `age` export copies it; KeePass and CSV
   exports leave the certificates out and say so.
-- **In memory, while used:** the vault's process (not dumpable) decrypts the vault for each request. It first checks
-  who asks (below), then tells the helper `{"asking": true}`; the helper makes itself not dumpable at once, before
-  anything secret can come. After the person's letter the vault sends the PEM to `osyr-vault-cert`, which writes it
-  to the engine's pipe and ends. cog parses it (`g_tls_certificate_new_from_pem`), wipes its own buffer, and hands
-  WebKit the certificate; WebKit sends it to its **network process**, which does the TLS. From then on the key is in
-  the memory of that tab's cog and network process until the tab closes. Python and GLib make copies that cannot be
-  zeroed (a `str` of the PEM in the vault and the helper; GLib's parsed copy of the key PEM, freed without wiping).
-- **Never:** on disk outside the vault, in a log (`passwords.log` has fixed words: `certificate`, or
-  `certificate_refused` and a code; never a site or a name), in a problem report (`passwords.log` is in
-  `NEVER_SENT_LOGS`; the vault's folder is not collected), in the chat or anything the assistant reads.
+- **While used:** the vault's process (not dumpable) decrypts the vault for each request and makes the signature
+  itself; the browser gets the public parts and the signature, never the key.
+- **Never:** on disk outside the vault, in a log, in a problem report (`passwords.log` is in `NEVER_SENT_LOGS`; the
+  vault's folder is not collected), in the chat or anything the assistant reads.
 
-**The order of things when a site asks.**
-1. WebKit asks cog (`authenticate`, in cog's own process; the page's process is not in that path). With
-   `--ignore-tls-errors` (OSYR never passes it) cog sends none. A host name over 100 letters gets none, with no
-   window: a name is never shown cut.
-2. cog starts the helper. If the vault holds no certificate, it answers at once, with no window and no probe.
-3. **The helper checks the server first (best effort).** In TLS 1.3 WebKit is asked for a certificate *before* it has checked
-   the server's own certificate (GnuTLS reads the server's request before its certificate); it checks it before it
-   sends anything, so a certificate never leaves for a server WebKit does not trust, but the person could be asked
-   about one. So the helper makes a connection of its own to the same host and port, with the system's authorities
-   (`/etc/ssl/certs/ca-certificates.crt`, the bundle WebKit trusts) and the host's name, and looks only at that
-   check: a server the system does not trust (unknown authority, another name, expired) gets none, with no window,
-   and `passwords.log` says `certificate_refused UNTRUSTED_SERVER`. Any other outcome (the server ends the handshake
-   because no certificate came, a timeout, a reset) goes on to the question. The whole probe, name lookup included,
-   takes at most 8 seconds. It is **best effort**: it is a second connection, which the server sees; it can only
-   refuse, never vouch; an attacker on the network who answers the probe and the engine differently can still make
-   the window appear, but nothing is ever sent to a server WebKit does not verify (it checks the connection that
-   matters before sending). The probe connects directly: when the session's proxy (`https_proxy` / `all_proxy`, which
-   WebKit follows, unless the host is in `no_proxy`) would carry the engine's connection, the probe is skipped.
-4. The vault's process answers `certificate` only when the process asking is the system's Python, running
-   `osyr-vault-cert`, whose parent is the cog of one of the browser's tabs (its pid and start time in `tabs.json`,
-   its program `/usr/bin/cog`). If the vault is locked, the helper first opens the vault's window that asks for the
-   master password (one at a time for all tabs).
-5. The person is asked in the vault's own window (a terminal of its own, `falken-passwords`: a page cannot draw over
-   it, the assistant's typing tool refuses while it is up, keys pressed in its first half second do not count). In
-   this order, each name whole: the site that asks (the host WebKit connected to, which a page cannot change, with
-   its port when not 443; an IPv6 address as `[addr]` or `[addr]:port`); then, when the page open is on another site, "asked by a page of" that site and a plain
-   warning ("a page of another site" when its name is over 100 letters). The person's letter sends the certificate;
-   Esc sends nothing. If the vault locks while the window is up, the question ends with nothing sent.
+Any program of the person's can read the certificates' public facts (name, ID number) from an unlocked vault
+(`certificates`), as it can its site names (`list`). The browser of earlier versions (cog) was handed the private key
+itself; that path is removed (an old `certificate` request is refused, `BAD_REQUEST`).
 
-**What cog remembers, per tab (its own process).**
-- A **yes**: that host and port get the certificate again without asking, never another host, **only while the
-  vault that gave it stays unlocked**: cog keeps the path of the vault's socket and checks, before each reuse, that
-  the same socket is there and answers. Once the vault locks (10 minutes, the screen lock, `osyr passwords lock`),
-  every yes of that tab is forgotten and the next request asks again (and, the vault being locked, first for the
-  master password). Limit: a connection that is already open, or a TLS session the site lets the network process
-  resume, carries the earlier identity without a new handshake, as a sign-in cookie would, until the site ends it or
-  the tab closes.
-- A **no** (Esc), and anything else (the window closed or left unanswered, the vault stayed locked, no certificate,
-  an untrusted server): none, and not asked again for that host and port for 10 minutes. Not for the tab's life, so
-  that a "no" given to a window an attacker made appear does not lock the real site out. This table keeps at most 64
-  entries (the expired ones dropped first, then the oldest).
-- At most **5 windows** (questions shown, whatever the host or port) in a tab's life; after that, no certificate is
-  sent without asking (only a yes still kept is), until a new tab. A page cannot flood the person with questions by
-  naming servers or ports.
-- A helper still running after 300 seconds gets SIGTERM (it closes the window it opened), then is killed.
-- These rules cover every view of the tab, the popups a page opens included (an emission hook on `authenticate`).
+#### How the browser uses it (v0.77.0)
 
-**What the pages' process can and cannot do.** The web process runs in WebKit's bubblewrap sandbox, where the
-vault's folder and `$XDG_RUNTIME_DIR/osyr` are not mounted: it cannot read the vault, reach its socket or the helper,
-or see the key. A page **can** make the tab ask, by loading anything from a server that asks for a certificate: the
-person then sees the window naming that server, and the limits above apply.
-
-**What a site learns.** Sending a certificate tells the site who the person is: the name and ID number in it, and that
-this browser holds it (the TLS handshake proves the key). That is why it is the person's yes; never automatic, never
-remembered across tabs, after the tab closes, or after the vault locks. A site that only asks, without the person's
-yes, learns nothing: the handshake goes on without a certificate.
-
-**Accepted risks.**
-- The network process (WebKit's, not sandboxed by WebKit: it never runs a page's code) holds the key of the sites
-  the person approved, until the tab closes. Yama (`ptrace_scope = 1`) keeps the person's other programs out of its
-  memory and cog's.
-- Another child of cog that cog itself started and that then runs the helper's program would pass the vault's check
-  of who asks (its parent is a tab's cog). Accepted: anything able to make cog do that already controls the process
-  whose network process holds the approved keys.
-- A program running as the person outside the box can do what the person can (as for the vault: read the screen
-  while the window shows, start its own cog under the person's session and wait for a yes).
-- Any program of the person's can read the certificates' public facts (name, ID number) from an unlocked vault
-  (`certificates`), as it can its site names (`list`).
-
-#### OSYR Browser (v0.77.0): the key stays in the vault
-
-What the paragraphs above say is about cog. OSYR Browser gets certificates another way
-([`FIREFOX-MAIN-PLAN.md`](FIREFOX-MAIN-PLAN.md), stage 4b), and there **the key never leaves the vault's process**.
+OSYR Browser reaches the certificates through a module ([`FIREFOX-MAIN-PLAN.md`](FIREFOX-MAIN-PLAN.md), stage 4b):
+**the key never leaves the vault's process**.
 
 - **The module.** The browser loads `/usr/lib/osyr/libosyr-vault-pkcs11.so` (package `osyr-vault-pkcs11`, root's) by
   its policy (`SecurityDevices`): a read-only token with no PIN that shows the valid RSA and EC (P-256, P-384, P-521)
@@ -2438,7 +2157,7 @@ What the paragraphs above say is about cog. OSYR Browser gets certificates anoth
 
 **Known limits.**
 - The vault signs a digest it cannot read: a browser main process taken over could have a document signed, not only a
-  log-in, while a yes holds. With cog the same process held the key itself.
+  log-in, while a yes holds.
 - A program of the same person outside the assistant's guard can drive the browser (the accepted same-user limit).
 - The assistant cannot say yes: both questions are the browser's and the vault's own windows, not page content.
 - A site that is open keeps its own connections and session after the vault locks, as after any sign-in; only a new
@@ -2600,29 +2319,23 @@ What it changes for security:
   -200 and be compared with sway and the locker by its size alone; it cannot reach -1000 (never ended). On one
   computer with one person on screen at a time this costs nothing another person could feel but the order among the
   person's own programs. A web page cannot change it (no JavaScript reaches `/proc`). A compromised web process can
-  lower its own value to the floor and, by making itself non-dumpable, keep the tab bar from putting it back (its
-  `/proc` entry is then not the person's to write; the bar's log counts such processes, numbers only): when memory
-  runs out the kernel may then end something else before it. systemd-oomd's choice does not depend on these values:
-  it ends the tab's whole scope by memory pressure, whatever its processes say.
-- **The browser's address never reaches systemd-run's environment expansion.** A tab's engine is started through
-  `systemd-run --scope` with `--expand-environment=no`; without it, `${NAME}` in a page's address would be replaced
-  by the person's environment (the session bus's address, the home folder) and sent to the site. The engine's
-  command goes through as it is, tested with the real `systemd-run`.
+  lower its own value to the floor: when memory runs out the kernel may then end something else before it.
 - **systemd-oomd** is systemd's own service, enabled by the image's preset: its own account (`systemd-oom`), only the
   rights to read cgroups and end processes (`CAP_KILL`, `CAP_DAC_OVERRIDE`), no network, the system read-only (its
-  upstream unit, unchanged). It acts only on units that ask for it, here only the browser's tabs (`osyr-web.slice`).
+  upstream unit, unchanged). It acts only on units that ask for it, and no
+  unit of OSYR's asks now (the browser of earlier versions had the one that did); the browser has no memory limit.
 - **The report's `oom.txt`** carries program names (the kernel's 15-character names, cleaned), sizes and numbers,
   never a command line, a path or a user's name; the list of live programs is a fixed one.
 - **The windows of the last session** (25 Dec 2026, `osyr/restore.py`): `~/.local/state/osyr/session.json` decides what
   opens at login, so it is read as untrusted. It holds kinds from a closed list and checked values, never a program, a
   command or a window's title: code maps each kind to a fixed argument list, with no shell. A terminal's folder is resolved,
   opened, must belong to the person (else the home), and is handed over as the working folder, not as an argument. For
-  the other browser (Firefox) the file says only that it was open and where its windows were: its launcher is started
+  the browser the file says only that it was open and where its windows were: its launcher is started
   once at most, with no argument and no address, in its quiet mode, with at most a desktop number of one to three
   digits in its environment. The launcher makes all its usual checks; restore does
   not start it while it runs. A start marked as a restore's (`OSYR_OTHER_BROWSER_RESTORE`) with no address shows no
   notice (what there is to say is said when the person opens it). The worst a forged session
-  file can do with it is have Firefox opened once at login. A Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
+  file can do with it is have the browser opened once at login. A Falken view must be in a fixed table of read capabilities without network, with checked arguments. At most 30
   windows and 128 KB; a file that is a link, of another owner, or open to others is ignored, and a newer format is
   neither used nor overwritten. A new window is moved only when its process descends from the one started (an app id
   proves nothing). Nothing opens with the home locked, the screen locked or a new system version on trial. The box and
@@ -2897,18 +2610,17 @@ limits below.
   no disk swap or hibernation); the tests are `tests/people_cases.py`, `homekey_cases.py`, `pamhome_cases.py`,
   `login_cases.py` and the checks of an installed disk with two people in `tests/vm-checks.sh`.
 
-### 17. The other browser: OSYR Browser (in the image since v0.77.0; the assistant in it since v0.70.0)
+### 17. The browser: OSYR Browser
 
-This layer describes branch `next-77` (v0.77.0, not released; **no image with it has been built or booted**). In
-v0.69.0 to v0.76.0 the "Other browser" was Mozilla's own program, downloaded on each computer by an updater account:
-[BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md), and this file at those tags. Now it is **OSYR Browser** (in Spanish
-"Navegador OSYR"), built by us from Mozilla's Firefox ESR source and not associated with Mozilla
-([FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md), `browser-build/`). Where the image has it, it is "the browser" for what
-the person opens; cog (the Falken browser) is still in the image, is the browser without it, and sites that ask for the
-personal digital certificate stay in cog (13b). Code: `osyr/other_browser.py` (the launcher and `osyr update browser
-status|notice`), `package/osyr-browser`, `package/osyr-browser-ext`, `scripts/check-osyr-browser.py`; tests:
-`tests/otherbrowser_cases.py`, `tests/osyr_browser_pkg_cases.py`, section `[other-browser]` of `tests/vm-checks.sh`
-(not run yet).
+This layer describes v0.77.0, **not released; no image with it has been built or booted**. There is one browser: cog
+(on WPE WebKit), the browser of earlier versions, is removed from the code (it leaves the image's configuration in stage
+6 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md)). **OSYR Browser** (in Spanish "Navegador OSYR") is built by us from
+Mozilla's Firefox ESR source and is not associated with Mozilla (`browser-build/`). In v0.69.0 to v0.76.0 the "Other
+browser" was Mozilla's own program, downloaded on each computer by an updater account:
+[BROWSER-ENGINE-STUDY.md](BROWSER-ENGINE-STUDY.md), and this file at those tags. Code: `osyr/other_browser.py` (the
+launcher and `osyr update browser status|notice`), `package/osyr-browser`, `package/osyr-browser-ext`,
+`scripts/check-osyr-browser.py`; tests: `tests/otherbrowser_cases.py`, `tests/osyr_browser_pkg_cases.py`, section
+`[other-browser]` of `tests/vm-checks.sh` (not run yet).
 
 **Where it lives and who may change it.** In the read-only system slot, `/usr/lib/osyr-browser/`, root's, one copy for
 every person; the extension and `/usr/share/osyr/browser/release.json` beside it. Nothing is downloaded and the device
@@ -2964,24 +2676,15 @@ into the profile is not loaded. By Mozilla's code (not tested), the system's `mo
 root writes, are exempt too, and `extensions.enabledScopes` (locked to 5) does not load from them. The recipe's checks
 try the signature rules headless; **not tried in an OSYR image**. The launcher removes the copy of our extension that
 v0.69.0 to v0.76.0 left in the profile (only that file, and only a plain file of the person's), which would hide the
-good one. While the person's setting `browser.engine.firefox` is off (the default) the extension is loaded and starts
-its native host, and the browser link takes that host **open-only** (below): no tool uses the browser. In both states
-the host accepted must be the child of the browser's main process started as the launcher starts it (the stub
+good one. The extension is loaded and starts its native host; a page of the browser is reached only with a grant
+(below). The host accepted must be the child of the browser's main process started as the launcher starts it (the stub
 `osyr-browser` exec's `osyr-browser-bin` in the same process: those two exact paths, nothing else), with the exact
 launcher arguments.
 
-**An address the person opens while Firefox runs ("person-open").** Firefox is started with `--no-remote`, so the only
+**An address the person opens while the browser runs ("person-open").** It is started with `--no-remote`, so the only
 way to give the running copy an address is link → host → extension. The launcher asks the link for it on
-`control.sock` (`{"op": "firefox", "tabs": "person-open", "url": ...}`), whatever the setting says.
+`control.sock` (`{"op": "firefox", "tabs": "person-open", "url": ...}`); it needs no grant.
 
-- **What the open-only host may do.** It is kept apart from the full one: `pages`, `ask`, `exposed`, every tabs op and
-  the focus watcher answer as with no host and the setting off. It is sent the "linked" line every accepted host gets
-  and then nothing but the `create` of a person-open (`{url, active: true}`). Of what it sends, a line is read only when it begins as the
-  answer to a `create` still waited for, and of that answer only ok or an error code is kept: the extension's `docs`
-  events (tab ids, addresses) are dropped unparsed, never stored, logged or passed on. The codes are a fixed list
-  (`OPEN_CODES`). An open-only host does not keep the link running: it ends after the last tab as with no Firefox, and
-  the passwords the vault filled go with it. Switching the setting either way
-  drops the connected host, which connects again in the other mode.
 - **Who is served.** This person's process whose program is the system Python, whose command line is exactly
   `[/usr/lib/osyr/osyr-other-browser, --open|--link, ADDRESS]` or `[/usr/lib/osyr/osyr-other-browser, ADDRESS]`,
   whose address made ASCII as the launcher makes it is the one asked for, and whose environment has no
@@ -3004,22 +2707,20 @@ keeps its cache there), is now never read by the assistant's tools and shell (`z
 since its Firefox needs it. Leftovers of v0.69.0 are not deleted: which folder there was the other browser's cannot be
 told without doubt from the box's Firefox's.
 
-**The vault with Firefox in front (21 Dec 2026; step B6 after v0.70.0).** Before anything else, a fill (Super+P,
-`osyr passwords fill`, the assistant's `browser.autofill`) decides which browser it goes to: a Firefox window in front
-(app id `osyr-browser`, the earlier `osyr-other-browser`, `firefox`, `firefox-esr` or `org.mozilla.firefox`) never lets it go to cog, also with the
-setting off or no cog running; with the setting off it is refused, with the setting on it goes to Firefox only when the
-link names Firefox as the browser looked at last and the window's pid is the connected host's Firefox (below). A window's
-name alone can only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key
-(Super+P, or the vault's own window after its master password) shows a notice in plain words, one at a time (each takes
-the place of the one before) and the same one not again within 3 s; their own no (Esc) shows nothing.
+**The vault and the browser's window.** Before anything else, a fill (Super+P, `osyr passwords fill`, the
+assistant's `browser.autofill`) checks that the person looks at OSYR Browser, or looked at it last: the link names it as
+looked at and the window's pid is the connected host's browser. Otherwise the fill is refused; a window's name alone can
+only make the vault refuse, never fill. Every refusal of a fill the person asked for with the key (Super+P, or the
+vault's own window after its master password) shows a notice in plain words, one at a time (each takes the place of the
+one before) and the same one not again within 3 s; their own no (Esc) shows nothing.
 When the vault's own window (`falken-passwords`) is in front, the window sway focused just before it is taken as the one
 the key was for only if it is on that window's own workspace, and only if the window with that app id is really the
 vault's (its process started the vault, or the vault opened it): any program can claim an app id (review of 22 Dec
 2026). A browser link that is not OSYR's is refused with a code of its own (`LINK_NOT_OURS`): nothing is sent to it and
 the notice does not invite pressing the key again.
 
-**The assistant and it.** With the setting off (the default) the assistant does not read, fill or press anything in
-it; there is no Marionette and no remote debugging port. The launcher starts it with `--no-remote` (no other program,
+**The assistant and it.** The assistant does not read, fill or press anything in it without the person's grant; there
+is no Marionette and no remote debugging port. The launcher starts it with `--no-remote` (no other program,
 the box's included, can hand the running copy an address or a command), a cleaned environment (only the session's own
 variables; no `MOZ_*` automation or sandbox switches, no `LD_PRELOAD`, no X11 display) and
 `MOZ_CRASHREPORTER_DISABLE=1`. The assistant can start it only empty: started from the chat (`OSYR_CHAT_SESSION` is
@@ -3052,13 +2753,12 @@ keeps its profile there, so it goes on working; only those eight folders are emp
 fontconfig's and PulseAudio's files in `~/.config` are settings, not code; the variables that could load code
 (`LD_PRELOAD`, `GTK_MODULES`, `GTK_PATH`) are removed by the launcher.
 
-**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-browser`, on workspace 2
-(the first free one from 3 while a Falken browser window is there), placed by the pid of the process the launcher
+**Its window.** Wayland only (`MOZ_ENABLE_WAYLAND=1`, `GDK_BACKEND=wayland`), app id `osyr-browser`, on workspace 2, placed by the pid of the process the launcher
 started (never by a window rule: any program can take an app id).
 
 **Not yet:** screen sharing (needs xdg-desktop-portal and its wlroots backend, which Buildroot does not package), the
 camera through PipeWire (to be measured), web notifications through the desktop's (no libnotify in the image), the
-personal certificates (those sites stay in the Falken browser).
+location by network (no API keys).
 
 **Left from v0.76.0.** This system neither reads nor runs the downloaded copy in `/home/.osyr/firefox`, and its updater,
 timer and sudo rule are gone. The folder stays while this version is on trial (the previous system slot needs it if the
@@ -3069,8 +2769,8 @@ one above with no link followed and root's and writable by nobody else, the fold
 `osyr-firefox`'s, nothing mounted on or under it; links inside are removed, never followed. It says in the update log
 what it freed, or why it did not. The account `osyr-firefox` stays.
 
-**Stage 3: permission each time (FIREFOX-MAIN-PLAN.md, rulings of 28 December 2026; not released).** The setting
-`browser.engine.firefox` is gone. Where this section and section 1 below still speak of it, this paragraph wins.
+**Permission each time (FIREFOX-MAIN-PLAN.md, rulings of 28 December 2026).** The setting `browser.engine.firefox` of
+v0.70.0 is gone.
 - **A grant** is tab + origin + request + kind (read or act; the tab list has its own). It is made only by the person's
   keyboard yes to OSYR's own question in the chat (never voice, no "always", refused when unattended), lives only in the
   link's memory, and ends with the request, on any change of origin in that tab, at log-out and after 10 minutes. A no
@@ -3082,8 +2782,7 @@ what it freed, or why it did not. The account `osyr-firefox` stays.
   it nor its number, and the link takes it only from the system's Python running OSYR's own programs, every process up
   to the chat included (a shell in between: refused).
 - **The vault** is the process listening on the vault's own socket. It gets only the tab in front, by its site.
-- **The link refuses** every read, action and tab operation without a grant (`pages`, `ask`, `firefox`; cog's pages too
-  where the image has no browser); opening an address needs none. A command the person types in the foreground of a
+- **The link refuses** every read, action and tab operation without a grant (`pages`, `ask`, `firefox`); opening an address needs none. A command the person types in the foreground of a
   terminal needs none either: the one that asks is that `osyr` or the application it started for it, every process
   between them the system's Python running a program of the image, unmarked and in that foreground. The guard blocks lines that run `osyr` under a program outside the fence or a terminal of
   their own, or that set or clear the assistant's marks.
@@ -3093,26 +2792,12 @@ what it freed, or why it did not. The account `osyr-firefox` stays.
   can pass for the person's own command, for the chat if started by hand in a terminal, or replace the vault's socket).
   Administrator lines share the chat's terminal and each one is asked; on a kernel without Landlock lines are not
   fenced from the chat, and each is asked. `exposed` (is a filled site on the screen) still answers any program of the
-  person. cog's list of tabs is read from the application's own file, not through the link.
+  person.
 - Not verified on a real browser yet (`tests/vm-checks.sh`, section `[browser-grants]`).
 
-**Phase B: the assistant uses it (v0.70.0; design and decisions in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
-Everything above holds when the person never turns the setting on: with it off (the default) the assistant's browser
-tools answer as they did before and nothing connects. What protects what when it is on:
-- **The setting is the person's alone: their yes in OSYR's own question, or their terminal command.** `browser.engine.firefox`
-  is one line in `~/.local/share/falken/browser/engine.conf`, in the browser's data folder that `osyr/zones.py` hides from
-  the assistant's tools, shell and box. The command `osyr browser engine firefox on|off` is refused for a program (`--json`,
-  no terminal), so a page or a message cannot widen the assistant's reach. In the chat, the assistant may ask for it with the
-  osyr tool (`browser engine firefox on`): osyr-chat then shows the person a question whose text is fixed in OSYR
-  (`falkencli.ENGINE_QUESTION`: what it allows, and that it stays on until `osyr browser engine firefox off`), answered only
-  with the keyboard (a `/command` typed at it is a no, as for every question); only the person's yes writes the setting. A no
-  is kept for the conversation and the model is told not to ask again; in a turn that read outside content the question is
-  not even shown; with no terminal it stays refused. `firefox off` asks nothing. Any other word or option after `engine` is
-  refused (`USER_ONLY`). The file's path comes from the account database, never from `HOME` or `XDG_DATA_HOME`; it is read
-  only if it is the person's own regular file, not a link, not writable by others, at most 4096 bytes: anything else is
-  off. It is read by one reader (the link's `firefox_on`), at every use, so turning it off takes effect at once.
+**How the assistant reaches it (design and history in [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md)).**
 - **Who may connect to the link.** The link opens a second socket, `engine.sock`, in the private runtime folder (0700,
-  hidden from the box and the assistant) and accepts one host on it, only while the setting is on. The peer must be the
+  hidden from the box and the assistant) and accepts one host on it. The peer must be the
   person's uid; the host's `/proc` identity must be the system Python running exactly the host file with the system manifest
   and the extension's id; and its **parent** must be the person's running Firefox: exactly
   `/usr/lib/osyr-browser/osyr-browser` or `osyr-browser-bin`, root's in folders only root writes, started with
@@ -3122,50 +2807,42 @@ tools answer as they did before and nothing connects. What protects what when it
   hidden from the assistant and the box (above) and the launcher refuses to start while one holds anything.
   Limit: a program of the person's own can still start the real browser with the real profile; the box cannot.
 - **Numbered actions are bound to the page read.** A Firefox page is `fx.<tab>.<document>`; the numbers the assistant
-  gets are good only for the document last read (a new document, another tab or the other browser refuses the old
+  gets are good only for the document last read (a new document or another tab refuses the old
   numbers), tickets for each button or field are used once and live in the content script, a link must still go where its
   preview said, and an address must pass rule 0.6 and four checks (the application, the link, the host, the extension's
-  background; http(s) only, no user name). Sensitive fields (passwords, card numbers) are never read, with the same table as
-  the Falken browser's (`policy.js` against `policy.c`). The extension keeps nothing in `storage`, accepts no message from
+  background; http(s) only, no user name). Sensitive fields (passwords, card numbers) are never read, with one table
+  (`policy.js`, checked against `policy.c`'s cases). The extension keeps nothing in `storage`, accepts no message from
   another extension, and the background compares every answer's origin with the tab's own address (a page that lies can
   only lie about its own site). Private windows are never listed and their documents never get a content script.
 - **Data from Firefox pages is data.** Everything a page gives passes through the link's masking (what the vault filled is
-  hidden) and, in the assistant's core, the same send question as the Falken browser's: with an outside provider the
+  hidden) and, in the assistant's core, the send question: with an outside provider the
   person is asked before page text is sent, and after any fill every browser result is held and asked again. There is no
   second path.
-- **The vault's fill in Firefox (step B6, after v0.70.0; design in OTHER-BROWSER-PHASE-B.md section 11).** Only with the
-  setting on, only by the person's key in the vault's own window (as on cog), only into the active tab of the normal
-  Firefox window looked at last, its top document, and only an entry of exactly that tab's origin. The origin is checked
-  three times with fresh facts: by the vault after the person's choice (the link's tab list: same tab, active, same
-  origin, same document), by the extension's background when the fill arrives (`tabs.get`: active, not private, in the
-  last focused normal window, the parent address's origin equal to the request's), and by the content script (the
-  `login` ticket, `location.origin`, the top document only, the field still a password field). Any difference fills
-  nothing. The password goes vault → link → host → background → content script → field in memory only (the vault's and
-  the link's lines are zeroed byte arrays; the background and the content script delete it from the message once used;
-  the extension has no storage); refusals are codes, and every answer the link passes on is masked, so an extension that
-  echoes its input gives back `[hidden]`. After a fill the cog rules hold unchanged (same reader, same masking, same send
-  question, `/look` refused while Firefox runs). Limits: Python and JavaScript strings cannot be wiped, only dropped; the
-  reader keeps the password for the life of the page to mask copies (as on cog). Checked against Firefox ESR 153.9.0
-  under a headless sway (21 Dec 2026): filled on a plain form and on React 18; refused with a private window in front
-  (`getLastFocused` rejects then), in a frame, after a tab switch, after a navigation or a redirect; nothing of the
-  password in any answer; no "save password?" prompt. When the fill's outcome cannot be known (no answer in time, the
-  document gone with the fill posted) the person is told the page may have been filled, never "nothing was filled";
-  a page that throws away a value it did not see typed is told apart (copy the password instead). After a Firefox
-  fill `/look` refuses only while a Firefox tab on show is on a filled site (or that cannot be told), no longer
-  whenever Firefox runs. **Accepted risk:** a page that copies the password into its own title makes Firefox store
-  that title in its history and its session files, in the other browser's own folder
-  (`~/.local/share/falken/other-browser`). No tool of the assistant's reads that folder (it is hidden from its
-  commands and from the box), and the title is left out where an `osyr` command gives window titles to the assistant
-  (`osyr app type`/`key`); the assistant's shell can still list window titles with `swaymsg -t get_tree`, only after
-  the person's yes.
-- **A failure never changes browser.** The tools work on the browser the person looked at last (sway's focus events,
-  followed by the link only while the setting is on). When that is Firefox, no timeout, busy or crashed host, unreadable
-  answer or private window in front makes a tool act on the Falken browser instead: it fails with a code. The only two
-  things that mean "use the Falken browser" are the setting off and a link that says no host is connected while the
-  Falken browser was looked at last.
-- **Moving the focus between the browsers is asked.** The shell guard asks the person (never "always") for a
-  `swaymsg` or `i3-msg` command that names a browser's window (`osyr-browser`, `falken-browser`), because that
-  changes which browser the tools work on. Limit: sway commands that move the focus without naming a browser still run.
+- **The vault's fill (design in OTHER-BROWSER-PHASE-B.md section 11).** Only by the person's key in the vault's own
+  window, only into the active tab of the normal browser window looked at last, its top document, and only an entry of
+  exactly that tab's origin. The origin is checked three times with fresh facts: by the vault after the person's choice
+  (the link's tab list: same tab, active, same origin, same document), by the extension's background when the fill
+  arrives (`tabs.get`: active, not private, in the last focused normal window, the parent address's origin equal to the
+  request's), and by the content script (the `login` ticket, `location.origin`, the top document only, the field still a
+  password field). Any difference fills nothing. The password goes vault → link → host → background → content script →
+  field in memory only (the vault's and the link's lines are zeroed byte arrays; the background and the content script
+  delete it from the message once used; the extension has no storage); refusals are codes, and every answer the link
+  passes on is masked, so an extension that echoes its input gives back `[hidden]`. The link runs while the browser does
+  and keeps masking; `/look` refuses while a tab on show is on a filled site (or that cannot be told). Limits: Python and
+  JavaScript strings cannot be wiped, only dropped; the reader keeps the password for the life of the page to mask
+  copies. Checked against Firefox ESR 153.9.0 under a headless sway (21 Dec 2026): filled on a plain form and on
+  React 18; refused with a private window in front (`getLastFocused` rejects then), in a frame, after a tab switch,
+  after a navigation or a redirect; nothing of the password in any answer; no "save password?" prompt. When the fill's
+  outcome cannot be known (no answer in time, the document gone with the fill posted) the person is told the page may
+  have been filled, never "nothing was filled"; a page that throws away a value it did not see typed is told apart (copy
+  the password instead). **Accepted risk:** a page that copies the password into its own title makes the browser store
+  that title in its history and its session files, in its own folder (`~/.local/share/falken/other-browser`). No tool of
+  the assistant's reads that folder (it is hidden from its commands and from the box), and the title is left out where
+  an `osyr` command gives window titles to the assistant (`osyr app type`/`key`); the assistant's shell can still list
+  window titles with `swaymsg -t get_tree`, only after the person's yes.
+- **Moving the focus to the browser from the shell is asked.** The shell guard asks the person (never "always") for a
+  `swaymsg` or `i3-msg` command that names a browser's window (`osyr-browser`). Limit: sway commands that move the focus
+  without naming it still run.
 - **Naming Firefox does not open a way around the guards.** `which firefox`, `apt install firefox` and the like are not run,
   and the hint says what the program is and how it is opened (`app run "OSYR Browser"`). A chat command typed at a yes/no
   question counts as a no and then runs as the command: it is never taken as the answer or as an instruction.

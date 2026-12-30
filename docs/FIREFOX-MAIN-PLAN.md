@@ -140,7 +140,9 @@ cannot be used, it is changed; keeping up with Mozilla's updates is the importan
    part of this work and must be ready before cog's code is removed. Its design is a security task: **done 28 December
    2026 (stage 4b); not built**.
 8. **cog's open and pinned tabs become bookmarks.** cog's sign-ins are made again. The old data is removed one version
-   later.
+   later. **Changed on 30 December 2026:** the old browser's open and pinned tabs are **not** carried over to OSYR
+   Browser (no migration to bookmarks): the person opens those pages again. The old profile folder and `history.tsv`
+   stay on disk for one version and are removed later.
 9. **The four fixes prepared as "v0.76.1"** (cancelled, never published) ship in v0.77.0.
 
 ### 2.2 Decided before and still standing
@@ -187,7 +189,10 @@ of it; `tests/vm-checks.sh` is unverified; nothing was tried on a real machine.*
 
 Of stage 2, "reopen windows by default" (with `reopens()` turned round) and Super+Left/Right (`lib/tabkey.py`; the
 browser goes round at its first and last tab) are done; `PAGE_NOT_READABLE` and Super+P without the switch are not.
-Stages 3 to 6 are not done.
+Stages 3 to 6 were not done then.
+
+**Since then (30 December 2026):** stages 3, 4 and 5 are in code on the branch, tested with stand-ins only; stage 6 is
+not done.
 
 ### Stage 0. Check what already ships, on a real laptop (no code)
 
@@ -474,12 +479,18 @@ Esc sends none, lock forgets the yes, the key is never written or answered, anot
 
 ### Stage 5. Remove cog from the code
 
+**Status: done on a branch on 30 December 2026; not yet in an image.** The cog engine, its tab bar, patches, file
+chooser, certificate helper, `engine` switch and keys are gone; the link lives as long as the browser does. The
+independent review's two security fixes: reading aloud takes no picture while the screen is not to be pictured
+(`A11Y_HIDDEN`), and the yes to see the tab list ends when another browser is accepted. No tabs are carried over
+(decision 8, changed). Stage 6 is still to do: `external.mk` and the defconfig still build cog and WPE and apply the
+deleted patches, so no image builds until it is done.
+
 - Everything in 1.1, the tests and VM sections of section 6, help, website, docs and code guide.
 - Give the link a new lifetime: today an open-only host does not keep it alive.
-- **Migration:** open and pinned tabs become a folder in `~/Bookmarks.html`; `history.tsv` stays; the old profile is
-  kept for one version (so a fallback to the other system slot still works) and removed in the next.
-- **Real machine:** update a computer that has cog tabs and pins open; find them in the bookmarks; fall back to the
-  other slot.
+- **Migration:** none for tabs (decision 8 as changed on 30 December); `history.tsv` and the old profile folder stay
+  for one version (so a fallback to the other system slot still works) and are removed later.
+- **Real machine:** update a computer that has cog tabs open; fall back to the other slot.
 
 ### Stage 6. Remove WPE and cog from the image
 
@@ -648,6 +659,10 @@ The questions as they were put (where the planning pass had a proposal it is wri
 
 ## 9. Open points
 
+- **Read aloud (Super+R) of a web page as text** in OSYR Browser is not done: today it is the local vision model's slow
+  picture reading, or nothing without that model.
+- **No memory limit for the browser** since `osyr-web.slice` went: `systemd-oomd` watches nothing now.
+- **The browser's certificate dialog** appears once per connection.
 - **The certificate bridge:** designed 28 December 2026 (stage 4b); not built.
 - **For the owner:** start the Sunday build at 22:00 (stage 1.3); a Google key for Safe Browsing (1.5); 35 days for the
   "old browser" notice (1.4).

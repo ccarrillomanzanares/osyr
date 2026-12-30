@@ -3,16 +3,26 @@
 
 ## v0.77.0 — DATE-AT-RELEASE
 ### breaking
-- The second browser is no longer downloaded from its maker: `osyr update other-browser now` and `rollback` are gone (the old words answer with where to look now). Its version is in `osyr update browser status`.
-- This version brings the browser only with a system image update (`osyr update image`, or a new install). After a code-only update (`osyr update code`) the browser downloaded before is no longer used, and the built-in browser does its job until the image is updated.
+- The built-in browser is gone. OSYR has one browser, OSYR Browser: "open the browser", Super+O, Super+T and links all go to it.
+- The pages that were open or pinned in the built-in browser are not carried over: open them again. Its sign-ins are made again in OSYR Browser.
+- Its tab bar is gone, with pinned and sleeping tabs; the browser has its own tabs. The keys Super+Shift+O and Super+Shift+P are gone.
+- `osyr browser engine` is gone, with its `firefox on|off` setting: the assistant now asks each time (below).
+- `osyr update other-browser now` and `rollback` are gone (the old words answer with where to look now): the browser is no longer downloaded from its maker. Its version is in `osyr update browser status`.
+- The browser comes only with a system image update (`osyr update image`, or a new install), not with `osyr update code`.
 ### changes
-- "Other browser" is now OSYR Browser ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (`/update` in the chat). It opens your same profile (bookmarks, history, sign-ins, tabs, your extensions).
+- "Other browser" is now OSYR Browser ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (`/update` in the chat). It opens the profile "Other browser" had (bookmarks, history, sign-ins, tabs, your extensions).
+- The assistant works in your own tabs and asks you first, each time: before it reads a page, acts in it or sees your list of tabs, with the site's name, answered only with your keyboard. A yes counts for that request only. Every press or tick in a page is asked too.
+- Sites that ask for your personal digital certificate work in OSYR Browser: the certificate stays in your password vault, the key never leaves it, and before it is used the browser asks you and then the vault does. The vault has to be open.
+- The diagram editor (`osyr diagrams edit`) opens in a separate copy of OSYR Browser.
+- "Firefox" or "Chrome" said to the assistant means the browser, and the list of applications has one entry for it. It opens on desktop 2 and can be moved to any desktop.
 - Its windows and tabs of last time now come back unless you turn that off in its settings.
 - In a window of OSYR Browser, Super+Left and Super+Right show the tab before and after (round from the last to the first). Holding Super+Left or Super+Right no longer repeats, in any window.
 - Extensions you add must be signed by Mozilla again; up to v0.76.0 an unsigned one could be loaded.
 - When its version is more than 35 days old (before: 56), you are told at login, when you open it and in `osyr sys status`.
 - Less protection in one point: this build has no Google key, so it does not warn about known phishing or malware sites or downloads (Google Safe Browsing), and web pages cannot find your location over the network.
+- Reading a web page aloud (Super+R) is now slow: this computer's vision model reads a picture of the window, not the page's text; without that model the page is not read.
 ### fixes
+- Security: reading a window aloud takes no picture of the screen while it must not be pictured (a password on show, a page of a site the vault filled).
 - Privacy, installing with your files encrypted: in earlier versions something private could be written to the part of the disk that is not encrypted. It took a folder that did not exist yet when the copy began and was created during it: for example the cache of this computer's model, on a new USB stick, if you opened the chat while it was installing. All the private folders are now made and hidden from the copy before it starts.
 - Installing from the USB stick could stop with "copy failed … No such file or directory" when a running service removed a temporary folder during the copy. This start's temporary files and system log are no longer copied; what running services keep changing (wifi, Bluetooth, scheduled tasks, the model's cache, OSYR's own state) is copied apart, again if a file changes meanwhile. The model's saved prompts are not copied: it makes them again.
 - Private calls: when a call ends, after the 4 pictures have appeared, before the other side has proven its call card, the notice now says "The call with Ana ended before it was verified." Before, it could end like any other call, so someone showing a contact's name could hang up first and leave no warning. A lost connection says both things, and a proof that arrives damaged gives the warning that the other side could not prove who it is. No voice, video or keys were given in these cases, before or now. If you hang up yourself, the notice is the usual one.
