@@ -393,7 +393,7 @@ ERR_FILES = ("views", "browser-link", "browser-download", "mail", "diagrams-edit
 ERR_READ = 256 * 1024
 # (the events browser_link.py writes, its EVENTS; only the event and a why of fixed words go in the report)
 LINK_EVENTS = {"start", "end", "ask_failed", "engine_linked", "engine_refused", "engine_gone", "engine_dropped",
-               "open_refused", "grant", "grant_refused", "grant_ended"}
+               "open_refused", "grant", "grant_refused", "grant_ended", "placed", "place_kept", "place_refused"}
 LINK_WHY = re.compile(r"[a-z_]{1,20}")
 
 

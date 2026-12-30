@@ -2886,10 +2886,10 @@ def browser_place_cases(bl, tmp):
     n = bl.browser_place(100, proc)
     got = [value(p) for p in (100, 101, 102, 103, 104)]
     check("the browser's processes go back to their place when memory runs out, raised only, no other program's",
-          (n, got) == (2, [str(bl.BROWSER_PLACE), str(bl.BROWSER_PLACE), "900", "100", "0"]), (n, got))
-    check("a browser that is gone raises nothing and fails nothing", bl.browser_place(999, proc) == 0)
+          (n, got) == ((2, None), [str(bl.BROWSER_PLACE), str(bl.BROWSER_PLACE), "900", "100", "0"]), (n, got))
+    check("a browser that is gone raises nothing and fails nothing", bl.browser_place(999, proc) == (0, None))
     src = open(os.path.join(APP, "browser_link.py"), encoding="utf-8").read()
-    check("the link does it when the browser's host is taken", "        browser_place(host.ff)\n" in src)
+    check("the link does it when the browser's host is taken", "        placed = browser_place(host.ff)\n" in src)
     policies = json.load(open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/osyr-browser/policies/policies.json")))
     pref = policies["policies"]["Preferences"].get("dom.ipc.processPriorityManager.enabled")
     check("and the browser's own later changes are off by policy", pref == {"Value": False, "Status": "locked"}, pref)

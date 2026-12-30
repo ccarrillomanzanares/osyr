@@ -1692,6 +1692,9 @@ mobv=$(cat "/proc/${mob:-0}/oom_score_adj" 2>/dev/null)
 moall=$(for p in $(pgrep -u "$(id -u)" -f '^/usr/lib/osyr-browser/'); do cat "/proc/$p/oom_score_adj" 2>/dev/null; done | sort -n | uniq -c | awk '{print $2 "x" $1}' | tr '\n' ' ')
 echo "INFO memorder: the browser's processes, value x count: $moall"
 [ -n "$moall" ] && [ "${moall%%x*}" -ge 100 ] && pass memorder-browser-processes || fail memorder-browser-processes "value x count: $moall"
+[ "$mobv" = 800 ] || for f in falken/browser-link.log falken/browser-link.err osyr/other-browser.log; do
+    tail -n 12 "$HOME/.local/state/$f" 2>/dev/null | cut -c1-300 | sed "s|^|INFO memorder $f: |"
+done
 /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
 i=0; while [ $i -lt 30 ] && [ -n "$(momain)" ]; do sleep 2; i=$((i+1)); done
 # the hog: grows until something is ended; it must be the hog, never the bus or the sound

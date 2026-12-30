@@ -84,6 +84,7 @@ an answer that still cannot be written as UTF-8 is written with them replaced, n
 
 Run as a program: python3 browser_link.py
 """
+import errno
 import json
 import os
 import pwd
@@ -103,7 +104,8 @@ HELLO_WAIT = 5       # seconds the host has to say hello
 DEPTH = 8            # parents walked up from a process
 LOG_MAX = 64 * 1024  # bytes of browser-link.log (then .old)
 EVENTS = {"start", "end", "ask_failed", "engine_linked", "engine_refused",
-          "engine_gone", "engine_dropped", "open_refused", "grant", "grant_refused", "grant_ended"}
+          "engine_gone", "engine_dropped", "open_refused", "grant", "grant_refused", "grant_ended",
+          "placed", "place_kept", "place_refused"}
 
 # --- Grants (docs/FIREFOX-MAIN-PLAN.md, stage 3) ---
 GRANT_LIFE = 600           # seconds a grant may live even if its request never says it ended
@@ -427,22 +429,29 @@ def browser_place(ff, proc="/proc"):
     browser there, and the browser writes 0 for itself as it starts, before it reads any setting, so the models would
     be ended before a tab (image 7 in the VM, 30 Dec 2026). Its main process first (what it starts from then on
     inherits it), then every process of this person whose program is in the browser's folder. Only ever raised. Its
-    own later changes are off by policy (dom.ipc.processPriorityManager.enabled). How many were raised."""
+    own later changes are off by policy (dom.ipc.processPriorityManager.enabled). (how many were raised, the first
+    refusal's name in small letters or None)."""
+    refused = []
+
     def raised(pid):
         try:
             with open(f"{proc}/{pid}/oom_score_adj") as fh:
                 if int(fh.read().strip()) >= BROWSER_PLACE:
                     return False
+        except (OSError, ValueError):
+            return False
+        try:
             with open(f"{proc}/{pid}/oom_score_adj", "w") as fh:
                 fh.write(str(BROWSER_PLACE))
             return True
-        except (OSError, ValueError):
+        except OSError as e:
+            refused.append((errno.errorcode.get(e.errno) or "error").lower())
             return False
     n = int(raised(int(ff)))
     try:
         names = os.listdir(proc)
     except OSError:
-        return n
+        names = []
     for name in names:
         if not name.isdigit() or int(name) == int(ff):
             continue
@@ -453,7 +462,7 @@ def browser_place(ff, proc="/proc"):
         except OSError:
             continue
         n += int(raised(int(name)))
-    return n
+    return n, (refused[0] if refused else None)
 
 
 def proc_uid(pid):
@@ -1196,7 +1205,8 @@ class Link:
         with self.lock:
             self.said.clear()
         note("engine_linked")
-        browser_place(host.ff)
+        placed = browser_place(host.ff)
+        note("place_refused", placed[1]) if placed[1] else note("placed" if placed[0] else "place_kept")
         try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
             with host.wlock:
                 conn.sendall(HOST_LINKED)
