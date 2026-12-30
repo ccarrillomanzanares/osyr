@@ -84,23 +84,23 @@ def binary(app):
 
 # The browser (OSYR Browser) is built from Mozilla's Firefox ESR, but nothing in OSYR says that name (the owner's choice), so people and
 # models who say "Firefox" found nothing: a web search for the word and "is it installed?" through `which firefox`
-# (21 Dec 2026, the first day of v0.69.0). It is OSYR's only browser since 30 Dec 2026: "the browser", "Firefox" and
-# "Chrome" all mean it. What they say for it, as found by said_browser().
+# (21 Dec 2026, the first day of v0.69.0). It is OSYR's only browser since 30 Dec 2026: "the browser" and "Firefox" mean
+# it. "Chrome" does not (the owner's decision, 30 Dec 2026): that is a browser OSYR does not have. What they say for it,
+# as found by said_browser().
 OTHER_BROWSER_ID = "osyr-browser"
 ENDING_WAIT = 15.0   # stop(): the most it waits for the browser to end once its windows are gone
 BROWSER_SAID = {"browser", "web browser", "navegador", "navegador web", "navigateur", "navigateur web",
                 "osyr browser", "osyr's browser", "navegador osyr", "navigateur osyr", "browser osyr",
                 "other browser", "otro navegador", "outro navegador", "autre navigateur", "altre navegador",
-                "anderer browser", "altro browser", "second browser", "segundo navegador",
-                "chrome", "google chrome"}
+                "anderer browser", "altro browser", "second browser", "segundo navegador"}
 BROWSER_ARTICLES = {"the", "el", "o", "le", "il", "der", "den"}
 BROWSER_FILLER = {"the", "el", "mozilla", "browser", "navegador", "navigateur", "esr", "web"}
-BROWSER_ALSO = "the browser, Firefox, Chrome"   # (what `app list` says of it)
+BROWSER_ALSO = "the browser, Firefox"   # (what `app list` says of it)
 
 
 def said_browser(name, apps=None):
     """Is this what a person says for the browser: "the browser" in the seven languages, its name, Firefox, Mozilla,
-    Mozilla Firefox, Firefox ESR or Chrome, in any case? A word more ("firefox beta") is not, nor is the exact id or
+    Mozilla Firefox or Firefox ESR, in any case? A word more ("firefox beta") is not, nor is the exact id or
     name of an installed program (`osyr app run firefox-esr` opens the one of the box)."""
     low = " ".join(str(name or "").split()).lower()
     words = re.sub(r"[-_]+", " ", low).split()
@@ -113,8 +113,8 @@ def said_browser(name, apps=None):
 
 
 def find(name):
-    """The application the person means: by id, by name, or the only one that contains the words. "The browser",
-    "Firefox" and "Chrome" mean OSYR's (said_browser)."""
+    """The application the person means: by id, by name, or the only one that contains the words. "The browser"
+    and "Firefox" mean OSYR's (said_browser)."""
     apps, low = all_apps(), name.strip().lower()
     if said_browser(name, apps):
         hit = [a for a in apps if a["id"] == OTHER_BROWSER_ID]
@@ -428,11 +428,10 @@ def not_found(name, several):
 
 
 def subject(said, app):
-    """Who an answer is about: the application's name; for the browser called "Firefox" or "Chrome" it says what that
-    is: "Firefox is OSYR Browser: it"."""
-    called = re.search("firefox|mozilla|chrome", said, re.I) if app["id"] == OTHER_BROWSER_ID else None
-    if called:
-        return f"{'Chrome' if called.group().lower() == 'chrome' else 'Firefox'} is {app['name']}: it"
+    """Who an answer is about: the application's name; for the browser called "Firefox" it says what that is:
+    "Firefox is OSYR Browser: it"."""
+    if app["id"] == OTHER_BROWSER_ID and re.search("firefox|mozilla", said, re.I):
+        return f"Firefox is {app['name']}: it"
     return app["name"]
 
 

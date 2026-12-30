@@ -290,13 +290,13 @@ def web_only(url):
 # "firefox download" searches.
 OTHER_BROWSER_NAMES = {"firefox", "mozilla firefox", "mozilla", "firefox esr", "mozilla firefox esr", "other browser",
                        "the other browser", "otro navegador", "el otro navegador", "outro navegador", "autre navigateur",
-                       "altre navegador", "anderer browser", "altro browser", "chrome", "google chrome",
+                       "altre navegador", "anderer browser", "altro browser",
                        "browser", "the browser", "osyr browser", "navegador", "el navegador", "navegador osyr"}
-OTHER_BROWSER_NOT = {"chromium", "edge", "microsoft edge", "safari"}
+OTHER_BROWSER_NOT = {"chrome", "google chrome", "chromium", "edge", "microsoft edge", "safari"}
 
 
 def browser_name_only(text):
-    """None, or "other" (Firefox, Chrome, the "other browser" of before: OSYR Browser) / "foreign" (Edge, Safari...)
+    """None, or "other" (Firefox, the "other browser" of before: OSYR Browser) / "foreign" (Chrome, Edge, Safari...)
     when this whole text is only a browser's name (any case, a '.', '?' or quotes round it do not count as words)."""
     t = " ".join(re.sub(r"[-_]+", " ", (text or "").lower()).strip(" \t\"'`.,;:!?¿¡()").split())
     return "other" if t in OTHER_BROWSER_NAMES else "foreign" if t in OTHER_BROWSER_NOT else None
@@ -309,11 +309,11 @@ def aim(text):
         return START, True
     named = browser_name_only(t)
     if named == "other":
-        return START, True   # ("open firefox", "open chrome": they mean the browser)
+        return START, True   # ("open firefox": they mean the browser)
     if named == "foreign":
         raise BrowserError(
             "NOT_ON_OSYR", "That browser is not on OSYR, and nothing was searched. OSYR has one browser, OSYR Browser, "
-            "and this tool opens it. If the user says Firefox or Chrome, they mean it.", {"target": t[:80]})
+            "and this tool opens it. If the user says Firefox, they mean it.", {"target": t[:80]})
     a = address(t)
     if a is None:
         return SEARCH + urllib.parse.quote_plus(t), True

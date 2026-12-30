@@ -237,7 +237,7 @@ disk has it with no network.
 | `usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json` | **Stays there.** The engine has `/usr/lib/mozilla` and `~/.mozilla` fixed in its code, whatever the product's name |
 | Extension `falken-browser@osyr.org`, installed by policy from `usr/share/osyr/firefox/` | Same identifier, so the host, the link and the vault do not change; where the file goes: 1.5 |
 | App id and window class `osyr-other-browser` (`APP_ID`) | `osyr-browser`. To change together: `FIREFOX_APP_ID` in `app/browser_link.py` and `lib/passwords/daemon.py`, `FIREFOX_APP_IDS` in `lib/front.py` and `daemon.py`, `BROWSER_WINDOW` in `lib/drive.py`, `BROWSER_WINDOWS` in `lib/shellguard.py`, `OTHER_BROWSER_ID` in `lib/app.py`, the `.desktop` file and its `StartupWMClass`. The sway config has no window rule for it |
-| `Other browser` and its translations (the `.desktop` file, `NAME`, `OTHER_BROWSER_SAID` in `lib/app.py`) | "OSYR Browser" / "Navegador OSYR"; the old names, "firefox" and "chrome" stay as words a person may say (section 5) |
+| `Other browser` and its translations (the `.desktop` file, `NAME`, `OTHER_BROWSER_SAID` in `lib/app.py`) | "OSYR Browser" / "Navegador OSYR"; the old names and "firefox" stay as words a person may say (section 5; "chrome" does not, decided 30 Dec 2026) |
 | `zones.py`: `.local/share/falken` hidden whole; `BROWSER_CODE_DIRS` | Unchanged, plus `.osyr-browser` (the recipe's own user folder, used only if someone starts the program without the launcher) |
 | Process names in `lib/slow.py` and `lib/memorder.py` | Add `osyr-browser` and `osyr-browser-bin` |
 
@@ -526,17 +526,17 @@ Wording is a proposal. **Each one needs the owner's yes** before it is built.
 | # | Place | Change | Owner's yes |
 |---|---|---|---|
 | T1 | `app/browser_app.py`, description of `open` | Drop from "This works in OSYR's own browser" on. Add: "It opens in the browser; the user is asked before a page is read" | needed |
-| T2 | `app/browser_app.py` `OTHER_BROWSER` | Remove; "firefox" or "chrome" as a target still opens the browser (the model must understand the words) | needed |
-| T3 | `app/browser_app.py` `NOT_ON_OSYR` | "OSYR has one browser, OSYR Browser, and this tool opens it. If the user says Firefox or Chrome, they mean it." For the others: "That browser is not on OSYR, and nothing was searched." | needed |
+| T2 | `app/browser_app.py` `OTHER_BROWSER` | Remove; "firefox" as a target still opens the browser (the model must understand the words) | needed |
+| T3 | `app/browser_app.py` `NOT_ON_OSYR` | "OSYR has one browser, OSYR Browser, and this tool opens it. If the user says Firefox, they mean it." For the others, Chrome among them: "That browser is not on OSYR, and nothing was searched." | needed |
 | T4 | `app/browser_app.py`, "opened in OSYR's own browser" | Remove | needed |
 | T5 | `app/browser_app.py`, cog's stay hint and "no browser engine (cog)" | Remove | needed |
 | T6 | `app/browser_app.py`, the `engine` capability | Remove with the switch | needed |
 | T7 | `usr/bin/osyr-chat`, the "browser engine firefox on" line | Remove | needed |
 | T8 | `lib/falkencli.py` `ENGINE_*` | Remove; the new permission question is OSYR's own text | needed |
 | T9 | `lib/agent/core.py` `OPENED_NOT_FIREFOX` | Remove, with `firefox_notice` | needed |
-| T10 | `lib/shellguard.py`, Firefox in the shell | "The browser is not in the shell's path. Open it with the browser tool (firefox and chrome mean the same browser). Do not install another." | needed |
+| T10 | `lib/shellguard.py`, Firefox in the shell | "The browser is not in the shell's path. Open it with the browser tool (firefox means this browser). Do not install another." | needed |
 | T11 | `lib/shellguard.py`, the tab bar and file chooser refusals; the focus one | Remove the first two; the third: "This moves the focus or a window of the browser" | needed |
-| T12 | `app.py`, the list of applications | "Other browser" and the built-in "Browser" become one entry, "OSYR Browser" (es "Navegador OSYR"); `also_called` gives "the browser", "Firefox", "Chrome". A program the person installed in the box keeps its exact name | needed |
+| T12 | `app.py`, the list of applications | "Other browser" and the built-in "Browser" become one entry, "OSYR Browser" (es "Navegador OSYR"); `also_called` gives "the browser", "Firefox". A program the person installed in the box keeps its exact name | needed |
 | T13 | `lib/front.py`, the refusal to read | "The user did not allow reading this tab" | needed |
 | T14 | `lib/other_browser.py` `words`, `VAULT_REMINDER` | "the browser"; the two "old browser" sentences of stage 1.4; every sentence about fetching, installing or going back is removed, and the reminder too | needed |
 | T15 | `apps/diagrams/diagrams_editor.py`, engine missing | "the browser that shows the editor could not be started" | needed |
@@ -546,8 +546,9 @@ Wording is a proposal. **Each one needs the owner's yes** before it is built.
 
 **For the texts review:** the product is "OSYR Browser", in everyday texts "the browser"; "Firefox" is never the name of
 OSYR's product. The word appears in two places only: the sentence that says what it is based on (About, help), and the
-texts above that teach the model what a person means. To decide there: whether "chrome" opens the browser at once or
-with one clarifying sentence, and the product's name in the other five languages. v0.76.0's texts say "Firefox" or
+texts above that teach the model what a person means. **Decided by the owner, 30 Dec 2026:** the assistant is not told that "Chrome" means OSYR Browser. "Firefox" and "the
+browser" are its names; "Chrome", "Google Chrome" and "Chromium" are browsers OSYR does not have, as in v0.76.0, with
+Edge and Safari. Still to decide there: the product's name in the other five languages. v0.76.0's texts say "Firefox" or
 "Other browser" in places (help, notices, application names, the changelog) and must be reviewed.
 
 Before stage 3 a final search for "Firefox", "cog", "built-in browser" and "Other browser" is owed: not every hint in
@@ -569,7 +570,7 @@ Before stage 3 a final search for "Firefox", "cog", "built-in browser" and "Othe
   `[other-browser-b]` becomes the main one and no longer needs `OTHER_BROWSER_NET=1`: the browser is in the image. In
   `[other-browser]` the installer's checks go and new ones come: it opens with no network, the policy is read from its
   new folder, only our extension loads unsigned, seven languages, no Mozilla name in its windows.
-- **Bench:** a person who says "firefox", "chrome" or "the browser" gets the browser (seven languages).
+- **Bench:** a person who says "firefox" or "the browser" gets the browser (seven languages); "chrome" is a browser OSYR does not have.
   `browser-other-open`, `-address`, `-installed`, `-turn-on` and `app-desktop-browser-own`/`-other` change
   meaning. All `browser-*` and `front-this-page` families need a permission answer in `bench/driver.py`. New families:
   permission refused, permission given, unreadable page (in the seven languages).

@@ -857,7 +857,7 @@ def doc_cases():
     # (a folder path may name it, and so may the two sentences that say what it is built from and that "Firefox" means
     # this browser: people and models ask for it by that name)
     said = ("built by OSYR from the source of\nMozilla's Firefox ESR and not associated with Mozilla.",
-            "Asking for\n\"Firefox\" or \"Chrome\" opens it too (it is not installed with apt, so `which firefox` finds nothing).")
+            "Asking for\n\"Firefox\" opens it too (it is not installed with apt, so `which firefox` finds nothing).")
     rest = sect
     for one in said:
         rest = rest.replace(one, "")

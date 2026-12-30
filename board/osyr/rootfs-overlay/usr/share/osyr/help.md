@@ -724,7 +724,7 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
 OSYR has one web browser, **OSYR Browser** (in everyday words, the browser), built by OSYR from the source of
 Mozilla's Firefox ESR and not associated with Mozilla. "Open the browser", Super+O, Super+T, Super+Shift+B, a link you
 pick in a terminal, `osyr browser open` and web links that other programs hand to the system all go to it. Asking for
-"Firefox" or "Chrome" opens it too (it is not installed with apt, so `which firefox` finds nothing).
+"Firefox" opens it too (it is not installed with apt, so `which firefox` finds nothing).
 
 You and the assistant use the same window: you sign in, click and type as in any browser, and the assistant reads and
 acts on the page when you ask. Say what you want as you would to a person:

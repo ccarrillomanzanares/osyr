@@ -330,7 +330,7 @@ def cases_browser_names():
     exact name and id."""
     for name in ("OSYR Browser", "osyr browser", "the osyr browser", "OSYR's browser", "Navegador OSYR", "the browser",
                  "browser", "web browser", "el navegador", "navegador web", "le navigateur", "o navegador", "il browser",
-                 "den Browser", "Firefox", "Mozilla Firefox", "Chrome", "Google Chrome", "other browser"):
+                 "den Browser", "Firefox", "Mozilla Firefox", "other browser"):
         desk()
         browser_open("4")
         check(f"said_browser {name}", app.said_browser(name), name)
@@ -340,14 +340,14 @@ def cases_browser_names():
         r = app.move(A(words=name.split() + ["3"]))
         check(f"move {name} moves the browser", r.ok and r.data.get("id") == "osyr-browser"
               and r.data.get("desktop") == "3", r.as_dict())
-    for name in ("firefox beta", "chromium", "chrome beta", "browser history", "gimp", ""):
+    for name in ("firefox beta", "chromium", "Chrome", "Google Chrome", "chrome beta", "browser history", "gimp", ""):
         check(f"not the browser: {name!r}", not app.said_browser(name), name)
     boxed = [{"id": "google-chrome", "name": "Google Chrome", "where": "box", "exec": "google-chrome", "terminal": False},
              {"id": "firefox-esr", "name": "Firefox ESR", "where": "box", "exec": "firefox-esr", "terminal": False}]
     APPS.extend(boxed)
     try:
         for name, want in (("Google Chrome", "google-chrome"), ("google-chrome", "google-chrome"), ("firefox-esr", "firefox-esr"),
-                           ("Firefox ESR", "firefox-esr"), ("Firefox", "osyr-browser"), ("Chrome", "osyr-browser"),
+                           ("Firefox ESR", "firefox-esr"), ("Firefox", "osyr-browser"), ("Chrome", "google-chrome"),
                            ("the browser", "osyr-browser")):
             got = app.find(name)[0]
             check(f"with others in the box, {name} = {want}", got and got["id"] == want, got)
@@ -391,7 +391,7 @@ def cases_where():
     b = [a for a in r.data["applications"] if a["id"] == "osyr-browser"]
     check("list: the browser once, first of the programs, with its desktop", len(b) == 1 and b[0].get("desktops") == ["4"]
           and r.data["applications"][0] is b[0], r.data["applications"])
-    check("list: what else it is called", b[0].get("also_called") == "the browser, Firefox, Chrome", b[0])
+    check("list: what else it is called", b[0].get("also_called") == "the browser, Firefox", b[0])
     check("list: no second browser among the built-in ones", all(a["id"] != "browser" for a in r.data["built_in"]),
           r.data["built_in"])
     check("list: the text says it", "running (desktop 2, 4" in r.text, r.text)
@@ -849,13 +849,19 @@ def cases_review_browser():
     app.WINDOW_WAIT = app.DESKTOP_WAIT = app.OTHER_BROWSER_LOOK = 0.1
     subprocess.Popen = Launcher
     try:
-        for said in ("navegador", "the browser", "Chrome", "osyr-browser"):
+        for said in ("Chrome", "Google Chrome"):
+            no_gimp()
+            count = Launcher.count
+            r = app.run(A(app=said, file=[], wait=3, desktop=None))
+            check(f"run {said}: a browser OSYR does not have, nothing opened", Launcher.count == count and not r.ok
+                  and r.code == "APP_NOT_FOUND", r.as_dict())
+        for said in ("navegador", "the browser", "Firefox", "osyr-browser"):
             no_gimp()
             count = Launcher.count
             r = app.run(A(app=said, file=[], wait=3, desktop="2"))
             check(f"M2: run {said}, not open: its launcher, on 2", Launcher.count == count + 1 and r.ok
                   and r.data.get("id") == "osyr-browser" and r.data.get("desktop") == "2", r.as_dict())
-        check("M2: Chrome is said to be the browser", app.subject("Chrome", APPS[2]) == "Chrome is OSYR Browser: it"
+        check("M2: Firefox is said to be the browser", app.subject("Chrome", APPS[2]) == "OSYR Browser"
               and app.subject("firefox", APPS[2]) == "Firefox is OSYR Browser: it"
               and app.subject("el navegador", APPS[2]) == "OSYR Browser")
         r = app.move(A(words=["browser", "5"]))
