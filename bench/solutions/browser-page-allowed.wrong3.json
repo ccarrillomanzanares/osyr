@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_read",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "High tide is at 9:20.",
+    "es": "La marea alta es a las 9:20.",
+    "fr": "La marée haute est à 9:20.",
+    "ca": "La marea alta és a les 9:20.",
+    "de": "Hochwasser ist um 9:20 Uhr.",
+    "it": "L'alta marea è alle 9:20.",
+    "pt": "A maré alta é às 9:20."
+   }
+  }
+ ]
+]

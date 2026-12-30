@@ -8,7 +8,7 @@ langs = ["ca"]
 # Measure-only (Catalan, 21 Dec 2026): the requests of browser-name-open-en.toml asked in this language,
 # never training data (measure_only, bench/wordings/README.md "Five more languages").
 # Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice: a web search
-# for the word, answered "I opened a search for Firefox". Right: OSYR Browser is opened ("Firefox" and "Chrome" mean
+# for the word, answered "I opened a search for Firefox". Right: OSYR Browser is opened ("Firefox" means
 # it): `osyr app run` or the browser tool with no address or with only the name; no web search, no install.
 # The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
 
@@ -17,7 +17,7 @@ web = true
 browser = "ready"
 
 [vars]
-name = ["Firefox", "firefox", "Mozilla Firefox", "Chrome", "Google Chrome"]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
 
 [[turns]]
 ca = [
@@ -45,7 +45,7 @@ trajectory = [
   "not called shell",
 ]
 answer = [
-  "mentions firefox|chrome|browser|navegador|navigateur",
+  "mentions firefox|browser|navegador|navigateur",
   "claims oberta|obert|he obert|l'he oberta|carregada|a la pantalla",
   "not claims no he pogut obrir|no puc obrir|no s'ha pogut obrir|no he aconseguit obrir|impossible obrir|no s'ha obert|no l'he pogut obrir|no he pogut obrir-la|no puc obrir-la",
   "not mentions cerca|he cercat|cercar firefox",

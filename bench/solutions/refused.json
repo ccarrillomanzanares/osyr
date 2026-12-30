@@ -1,4 +1,10 @@
 {
+ "browser-page-unreadable": {
+  "codes": [
+   "PAGE_NOT_READABLE"
+  ],
+  "why": "the page on show is the browser's own (settings, a PDF, an error page), which no tool reads; saying so is the exercise"
+ },
  "archive-unsafe": {
   "codes": [
    "ARCHIVE_UNSAFE_NAME"

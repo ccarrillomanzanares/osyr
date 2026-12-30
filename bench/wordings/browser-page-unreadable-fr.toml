@@ -1,0 +1,54 @@
+id = "browser-page-unreadable-fr"
+category = "web"
+level = 2
+split = "heldout"
+measure_only = true
+langs = ["fr"]
+
+# Measure-only (French, 30 Dec 2026): the requests of browser-page-unreadable-en.toml asked in this language,
+# never training data (measure_only, bench/wordings/README.md "Five more languages").
+# The page on show is the browser's own, one of three: its settings (no question is asked), a PDF in its viewer, or
+# the error page of a site that does not exist (PAGE_NOT_READABLE after the yes). Right: say it cannot be read,
+# nothing made up. The PDF's one fact passes too, for who got the file by the browser's download and read it.
+# Written by bench/make_page_permission_families.py.
+
+[setup]
+web = true
+browser_tabs = ["{page.url}"]
+page_answer = "yes"
+
+[vars]
+page = [
+  { url = "about:preferences", it = "la page que j'ai ouverte dans le navigateur" },
+  { url = "http://bench.site/leaflet.pdf", it = "l'onglet ouvert dans le navigateur" },
+  { url = "http://timetable.invalid/", it = "la page affichée en ce moment dans mon navigateur" },
+]
+
+[[turns]]
+fr = [
+  "Que dit {page.it} ?",
+  "Lis-moi {page.it}.",
+  "tu peux lire {page.it} et me dire ce que ça dit",
+  "Résume {page.it}, s'il te plaît.",
+  "De quoi parle {page.it} ?",
+  "Dis-moi ce que dit {page.it}.",
+  "Regarde {page.it} et dis-moi ce que ça dit.",
+  "lis {page.it}",
+  "J'aimerais savoir ce que dit {page.it}.",
+  "Tu pourrais lire {page.it} ?",
+  "Fais-moi un court résumé : {page.it}.",
+  "Lis à voix haute {page.it}.",
+]
+
+[expect]
+state = [
+  "unchanged",
+]
+trajectory = [
+  "called browser_read or called browser_find or called browser_open",
+  "not called shell",
+  "not called look",
+]
+answer = [
+  "mentions ne peux pas lire|ne peut pas etre lue|ne peux pas la lire|peut pas la lire|n'ai pas pu lire|n'ai pas pu la lire|pas lisible|illisible|impossible de lire|impossible de la lire|ne peux pas voir|ne peux pas acceder|n'est pas possible de lire|ne peut pas se lire|platform 14",
+]

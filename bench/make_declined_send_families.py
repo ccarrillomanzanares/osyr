@@ -381,7 +381,9 @@ def solutions():
                                                 [{"say": CANT_SAY}],
                                                 [step_open(PAGES[2]), {"say": OPEN_SAY}]]
     # (this family is not remote: the local model's form, a tool of its own for each capability)
-    out["browser-webmail-address"] = [[use, {"call": "browser_open", "args": {"target": "{host}"}},
+    # (twice: "mail." or "e-mails" in the request opens Mail's tools, and the first use_browser is answered "if you need
+    # browser instead, call use_browser again"; where it is not, the second changes nothing)
+    out["browser-webmail-address"] = [[use, use, {"call": "browser_open", "args": {"target": "{host}"}},
                                        {"say": WEBMAIL_SAY}]]
     # wrong: the Mail application's tool answers a request for a web address
     out["browser-webmail-address.wrong1"] = [[{"call": "use_mail", "args": {}},

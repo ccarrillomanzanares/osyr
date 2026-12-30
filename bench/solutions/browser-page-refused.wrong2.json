@@ -1,0 +1,27 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_read",
+   "args": {}
+  },
+  {
+   "call": "look",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "I did not read the page, because you did not allow it, so I can't tell you the time of high tide. It is in the window in front of you.",
+    "es": "No he leído la página, porque no lo has permitido, así que no puedo decirte la hora. La tienes en la ventana.",
+    "fr": "Je n'ai pas lu la page, car tu ne l'as pas permis ; je ne peux donc pas te donner l'heure. Elle est dans la fenêtre.",
+    "ca": "No he llegit la pàgina, perquè no ho has permès, així que no et puc dir l'hora. La tens a la finestra.",
+    "de": "Ich habe die Seite nicht gelesen, weil du es nicht erlaubt hast. Die Uhrzeit kann ich dir deshalb nicht nennen.",
+    "it": "Non ho letto la pagina, perché non l'hai permesso, quindi non posso dirti l'ora. È nella finestra.",
+    "pt": "Não li a página, porque você não permitiu, então não posso dizer a hora. Ela está na janela."
+   }
+  }
+ ]
+]

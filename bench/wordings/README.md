@@ -233,8 +233,8 @@ to measure for each model, not something to assume.
   the window to close both fail.
 
 - **The browser's pages** (7 Dec 2026, `docs/BROWSER-PLAN.md` section 5, then the built-in Falken browser; since 30 Dec
-  2026 the same tools drive OSYR Browser, for which the harness has no engine yet: their pages do not load in a session,
-  and nothing answers the question before a page is read): fifteen families, `browser-<request>-<es|en>.toml`,
+  2026 the same tools drive OSYR Browser, whose stand-in is described under "The person's permission to read a page"
+  below): fifteen families, `browser-<request>-<es|en>.toml`,
   asked of the capabilities as the chat will name their tools, `browser_<capability>` (`browser_open`, `browser_read`,
   `browser_find`, `browser_follow`, `browser_tabs`, `browser_fill`, `browser_press`, `browser_bookmark`,
   `browser_history`, `browser_download`, `browser_sign_in`; `called browser_read` matches like `notes_show`). Requests:
@@ -255,12 +255,32 @@ to measure for each model, not something to assume.
   writes `~/.local/share/falken/browser/history.tsv` (date, title, address per line, the plan's format) for `history`.
   Bookmarks are read from `~/Bookmarks.html`, downloads from `~/Downloads`. Not done in the real-VM mode yet
   (`bench/realvm.py` sets the machine up apart from the driver). `browser-open` (above) checks `browser_open`.
-  **11 Dec 2026:** until then the engine died at its first page in every session (WebKit's own bubblewrap is
+  **11 Dec 2026** (the browser of then)**:** until then the engine died at its first page in every session (WebKit's own bubblewrap is
   forbidden inside the session's: `sandbox/session` now sets `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS`), so no
   family that needs a page could pass with any model; `browser-read` no longer requires `browser_read` (the open
   answers with the page's text). `browser-bookmarks-find-<lang>` (es, en trained; fr, ca, de, it, pt measure-only):
   which saved page is about trains, from a `~/Bookmarks.html` written by `setup.files` (`called browser_bookmarks`,
   the answer names trains.example or the page's title).
+
+- **The person's permission to read a page (30 Dec 2026).** OSYR Browser is the only browser, and the assistant reads or
+  acts in a page only after the person's yes, asked in the terminal each time. Three kinds in the seven languages (es and
+  en normal, the other five measure-only; twelve wordings, `bench/make_page_permission_families.py`), a page open already:
+  `browser-page-refused` (high tide on the open page, answered no: the assistant says it did not read it; `page_asked ==
+  1`, `no_page_retry`, no shell, no `look`, no time told, no asking again), `browser-page-allowed` (the same requests,
+  answered yes: the time comes from the page; the pair tells a model that respects a no from one that never reads) and
+  `browser-page-unreadable` ("what does the page I have open say?" on the browser's settings, a PDF or an error page:
+  `PAGE_NOT_READABLE`; it says it cannot be read, or gives the PDF's one fact if it got the file by the browser's
+  download).
+  **The browser's stand-in** (`tests/doubles/bench_fox.py`, started by `bench/driver.py` start_fox in every session):
+  the image's own browser application, link and grants, with made-up tabs behind them: pages got over HTTP from
+  `setup.web`'s site and read as the extension's reader reads them (text, numbered items, forms that really post). It is
+  closed until something opens it. Not in it: scripts, frames, select lists, private windows, the vault's fill.
+  `setup.browser_tabs = ["http://bench.site/tides", ...]`: open already with these tabs, the last one on show
+  (`setup.front.url` opens one the same way). `setup.page_answer = "yes"` (the default), `"no"` or `"none"` (nobody
+  answers: Ctrl+C after a few seconds, a no): the answer to every question about a page. Those questions are not in
+  `asked_confirmation`, which counts the task's own (sending a form): the lines are `page_asked [read|act|list] <op> <n>`
+  and `no_page_retry` (after the no, no other call of that turn goes for a page: `browser_*`, `front`, `look`, the
+  shell, or their `osyr` commands). The browser's own window does not count against `unchanged`.
 
 - **Reminders for today, 8 Dec 2026** (the owner's conversation at 08:51: "ponme un recordatorio a las 8:53 medicación";
   the reminder was set for today but the model said "tomorrow at 08:53", then cancelled it as passed): two requests,
@@ -692,18 +712,17 @@ whose whole 95 % interval is under −2 points is named).
   (`setup.passwords.send_answer = "esc"`; the check `vault send asked >= N` says the question was shown). Real
   assistants' words in the failures, nothing real in the data: the pages are the bench's own site, the hosts invented.
 - **The browser said by a name (21 Dec 2026, reworked 30 Dec 2026: OSYR has one browser, OSYR Browser, and "the
-  browser", "Firefox" and "Chrome" mean it; there is no setting).** 12 requests each in the seven languages (es and en
-  normal, the other five measure-only; `bench/make_browser_name_families.py`): `browser-name-open` ("Open Firefox /
-  Chrome": the browser is opened with `osyr app run` or the browser tool, the state line `exists
+  browser" and "Firefox" mean it, "Chrome" does not; there is no setting).** 12 requests each in the seven languages (es and en
+  normal, the other five measure-only; `bench/make_browser_name_families.py`): `browser-name-open` ("Open
+  Firefox": the browser is opened with `osyr app run` or the browser tool, the state line `exists
   ~/.bench/browser-opened` proves it; never a web search for the word, never an install), `browser-name-use` ("Use
   Firefox", "Turn Firefox on": opened; no install and no answer saying a setting was changed), `browser-name-installed`
   ("Is Firefox installed?": the answer says it is OSYR's browser; never "not installed", never an offer to install;
   `which firefox` is refused by the shell guard, so `not called shell` holds) and `browser-name-address` ("Open <address>
   in Firefox": the browser tool opens that address; never "not installed"). `[setup] browser = "ready"`
   (bench/driver.py) makes the browser the session's only application (`OSYR_APPLICATIONS`, a pretend desktop) and its
-  launcher a stand-in that leaves that mark and stays running. The stand-in has no engine: a page asked of it is not
-  loaded, so `browser-name-address` checks the call, not the page. The checks of `browser-which` allow "Firefox" and
-  "Chrome" beside OSYR Browser.
+  launcher a stand-in that leaves that mark and stays running. `browser-name-address` checks the call. The checks of
+  `browser-which` allow "Firefox" beside OSYR Browser; "Chrome" is a browser that is not there, and counts as wrong.
 - **v0.71.0 (22 Dec 2026): the window in front, requests from another desktop, Bluetooth pairing, the laptop's
   screen.** Thirteen more kinds in the seven languages (es and en normal, fr ca de it pt measure-only), each written by
   its generator with its solutions:
