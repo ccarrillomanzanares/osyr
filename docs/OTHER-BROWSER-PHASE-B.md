@@ -822,7 +822,7 @@ the vault's fill on "the page on show"); `PAGE_NOT_READY` for a Firefox page wit
 
 Built and tested natively (`tests/otherbrowser_engine_cases.py` `vault_cases`: the vault's daemon, the real link and
 host, a fake Firefox whose background checks mirror `rules.js` on a shared table; `tests/otherbrowser_b_cases.py`
-`fill_js_cases`: the real `rules.js`, `background.js`, `policy.js`, `reader.js` and `content.js` run together in jsc
+`fill_js_cases`: the real `rules.js`, `background.js`, `policy.js`, `reader.js` and `content.js` run together in the tests' JavaScript shell (`osyr-qjs`)
 with a stand-in for Firefox's API and a small DOM; after every scenario the whole state folder is searched for the
 password); not yet run against a real Firefox (list below). The person's key (Super+P, `osyr passwords fill
 --window`, the vault's own window after its master password `unlock --fill`) fills the sign-in form of the Firefox page

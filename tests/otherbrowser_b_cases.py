@@ -12,9 +12,9 @@ id); the extension's end is this program, speaking native messaging on the host'
 in this process (browser_link.Link), with the paths of the image pointed at this tree. Impostors are real processes
 connecting to the real socket.
 
-The extension's own JavaScript (rules.js, policy.js) runs here only if a JavaScript engine is found: the jsc shell
-of the image's WPE WebKit build (build/output/build/wpewebkit-*/bin/jsc, run with the image's own loader), or
-$OSYR_JSC. Without one those cases are skipped and said so. background.js and content.js themselves (the wiring to
+The extension's own JavaScript (rules.js, policy.js) runs here only if a JavaScript engine is found: $OSYR_JSC,
+the build's host shell (build/output/host/bin/osyr-qjs, package/osyr-qjs), or else the jsc shell of an older WPE
+WebKit build (build/output/build/wpewebkit-*/bin/jsc, run with that image's own loader). Without one those cases are skipped and said so. background.js and content.js themselves (the wiring to
 Firefox's API) are not run here: that is the VM's (step B1/B4).
 """
 import glob
@@ -1821,21 +1821,33 @@ def find_jsc():
     env = os.environ.get("OSYR_JSC")
     if env:
         return env.split()
-    for out in (os.path.join(ROOT, "build", "output"), os.path.join(REAL_HOME, "osyr", "build", "output")):
+    outs = (os.path.join(ROOT, "build", "output"), os.path.join(REAL_HOME, "osyr", "build", "output"))
+    for out in outs:
+        # (the per-package one: after "make host-osyr-qjs" alone, before a whole build gathers host/)
+        for sub in (("host",), ("per-package", "host-osyr-qjs", "host")):
+            qjs = os.path.join(out, *sub, "bin", "osyr-qjs")
+            if os.path.exists(qjs) and js_probe([qjs]):
+                return [qjs]
+    for out in outs:
         jsc = sorted(glob.glob(os.path.join(out, "build", "wpewebkit-*", "bin", "jsc")))
         target = os.path.join(out, "target")
         ld = os.path.join(target, "lib", "ld-linux-x86-64.so.2")
         if jsc and os.path.exists(ld):
             cmd = [ld, "--library-path", f"{target}/usr/lib:{target}/lib", jsc[-1]]
-            try:
-                probe = os.path.join(tempfile.mkdtemp(prefix="osyr-obb-jsc-"), "p.js")
-                with open(probe, "w") as fh:
-                    fh.write("print(1+1)")
-                if subprocess.run(cmd + [probe], capture_output=True, text=True, timeout=20).stdout.strip() == "2":
-                    return cmd
-            except (OSError, subprocess.TimeoutExpired):
-                pass
+            if js_probe(cmd):
+                return cmd
     return None
+
+
+def js_probe(cmd):
+    try:
+        with tempfile.TemporaryDirectory(prefix="osyr-obb-jsc-") as tmp:
+            probe = os.path.join(tmp, "p.js")
+            with open(probe, "w") as fh:
+                fh.write("print(1+1)")
+            return subprocess.run(cmd + [probe], capture_output=True, text=True, timeout=20).stdout.strip() == "2"
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 def run_js(jsc, files, tmp, timeout=300):

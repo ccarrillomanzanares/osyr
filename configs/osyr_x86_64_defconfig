@@ -353,6 +353,10 @@ BR2_PACKAGE_HOST_GENIMAGE=y
 BR2_PACKAGE_HOST_DOSFSTOOLS=y
 BR2_PACKAGE_HOST_MTOOLS=y
 
+# --- Tests ------------------------------------------------------------------
+# The JavaScript shell that the browser extension's tests run in (host/bin/osyr-qjs; nothing in the image)
+BR2_PACKAGE_HOST_OSYR_QJS=y
+
 # --- AI providers: pairing (osyr ai pair) ---------------------------------------
 # The key is pasted on the phone or PC; the browser encrypts it with the public key
 # the laptop generates (openssl) and the VPS only sees ciphertext. QR in the terminal.

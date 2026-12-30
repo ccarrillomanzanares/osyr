@@ -1,0 +1,9 @@
+config BR2_PACKAGE_HOST_OSYR_QJS
+	bool "host osyr-qjs"
+	help
+	  A small JavaScript shell for the tests (host only, nothing
+	  in the image): QuickJS behind osyr-qjs.c, installed as
+	  host/bin/osyr-qjs. The tests of the browser extension's own
+	  JavaScript run in it (tests/otherbrowser_b_cases.py).
+
+	  https://bellard.org/quickjs/
