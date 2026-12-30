@@ -2848,6 +2848,41 @@ def replaced_program_cases(bl):
         bl.proc_stat, bl.exe, bl.cmdline, bl.proc_uid = saved
 
 
+def browser_place_cases(bl, tmp):
+    """The browser's processes are put back at their place when memory runs out (the browser writes 0 for itself as
+    it starts): its main process and every process of its folder, raised only, nothing else touched. /proc is stood
+    in for."""
+    proc = os.path.join(tmp, "proc")
+
+    def process(pid, program, value):
+        os.makedirs(os.path.join(proc, str(pid)))
+        os.symlink(program, os.path.join(proc, str(pid), "exe"))
+        with open(os.path.join(proc, str(pid), "oom_score_adj"), "w") as fh:
+            fh.write(f"{value}\n")
+
+    def value(pid):
+        with open(os.path.join(proc, str(pid), "oom_score_adj")) as fh:
+            return fh.read().strip()
+
+    binary = os.path.join(bl.FIREFOX_BASE, bl.FIREFOX_BIN)
+    process(100, binary, 0)
+    process(101, binary, 133)
+    process(102, binary, 900)
+    process(103, "/usr/bin/foot", 100)
+    process(104, bl.FIREFOX_BASE + "-other/osyr-browser-bin", 0)
+    os.makedirs(os.path.join(proc, "self"))
+    n = bl.browser_place(100, proc)
+    got = [value(p) for p in (100, 101, 102, 103, 104)]
+    check("the browser's processes go back to their place when memory runs out, raised only, no other program's",
+          (n, got) == (2, [str(bl.BROWSER_PLACE), str(bl.BROWSER_PLACE), "900", "100", "0"]), (n, got))
+    check("a browser that is gone raises nothing and fails nothing", bl.browser_place(999, proc) == 0)
+    src = open(os.path.join(APP, "browser_link.py"), encoding="utf-8").read()
+    check("the link does it when the browser's host is taken", "        browser_place(host.ff)\n" in src)
+    policies = json.load(open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/osyr-browser/policies/policies.json")))
+    pref = policies["policies"]["Preferences"].get("dom.ipc.processPriorityManager.enabled")
+    check("and the browser's own later changes are off by policy", pref == {"Value": False, "Status": "locked"}, pref)
+
+
 def main():
     bl = load("browser_link_b", os.path.join(APP, "browser_link.py"))
     hm = load("falken_browser_host", HOST)
@@ -2857,6 +2892,7 @@ def main():
         host_link_log_cases(hm, tmp)
         file_cases()
         replaced_program_cases(bl)
+        browser_place_cases(bl, tmp)
         xpi_cases(tmp)
         world = World(bl)
         link_rule_cases(bl)
