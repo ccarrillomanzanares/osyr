@@ -950,7 +950,7 @@ def editor_args(world):
     """The arguments the Diagrams editor gives its copy of the browser (diagrams_editor.engine_command)."""
     ed = load("diagrams_editor_b", os.path.join(os.path.dirname(APP), "diagrams", "diagrams_editor.py"))
     profile = os.path.join(world.run, "falken", "diagrams-editor", "profile-0")
-    return [*ed.engine_command("browser", world.firefox, "falken-diagrams-editor.e1234abcd", "http://127.0.0.1:40000",
+    return [*ed.engine_command(world.firefox, "falken-diagrams-editor.e1234abcd",
                                profile)[1:], "http://127.0.0.1:40000/open/t"]
 
 

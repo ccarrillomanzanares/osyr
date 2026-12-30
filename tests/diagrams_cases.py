@@ -287,36 +287,33 @@ def editor_cases():
         with open(os.path.join(drawio, f), "w") as fh:
             fh.write("x")
     os.environ["FALKEN_DRAWIO_DIR"] = drawio
-    os.environ.pop("FALKEN_DIAGRAMS_ENGINE", None)
     ED.BROWSER_DIR, ED.BROWSER_TOP, ED.BROWSER_UID = folder, top, os.getuid()
     program = os.path.join(folder, "osyr-browser")
 
-    kind, _ = ED.engine()
-    check("no browser in the system: cog", kind == "cog", ED.engine())
+    check("no browser in the system: nothing to show the editor, said",
+          ED.engine() is None and ED.installed() == "the browser that shows the editor could not be started",
+          (ED.engine(), ED.installed()))
     fake_browser(folder, "#!/bin/sh\n")
     os.chmod(top, 0o755)
-    check("the browser is there: it shows the editor", ED.engine() == ("browser", program), ED.engine())
+    check("the browser is there: it shows the editor", ED.engine() == program, ED.engine())
     check("installed() accepts it", ED.installed() is None, ED.installed())
     for label, path in (("its folder", folder), ("a folder above", top), ("its program", program),
                         ("its -bin", program + "-bin")):
         os.chmod(path, 0o775)
-        check(f"a browser somebody else can change ({label}): not started, and never cog instead",
-              ED.engine() == ("browser", None) and "could not be started" in (ED.installed() or ""), ED.engine())
+        check(f"a browser somebody else can change ({label}): not started",
+              ED.engine() is None and "could not be started" in (ED.installed() or ""), ED.engine())
         os.chmod(path, 0o755)
     ED.BROWSER_UID = os.getuid() + 1
-    check("a browser of another account's: not started", ED.engine() == ("browser", None), ED.engine())
+    check("a browser of another account's: not started", ED.engine() is None, ED.engine())
     ED.BROWSER_UID = os.getuid()
 
     profile = os.path.join(HOME, "prof")
     os.mkdir(profile, 0o700)
     app_id = "falken-diagrams-editor.e00000000"
-    origin, url = "http://127.0.0.1:40000", "http://127.0.0.1:40000/open/t"
-    cmd = [*ED.engine_command("browser", program, app_id, origin, profile), url]
+    url = "http://127.0.0.1:40000/open/t"
+    cmd = [*ED.engine_command(program, app_id, profile), url]
     check("the browser's command line", cmd == [program, "--profile", os.path.join(profile, "browser"), "--no-remote",
                                                "--new-instance", "--name", app_id, "--class", app_id, url], cmd)
-    check("cog's command line is as before", [*ED.engine_command("cog", "cog", app_id, origin, profile), url] ==
-          ["cog", f"--gapplication-app-id={app_id}", "--proxy=http://127.0.0.1:40000/",
-           "--ignore-host=127.0.0.1:40000", url])
 
     ED.write_profile(profile, 40000, os.path.join(HOME, "My Documents"))
     with open(os.path.join(profile, "config", "gtk-3.0", "bookmarks")) as fh:
@@ -352,17 +349,15 @@ def editor_cases():
     modes = [os.stat(p).st_mode & 0o777 for p in (os.path.join(profile, "browser"), os.path.join(profile, "home"), user_js)]
     check("the profile is this user's alone", modes == [0o700, 0o700, 0o600], modes)
     os.environ.update(DBUS_SESSION_BUS_ADDRESS="unix:path=/x", SWAYSOCK="/x", MOZ_X="1", WAYLAND_DISPLAY="wayland-1")
-    env = ED.engine_env(profile, "browser", app_id)
+    env = ED.engine_env(profile, app_id)
     check("the browser's environment: HOME and runtime folder of its own, no bus, its own window name",
           env["HOME"] == os.path.join(profile, "home") and env["XDG_RUNTIME_DIR"] == os.path.join(profile, "run")
           and env["MOZ_APP_REMOTINGNAME"] == app_id and env["MOZ_ENABLE_WAYLAND"] == "1"
           and not {"DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK", "MOZ_X", "FALKEN_AUDIT"} & set(env), env)
-    check("cog's environment is as before", ED.engine_env(profile)["HOME"] == HOME
-          and "MOZ_APP_REMOTINGNAME" not in ED.engine_env(profile))
     for k in ("DBUS_SESSION_BUS_ADDRESS", "SWAYSOCK", "MOZ_X", "WAYLAND_DISPLAY"):
         os.environ.pop(k, None)
     abi, ED.landlock_abi = ED.landlock_abi, lambda: 3
-    check("no Landlock ABI 4: said before anything is opened (the browser)",
+    check("no Landlock ABI 4: said before anything is opened",
           "could not be started" in (ED.installed() or ""), ED.installed())
     ED.landlock_abi = abi
     log_cases(ED)
