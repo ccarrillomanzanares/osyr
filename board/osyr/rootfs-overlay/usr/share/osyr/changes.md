@@ -8,7 +8,7 @@
 - Its tab bar is gone, with pinned and sleeping tabs; the browser has its own tabs. The keys Super+Shift+O and Super+Shift+P are gone.
 - `osyr browser engine` is gone, with its `firefox on|off` setting: the assistant now asks each time (below).
 - `osyr update other-browser now` and `rollback` are gone (the old words answer with where to look now): the browser is no longer downloaded from its maker. Its version is in `osyr update browser status`.
-- The browser comes only with a system image update (`osyr update image`, or a new install), not with `osyr update code`.
+- The browser comes only with a system image update (`osyr update image`, or a new install), not with `osyr update code`: after a code-only update there is no browser until the image is updated.
 ### changes
 - "Other browser" is now OSYR Browser ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (`/update` in the chat). It opens the profile "Other browser" had (bookmarks, history, sign-ins, tabs, your extensions).
 - The assistant works in your own tabs and asks you first, each time: before it reads a page, acts in it or sees your list of tabs, with the site's name, answered only with your keyboard. A yes counts for that request only. Every press or tick in a page is asked too.
