@@ -47,7 +47,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user.conf.d/
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
-commit: 981e7eb9
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -467,7 +467,10 @@ the large web page that held the memory, because systemd gives every user servic
 its place, written in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: OSYR Browser first (800, set
 by its launcher, like the diagrams editor's engine and the embedding model), then the box (700), the models (600 and 500),
 ordinary user services and what the person or the assistant runs (100), system services (0), and last the session
-(-100) and the screen locker (-200).
+(-100) and the screen locker (-200). The browser writes 0 for its own main process as it starts, so its 800 is given a
+second time once it runs: to the person's browser by the extension's native host ([[falken-apps#firefox]]), to the
+Diagrams editor's copy by a small program of the editor ([[falken-apps#drawio]]). The browser's own later changes are
+off by policy.
 
 A program may raise its value, and lower it only down to a floor that root gave one of its parents. So the floors are
 set from the system side: the login on tty1 at -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}),

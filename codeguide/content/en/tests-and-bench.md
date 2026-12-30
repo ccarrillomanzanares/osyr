@@ -14,7 +14,7 @@ files:
   - scripts/check-private-names.sh
   - scripts/codeguide-build.py
   - codeguide/
-commit: 842d583d
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -75,7 +75,9 @@ extension, and {{file:tests/doubles/osyr_fox.py}} runs the `osyr` commands again
   what the docs and the person's texts say.
 - `tests/otherbrowser_b_cases.py`: the link's `engine.sock` and who may connect, the native host, and the extension's
   rules (run when a JavaScript engine is found), including that `policy.js` decides like `policy.c`.
-  `tests/otherbrowser_engine_cases.py`: the browser's tools through the link.
+  `tests/otherbrowser_engine_cases.py`: the browser's tools through the link. The engine is the one named in
+  `OSYR_JSC`, or else the build's own host shell, `osyr-qjs` ([[build-and-image#defconfig]]). It also checks that the
+  native host puts the browser's processes back at their place when memory runs out.
 - `tests/osyr_browser_pkg_cases.py`: the package, the post-build step, the policy file and `check-osyr-browser.py`
   ([[build-and-image#browser]]), with made-up folders and a stand-in for `readelf`.
 - `tests/browser_sealed_cases.py`: removing the earlier browser changed nothing the model reads but what was meant. It
@@ -171,7 +173,7 @@ window in front and the guard in the booted image.
 
 Version v0.75.0 adds four sections. `[edit-keys]` tries undo, redo and suspend in the image's own bash and in a prompt read as the chat reads it, and that foot and wmenu were built with OSYR's patches. `[home-locks-at-logout]` logs a new person in twice through the real `/bin/login`: the home must stay open after the first log-out, and after the second the key and a program left running must be gone, with the minute's sweep stopped so that it cannot help (on the USB stick a small encrypted file system is put over `/home` for this check). `[fx-restore]` checks the power-off unit and its order and, with OSYR Browser in the image and a sway running, that two windows of the browser come back on one desktop. `[session-restore]` logs out and looks for a terminal and a Notes window in the new desktop; its header says it had not been run yet when it was written. `[screen]` also checks the picture on the clipboard and that the Alt+Tab service is running.
 
-The `[home-locks-at-logout]` section then logs that person in a third time, after the lock, and checks that WirePlumber (the sound session manager) ends up running with its state folder and no error saving to it (`home-sound-state-after-unlock`); the `[sound]` section counts those errors in the journal and first checks that the journal can be read. In the `[browser]` section, when the hardware test cannot open its web page, the checks print the end of the browser's and tools' logs and open the page once more, to show why.
+The `[home-locks-at-logout]` section then logs that person in a third time, after the lock, and checks that WirePlumber (the sound session manager) ends up running with its state folder and no error saving to it (`home-sound-state-after-unlock`); the `[sound]` section counts those errors in the journal and first checks that the journal can be read. In the `[browser]` section, when the hardware test cannot open its web page, the checks print the end of the browser's and tools' logs and open the page once more, to show why. If a later page is not given to the browser that runs, the launcher's and the link's log lines are printed. A test tab that did not answer in time when it was closed is only reported, but the browser itself must end up closed. The `[memorder]` section waits for the browser to get its place (800) back, and `[diagrams-editor]` checks the same for the editor's copy (`diaged-*-memory-place`).
 
 Other sections look at OSYR Browser: `[other-browser]` (its folder, files and launcher, with the network off),
 `[other-browser-b]` (the real browser, the extension, the link and the tools; long, only with `OTHER_BROWSER_NET=1`) and

@@ -16,7 +16,7 @@ files:
   - package/falken-browser-ext/
   - package/osyr-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: 87dd425a
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -335,7 +335,11 @@ the chat, the launcher, the vault) and `engine.sock` for the browser's native ho
   {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, which allows only
   that extension. It listens on nothing: it connects out to the link and relays one JSON message each way. Whatever the
   extension sends is untrusted: only a known shape is passed on (an answer to a request still waiting, a tab's list of
-  documents, a tab that moved to another site), and addresses must be http(s).
+  documents, a tab that moved to another site), and addresses must be http(s). Each time it starts, it also puts the
+  browser's processes back at their place when memory runs out (800,
+  {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#browser_place}}), because the
+  browser writes 0 for its own main process as it starts ([[login-and-session#memory]]). Values are only raised, and
+  the host's log says `placed`, `place_kept` or `place_refused`.
 - **Who may connect as the host.**
   {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#host_peer}} accepts a process only if it is the
   person's, is the system Python running exactly the host file with the manifest and the extension id, and its parent is the
@@ -461,7 +465,10 @@ nothing of the person's browser is read or written
 and refuses every other site. It is started only inside a Landlock domain (a fence of the kernel's) that lets it connect by
 TCP to the helper's port and nowhere else. Without that fence, or if someone else could change the browser's program, the
 editor does not open. The browser's bar is hidden while its one tab is the editor's. When memory runs out, this copy is ended
-as early as web pages are (`ENGINE_OOM_ADJ`, 800; [[login-and-session#memory]]).
+as early as web pages are (`ENGINE_OOM_ADJ`, 800; [[login-and-session#memory]]). The browser writes 0 for its own main
+process as it starts, so before the helper closes the files to itself it starts a small program (`place_engine`). This
+gives 800 back to every process of the person that runs a program from the browser's folder, a few times while the
+engine starts, for about four minutes, and ends.
 
 A diagram written as plain boxes, with no kind said, becomes an infrastructure diagram when its boxes are named like one: `plain_infrastructure()` in `diagrams_app.py` asks for at least three different infrastructure types, one of them a word that is nothing else (a firewall, a load balancer, or a box called DMZ). Router, switch or cloud alone do not count, because "Saw -> Router -> Sander" is a flowchart. The type words (`diagrams_kinds.py`) are known in the seven languages, in the singular and the plural.
 

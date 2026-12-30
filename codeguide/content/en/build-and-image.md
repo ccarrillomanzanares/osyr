@@ -29,7 +29,7 @@ files:
   - scripts/weekly/
   - browser-build/
   - scripts/check-osyr-browser.py
-commit: 842d583d
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -106,6 +106,9 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
   `BR2_PACKAGE_NGHTTP2` (HTTP/2) and `BR2_PACKAGE_LIBPSL` (the public suffix list, which says which cookies a site may
   set) for `curl` and `git`, `BR2_PACKAGE_BROTLI` (compression: `curl`, `git`, the WOFF2 fonts of FreeType, GnuTLS,
   libass) and `BR2_PACKAGE_DAV1D` (AV1 video in `ffmpeg` and `mpv`).
+- **A tool for the tests** (`BR2_PACKAGE_HOST_OSYR_QJS`): {{dir:package/osyr-qjs/}} builds a small JavaScript shell
+  for the build machine only (QuickJS behind `osyr-qjs.c`, installed as `build/output/host/bin/osyr-qjs`; nothing goes
+  into the image). The JavaScript of the browser's extension is tested in it ([[tests-and-bench]]).
 
 ## The kernel configuration {#kernel}
 

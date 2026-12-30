@@ -31,7 +31,7 @@ files:
   - board/osyr/rootfs-overlay/etc/osyr-browser/
   - board/osyr/rootfs-overlay/usr/share/applications/osyr-browser.desktop
 commands: [box, app, update browser, update other-browser]
-commit: 87dd425a
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -469,7 +469,10 @@ cards, and the developer tools (`DisableDeveloperTools`). It also:
 
 - installs the ad blocker uBlock Origin (`ExtensionSettings`), which the browser itself fetches from Mozilla's store;
   the policy also allows installing extensions from that store (`install_sources`); an extension must be signed;
-- loads the password vault's module for personal certificates (`SecurityDevices`, [[everyday-tools#passwords]]).
+- loads the password vault's module for personal certificates (`SecurityDevices`, [[everyday-tools#passwords]]);
+- switches off the browser's own changing of its processes' place when memory runs out
+  (`dom.ipc.processPriorityManager.enabled`, locked), so that the place OSYR gives it stays
+  ([[login-and-session#memory]]).
 
 OSYR's own extension is not named there: it ships in the browser's own folder, `browser/extensions/`, the one place
 from which the build takes an extension without a signature. Two defaults that a policy cannot set are in
