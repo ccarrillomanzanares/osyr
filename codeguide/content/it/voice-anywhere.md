@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voce ovunque: la finestra davanti e il prompt flottante
 short: Voce ovunque
 summary: Come premi per parlare, la modalità conversazione e un prompt flottante (Super+A) raggiungono l'assistente da qualsiasi finestra: la finestra davanti congelata dal sistema, lo strumento front, le domande poste dove sta la persona e i turni che lasciano il desktop com'era.
-commit: 19c7b000
+commit: be28ecde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -72,10 +72,14 @@ in quest'ordine:
 4. `classify` ordina la finestra: quelle proprie di OSYR (il portachiavi, la finestra del segreto, il video di una chiamata, la domanda della riunione, un
    prompt flottante che la chat non ha avviato, qualsiasi id `osyr-` o `falken-` non provato essere ciò che dice) non vengono mai
    lette (`FRONT_OWN`); un terminale non viene mai letto (`FRONT_TERMINAL`); una finestra del box o di un altro programma non ha
-   lettore (`FRONT_NO_READER`).
-5. Una vista Falken (una finestra che un'applicazione ha aperto per mostrare qualcosa) viene riletta tramite la capacità di lettura propria di quell'applicazione; una scheda del
-   browser Falken tramite `browser read`; Firefox solo quando la persona ha permesso all'assistente di
-   lavorare in Firefox e ha guardato per ultima proprio quella finestra di Firefox (altrimenti `FRONT_NOT_ALLOWED` o `FRONT_MISMATCH`).
+   lettore (`FRONT_NO_READER`). Una finestra con uno degli app id del browser è il browser (questi id sono esclusi dalla regola `osyr-`); qualsiasi programma può attribuirsene uno, quindi il passo 5 controlla di quale processo si tratta.
+5. Una vista Falken (una finestra che un'applicazione ha aperto per mostrare qualcosa) viene riletta con la capacità di
+   lettura propria di quell'applicazione. Il browser si legge con `browser tabs` e `browser read`, solo quando l'ultima
+   finestra del browser guardata, come la conosce il collegamento del browser, è dello stesso processo di quella
+   congelata. Il titolo della scheda deve inoltre essere l'inizio del titolo della finestra; senza il tuo sì a vedere
+   l'elenco delle schede non c'è un titolo da confrontare prima della lettura, quindi si controlla dopo, e se non
+   coincide il testo viene scartato (`FRONT_MISMATCH`; una finestra privata non ha una scheda corrente). Come ogni
+   lettura di una pagina, richiede il tuo sì ([[assistant#after-firefox]]); senza, la risposta è `FRONT_NOT_ALLOWED`.
 
 Il passo 5 non legge mai la finestra stessa: l'albero di sway, `/proc` e il file di richiesta di una vista dicono solo **quale** finestra è.
 Il contenuto viene da `run_app` ([[assistant]]), quindi valgono tutte le regole di una chiamata di applicazione: la domanda per un
@@ -94,7 +98,7 @@ non da un testo che il modello ha appena letto.
 ## I turni da lontano lasciano il desktop com'era {#away}
 
 Quando un turno è da lontano, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} dà a ogni chiamata di applicazione `FALKEN_STAY=1` nel suo
-ambiente (mai ereditato da quello della chat). Il browser Falken allora apre e cambia scheda senza spostare la
+ambiente (mai ereditato da quello della chat). OSYR Browser allora apre e cambia scheda senza spostare la
 persona nel suo spazio di lavoro, a meno che la chiamata dica che la persona ha chiesto di vederlo (`screen=true`; [[falken-apps]]).
 `osyr app run` riporta la persona nello spazio di lavoro in cui era quando un programma non riesce ad avviarsi ([[the-box#app]]).
 La risposta di Super+Spazio viene detta a voce come prima; con il prompt chiuso, un turno vocale da lontano mostra anche due avvisi
@@ -151,7 +155,7 @@ solo per la domanda si chiude, e uno che era aperto ridà il fuoco alla finestra
 ## Che cosa non fa {#limits}
 
 - Il modello non sceglie mai la finestra che legge, e ne legge al massimo una per turno.
-- Terminali, finestre del box, finestre proprie di OSYR e schermata di blocco non vengono mai letti; una finestra privata di Firefox non ha
+- Terminali, finestre del box, finestre proprie di OSYR e schermata di blocco non vengono mai letti; una finestra privata del browser non ha
   scheda corrente e non viene letta.
 - Il codice a cui la persona dice sì (uno script, un interprete) gira come la persona e potrebbe ancora scrivere nel prompt o
   inviare segnali alla chat; la guardia della shell rifiuta tali righe dall'assistente stesso e chiede per il resto ([[guards]]).

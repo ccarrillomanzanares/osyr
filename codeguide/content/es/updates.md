@@ -3,7 +3,7 @@ id: updates
 title: "Actualizaciones: código firmado e imágenes nuevas del sistema"
 short: Actualizaciones
 summary: Cómo llega una versión nueva a un ordenador: etiquetas de git firmadas para el código, un manifiesto firmado para la imagen, la copia archivo a archivo en la otra ranura, el arranque a prueba y el camino de vuelta.
-commit: 6316145f
+commit: be28ecde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -41,7 +41,7 @@ root; en el chat del asistente la persona escribe `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | la actualización de código, por pasos |
 | `osyr update image check\|apply\|rollback\|status\|keep` | la actualización de imagen, por pasos; `keep` conserva una versión nueva que no se conservó en su primer arranque |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | no son para personas: las ejecutan las unidades de systemd y el escritorio (más abajo) |
-| `osyr update other-browser status\|now\|notice\|rollback` | el otro navegador, que se actualiza aparte del sistema: [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | la versión del navegador y si es vieja; el navegador en sí llega con la imagen: [[the-box#other-browser]] |
 
 `apply` y `rollback` preguntan primero: «y/N» en una terminal. Llamadas con `--json` (como hace el asistente) responden
 `CONFIRM_REQUIRED` con un token corto, y la orden se ejecuta de nuevo con `--confirm TOKEN`. El token es un hash de lo que
@@ -207,7 +207,8 @@ diga: alguien ha iniciado sesión en [[glossary#tty1|tty1]], sway responde en su
 seguidos (`STABLE`), dentro de los 300 segundos (`HEALTH_WAIT`) desde el inicio de sesión. Hasta el inicio de sesión espera todo lo que haga falta,
 porque un disco sin cifrado pide la contraseña en tty1; un cierre de sesión durante la comprobación la hace esperar otra vez un inicio de sesión. Llegar al objetivo multiusuario no basta: con una
 pila gráfica rota se llega igualmente, a una consola de texto. Si el sistema nuevo no está sano, confirm anota
-`unkept` con el motivo, avisa en pantalla a un administrador y deja grubenv como está: el siguiente reinicio vuelve atrás.
+`unkept` con el motivo, avisa en pantalla a un administrador y deja grubenv como está: el siguiente reinicio vuelve atrás. Cuando la comprobación acaba, la unidad arranca `osyr-old-firefox.service`. Si esta versión es la conservada, ese servicio borra la
+copia del navegador que descargaron las versiones v0.69.0 a v0.76.0 ([[the-box#other-browser]]).
 
 **Una parada ordenada durante la comprobación.** Una persona puede apagar el ordenador mientras la versión nueva aún se está comprobando, y eso no es una comprobación fallida. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} no hace nada al arrancar, pero su `ExecStop` ejecuta `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) cuando el apagado la detiene. La unidad está ordenada para detenerse antes que `osyr-boot-ok` y que el servicio del modelo. Bajo el cerrojo, `rearm` vuelve a escribir `try` (primero grubenv, luego el registro como `pending`) solo si se cumple todo esto: el registro es de este sistema, sigue `waiting` y sin problema; hay un trabajo de apagado en cola (`shutting_down`: un reinicio con `kexec` nunca lee `try`, así que no cuenta); confirm no ha dejado ninguna marca de fallo (`FAILING`, `/run/osyr-image-failing`, que se escribe mientras el escritorio o el modelo fallan pasados `FAIL_GRACE` segundos) y el modelo funciona; y el registro cuenta menos de `MAX_STARTS` (3) arranques (confirm suma uno a `starts` en cada arranque). Así que una versión nueva cuesta como mucho tres arranques. Un cuelgue, un fallo o un corte de luz nunca ejecutan la unidad: GRUB ya borró `try`, y la versión anterior arranca como antes. Una comprobación fallida, un «conservar» y una vuelta atrás ganan a un rearme: confirm vuelve a quitar `try` (`_disarm`) cuando la comprobación falla, y un confirm de una prueba que ya falló nunca empieza una nueva. Mientras la comprobación corre, la persona recibe un aviso (`CHECKING`, una vez por arranque), y otro cuando la versión se conserva (`KEPT`).
 
@@ -311,7 +312,9 @@ Esta parte se ejecuta en el servidor de compilación y en el ordenador del propi
 4. **Segunda ejecución, la misma orden.** (Las dos ejecuciones de `img`, `vbox` y `hyperv` preguntan primero a `scripts/weekly-guard.py` si la construcción semanal tiene la carpeta de construcción, y se detienen si es así: [[build-and-image#weekly]]; un programa del proyecto, no está en la imagen.) Sube `main` y la etiqueta, comprueba la firma del manifiesto y que la etiqueta
    nombre el sha256 de esta imagen, y luego publica la imagen de actualización, la imagen, la lista y los objetos, y el manifiesto
    **el último** (quien lo lea ya encuentra lo que nombra), comprobando desde fuera que el sitio web sirve los mismos
-   bytes. Una vez que la firma es buena, borra `build/pending-release`. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip.
+   bytes. Una vez que la firma es buena, borra `build/pending-release`. `scripts/publish.sh vbox` hace después el `.ova` de VirtualBox. `scripts/publish.sh hyperv` hace igual `osyr.vhdx.zip` (experimental, sin probar en Hyper-V): un VHDX dinámico de 32 GiB, comprobado con `qemu-img` y arrancado en QEMU en BIOS y en UEFI, y metido en un zip. Antes de las imágenes publica el paquete del navegador (`browser_publish`, en `releases/browser/`), para que
+   el código publicado se pueda construir; las dos ejecuciones comprueban primero que el paquete está y es el que fija el commit de la
+   imagen (`browser_check`).
 5. **¿Sin versión nueva en 90 días?** {{file:scripts/renew-manifest.sh}} hace el mismo manifiesto con un `EXPIRES` posterior,
    firmado de la misma forma (`sign-release.sh renew`).
 

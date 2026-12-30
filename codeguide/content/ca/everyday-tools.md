@@ -3,7 +3,7 @@ id: everyday-tools
 title: Eines de cada dia: fitxers, còpies de seguretat, dispositius i rutines
 short: Eines de cada dia
 summary: La resta de l'ordre osyr: fitxers i cerca de documents, còpies de seguretat, la caixa de contrasenyes, arxius i formularis PDF, xarxa i Bluetooth, discos, impressió, escaneig, la càmera, reunions, rutines, horaris, recordatoris, el resum i la traducció.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -110,7 +110,7 @@ La caixa ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) es con
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar i exportar (KeePass `.kdbx`, CSV del navegador); una entrada dolenta no atura mai una importació: una entrada sense títol ni adreça s'anomena «no name 1», «no name 2»..., i el resultat compta cada tipus (`import_text` a `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diu a les eines de captura de pantalla si ara pot haver-hi una contrasenya a la pantalla |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | llegeix el fitxer `.p12` / `.pfx` d'un certificat personal (OpenSSL mitjançant `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'ajudant de certificats del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | el mòdul PKCS#11 que OSYR Browser carrega per identificar-se amb un certificat |
 
 La caixa és un fitxer **age** corrent: a qualsevol ordinador, `age -d vault.age` amb la contrasenya mestra l'obre, de manera que la
 persona mai no queda lligada a OSYR. `osyr passwords unlock` (escrit en un terminal) l'obre i inicia
@@ -135,17 +135,41 @@ al porta-retalls durant `COPY_SECONDS` (30) marcada com a contrasenya, de manera
 
 Una exportació que s'interromp a mitges pot deixar el seu fitxer temporal, que pot contenir totes les contrasenyes en text pla; per això `clear_stale_temps` s'executa primer en aquella carpeta: només suprimeix els noms que encaixen amb `TEMP_NAME`, que són fitxers normals d'aquesta persona i el procés dels quals ja no existeix, i no segueix mai un enllaç. Si el fitxer ja és al seu lloc però el seu nom temporal no es pot suprimir, no és un error. Si una exportació falla i el fitxer temporal no es pot suprimir, `cannot_write` afegeix que pot quedar un fitxer ocult a la carpeta. El fitxer es fa llegible només per la persona (0600), però un disc FAT, exFAT o NTFS no guarda propietari per fitxer, així que qui tingui la memòria el pot llegir (l'ajuda ho diu i aconsella l'exportació kdbx o age per a una memòria).
 
-L'**emplenament automàtic** lliga això amb el navegador ([[falken-apps]]). `osyr passwords fill` demana a la caixa que ompli un formulari d'inici de sessió.
-La caixa demana el formulari a l'extensió web de la pàgina, i després obre la seva pròpia finestra
-({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra el lloc i els noms d'usuari, cadascun amb una lletra aleatòria. Només omple
-la persona que prem una lletra; la contrasenya va directament a l'extensió, i només en una pàgina l'origen de la qual és
-exactament el de l'entrada i només al marc principal. Després `onscreen.py` fa que les eines de captura de pantalla refusin mentre una pàgina emplenada
-pugui mostrar encara la contrasenya. Tot ompliment (el Super+P de la persona, `osyr passwords fill` i l'autoompliment de l'assistent) passa primer per `browser_in_front` a `daemon.py`, que decideix el navegador: el navegador Falken, o l'altre navegador (Firefox) només mentre la persona ha deixat que l'assistent hi treballi, l'enllaç anomena Firefox com el navegador mirat per última vegada, i la finestra de davant és aquest mateix Firefox. Sempre que no es pugui saber, es nega amb `OTHER_BROWSER` i paraules per al cas (ajust apagat, Firefox encara no connectat, una finestra privada o cap pàgina, dubte), de manera que una contrasenya mai no es pot omplir en una pàgina que la persona no està mirant ([[falken-apps#firefox]]). Una finestra de Firefox al davant mai no deixa que un ompliment vagi al navegador Falken. A Firefox la caixa forta només omple el document superior de la pestanya activa, només una entrada de l'origen exacte d'aquesta pestanya, i l'origen es torna a comprovar per l'extensió i per l'script de la pàgina; quan no es pot saber el resultat, es diu a la persona que la pàgina pot haver estat emplenada (`MAYBE_FILLED`), i es distingeix una pàgina que llença un valor que no ha vist escriure (`NOT_KEPT`). Després d'un ompliment a Firefox, `onscreen.py` refusa captures de pantalla només mentre una pestanya de Firefox a la vista és en un lloc emplenat (`filled-fx`). Cada negativa a la tecla de la persona mostra un avís amb el motiu (`fill_notice` a `passwords/cli.py`); el seu propi no no mostra res.
+**L'emplenament automàtic** lliga això amb el navegador ([[falken-apps]]). `osyr passwords fill` demana a la caixa que
+empleni un formulari d'accés a OSYR Browser. La caixa demana el formulari a l'extensió web de la pàgina i obre la seva
+pròpia finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) amb el lloc i els noms d'usuari, cadascun amb una lletra a l'atzar. Només emplena la persona que
+prem una lletra; la contrasenya va directament a l'extensió, i només al document superior de la pestanya activa, en una
+pàgina amb un origen exactament igual al de l'entrada. L'extensió i l'script de la pàgina tornen a comprovar l'origen.
+Quan no es pot saber el resultat, s'avisa la persona que la pàgina pot haver quedat emplenada (`MAYBE_FILLED`), i es
+distingeix una pàgina que descarta un valor que no ha vist teclejar (`NOT_KEPT`). Cada negativa a la tecla de la
+persona mostra un avís amb el motiu (`fill_notice` a `passwords/cli.py`); el seu propi no no mostra res.
 
-*Nou a la v0.72.0.* Tres coses canvien en l'emplenament per a l'altre navegador.
-Primera: quan la finestra pròpia de la caixa forta és al davant (Super+P amb la caixa forta bloquejada: s'hi escriu la contrasenya mestra i l'emplenament continua), `front_for_fill` a `daemon.py` pren la finestra on sway tenia el focus just abans, que troba `focus_order`; les finestres pròpies de la caixa forta són les que tenen l'id d'aplicació `VAULT_APP_ID` (`falken-passwords`). Qualsevol altra finestra al davant es pren tal com és. Segona: quan no hi ha enllaç però hi ha una finestra de Firefox oberta que no és la del davant, la negativa és `OTHER_BROWSER` (no segur), mai «el navegador no és obert», que enviava la persona pel camí equivocat (`firefox_window_open`). Tercera: cada `Refused` porta una paraula curta `at` que diu quina comprovació ha refusat; `note` l'escriu a `passwords.log` al costat del codi, de manera que es distingeixen dues negatives amb el mateix codi (continuen sent només paraules fixes). Pel costat del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} registra un enllaç que es tanca a l'instant sense dir res com un sol `unlinked` amb el motiu `refused` (l'interruptor de la persona és apagat), i després calla fins que un enllaç conserva l'amfitrió, en lloc d'escriure `linked` i `unlinked` cada dos segons. Una revisió posterior va fer tres regles més (també de la v0.72.0). La finestra que hi ha sota la de la caixa forta es pren només si és a l'espai de treball de la finestra de la caixa forta (`workspace_of`, de manera que una finestra que no es veu no és mai la bona) i només si la finestra de la caixa forta és de debò la seva (`vault_window_ours`): qualsevol programa pot reclamar l'id d'aplicació, així que el seu procés ha de ser el d'aquesta caixa forta o un que ella mateixa ha obert (`PROMPTS`). Quan el programa de l'extrem del navegador de l'enllaç no és el propi d'OSYR (`link_ok` diu que no), la negativa és `LINK_NOT_OURS`, una negativa de seguretat que no és mai «el navegador no és obert» ni «torna a prémer la tecla»: la caixa forta no hi envia res, i `fill_notice` diu a la persona que reiniciï l'ordinador i ho informi si torna a passar (`browser_in_front` la deixa passar sigui quina sigui la finestra del davant).
+Cada emplenament (el Super+P de la persona, `osyr passwords fill` i l'emplenament automàtic de l'assistent) passa
+primer per `browser_in_front` a `daemon.py`: va a la pestanya actual de la finestra d'OSYR Browser que la persona ha
+mirat per última vegada ([[falken-apps#firefox]]), i quan hi ha una finestra del navegador al davant ha de ser aquesta
+mateixa. Sempre que no es pot saber, es nega amb `OTHER_BROWSER` i paraules per al cas (no segur, encara no
+connectat, una finestra privada o sense pàgina), de manera que una contrasenya només va a la pestanya que es veu a la
+finestra del navegador que la persona ha mirat per última vegada, mai a una altra pestanya ni a una altra finestra.
+Aquesta finestra no cal que sigui la del davant (hi pot haver el xat), i per això la finestra pròpia de la caixa de
+contrasenyes diu quin és el lloc. Després d'un emplenament, `onscreen.py` fa que les eines de captura es neguin mentre
+el
+navegador està en marxa i una pestanya activa mostra un lloc emplenat o cap pàgina web, o quan no es pot preguntar al
+navegador i l'emplenament hi va anar, fins que es tanqui, la persona surti de la sessió o executi
+`osyr passwords forget-fills`.
 
-La caixa forta omple Firefox només mentre l'ús de Firefox per l'assistent (`browser.engine.firefox`) és activat: no hi ha un segon interruptor. Per això es recorda a la persona, a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` mostra `VAULT_REMINDER` un cop com a avís d'escriptori la primera vegada que s'obre l'altre navegador mentre existeix una caixa forta i l'interruptor és apagat (un fitxer marcador ho recorda), i `vault_made` el mostra quan es crea o importa una caixa forta amb l'altre navegador instal·lat. `osyr passwords status` afegeix la mateixa línia mentre l'altre navegador és instal·lat i l'interruptor és apagat (`firefox_line`; `firefox_switch_off` a les dades). Nou a la v0.72.0: l'avís surt un sol cop, el que passi primer: `show_vault_reminder` no fa res quan `reminded` diu que ja s'ha mostrat, i escriu el marcador (`~/.local/state/osyr/vault-firefox-reminded`) abans de mostrar res. Si el marcador no es pot escriure (un disc ple o de només lectura), una marca a `$XDG_RUNTIME_DIR` ho limita a un cop per sessió; sense cap de les dues no es mostra, de manera que no surt mai a cada inici. `status` mira primer l'interruptor i només després, de manera barata, si el navegador hi és (`vault_reminder_line`, `looks_installed`), perquè una comprovació completa dels fitxers del navegador és massa lenta per a cada `status`.
+Alguns detalls d'aquesta comprovació (des de la v0.72.0). Quan la finestra del davant és la de la mateixa caixa
+(Super+P amb la caixa tancada: la contrasenya mestra s'hi escriu i l'emplenament ve a continuació), `front_for_fill` a
+`daemon.py` agafa la finestra que sway tenia enfocada just abans, que troba amb `focus_order`; les finestres de la
+caixa són les d'app id `VAULT_APP_ID` (`falken-passwords`). Aquesta finestra anterior només s'agafa si és al mateix
+escriptori que la de la caixa (`workspace_of`) i només si la finestra de la caixa és de debò seva
+(`vault_window_ours`): qualsevol programa pot declarar l'app id, així que el seu procés ha de ser el d'aquesta caixa o
+un que ella mateixa ha obert (`PROMPTS`). Qualsevol altra finestra del davant s'agafa tal com és. Quan no hi ha enllaç
+però hi ha una finestra del navegador oberta que no és la del davant, la negativa és `OTHER_BROWSER` (no segur), mai
+«el navegador no és obert» (`firefox_window_open`). Cada `Refused` porta una paraula curta `at` que diu quina
+comprovació l'ha rebutjat; `note` l'escriu a `passwords.log` al costat del codi (sempre només paraules fixes). Quan el
+programa de l'extrem del navegador no és el propi d'OSYR (`link_ok` diu que no), la negativa és `LINK_NOT_OURS`, sigui
+quina sigui la finestra del davant: la caixa no li envia res, i `fill_notice` demana a la persona que reiniciï
+l'ordinador i ho comuniqui si torna a passar.
 
 **Després d'un emplenament**, una pàgina podria tornar a escriure la contrasenya d'una manera que el navegador no
 pot amagar, així que un model remot rep el que respon el navegador només després del sí de la persona
@@ -161,33 +185,34 @@ hora d'inici mentre té el bloqueig de `vault.pid`): el xat hi guarda un «sí p
 quan la caixa forta es bloqueja i aquest procés acaba.
 Les finestres de la caixa forta demanen al terminal que marqui el que s'enganxa, i un enganxat marcat mai no compta com la tecla.
 
-**Certificats personals.** Alguns llocs (sobretot administracions públiques) identifiquen una persona amb un certificat
-durant el handshake TLS en lloc d'una contrasenya. La caixa també els guarda, en una llista `certificates` al costat de
-les contrasenyes, al mateix fitxer xifrat, i el navegador en demana un només a través de la finestra de la caixa:
+**Certificats personals.** Alguns llocs (sobretot administracions públiques) identifiquen la persona amb un certificat
+durant la salutació TLS en lloc d'una contrasenya. La caixa també els guarda, en una llista `certificates` al costat de
+les contrasenyes, al mateix fitxer xifrat. OSYR Browser no rep mai la clau: demana signatures a la caixa a través d'un
+mòdul **PKCS#11** ([[glossary#pkcs11]], la manera estàndard que un programa faci servir una clau que en guarda un
+altre):
 
-1. `osyr passwords certificate import FILE` (de la persona mateixa: `USER_ONLY` per a l'assistent, com totes les ordres
-   de contrasenyes que no pot executar) llegeix el fitxer amb `pkcs12.py`. La contrasenya del fitxer s'escriu al
-   terminal (`secure.read_secret`) i no es guarda mai: el que es guarda és el certificat, les autoritats que l'han
-   emès (en ordre) i la clau com a PEM PKCS#8 sense xifrar, dins del fitxer age. Un certificat caducat, una
-   contrasenya errònia o un fitxer sense la seva clau es refusa amb paraules clares. Les exportacions antigues de
-   Windows (RC2-40) necessiten el proveïdor `legacy` d'OpenSSL, que `pkcs12.py` carrega. `vault.py` guarda un marcador
-   buit, `certificates.on`, al costat de la caixa mentre en conté un, perquè el navegador sàpiga si ha de preguntar
-   gens mentre la caixa està bloquejada.
-2. Quan un lloc demana un certificat, el motor de la pestanya (cog, amb el pedaç d'OSYR; vegeu [[falken-apps]]) inicia
-   `osyr-vault-cert` i escriu el servidor, el port i la pàgina a l'entrada estàndard. `certhelper.py` respon `NONE` a
-   l'acte quan la caixa no conté cap certificat o el servidor té més de 100 lletres. Després comprova el servidor ell
-   mateix amb una connexió TLS pròpia (`probe_server`, millor esforç, 8 segons com a màxim, s'omet darrere d'un
-   servidor intermediari): en TLS 1.3 es pregunta al motor abans que hagi comprovat el servidor, de manera que un
-   servidor en què el sistema no confia rep `NONE` sense finestra. Obre la finestra que demana la contrasenya mestra
-   quan la caixa està bloquejada, i després envia `{"op": "certificate"}` a la caixa.
-3. `daemon.py` respon aquesta petició només quan el procés que pregunta és el Python del sistema el pare del qual és
-   el motor d'una de les pestanyes del navegador (`cert_helper_tab`: el seu pid i hora d'inici a `tabs.json`, el seu
-   programa cog). Aleshores diu `{"asking": true}`, i l'ajudant es fa no bolcable abans que arribi res de secret.
-   Pregunta a la persona a la seva finestra (`show_certificate` de `prompt.py`: el lloc que ho demana, després el lloc
-   de la pàgina si és un altre, amb un avís, cada nom sencer; una lletra aleatòria per certificat; Esc no envia res;
-   els caducats es mostren però no s'ofereixen; un bloqueig de la caixa acaba la pregunta). Després d'una lletra, i
-   només llavors, respon el PEM, que l'ajudant escriu al motor amb la ruta del sòcol de la caixa: el motor només
-   conserva el sí mentre aquest sòcol sigui el mateix. `passwords.log` només rep paraules fixes.
+1. `osyr passwords certificate import FILE` (només de la persona: `USER_ONLY` per a l'assistent, com tota ordre de
+   contrasenyes que no pot executar) llegeix el fitxer amb `pkcs12.py`. La contrasenya del fitxer s'escriu al terminal
+   (`secure.read_secret`) i no es guarda mai: el que es guarda és el certificat, les autoritats que l'han emès (en
+   ordre) i la clau com a PEM PKCS#8 sense xifrar, dins del fitxer age. Un certificat caducat, una contrasenya
+   equivocada o un fitxer sense la clau es rebutgen amb paraules clares. Les exportacions antigues de Windows (RC2-40)
+   necessiten el proveïdor `legacy` d'OpenSSL, que `pkcs12.py` carrega.
+2. El navegador carrega `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) per directiva (`SecurityDevices` a
+   `/etc/osyr-browser/policies/policies.json`). És un testimoni de només lectura, sense PIN, que no guarda cap clau ni
+   secret: demana a la caixa les parts públiques dels certificats (`certificate-tokens`) i cada signatura
+   (`certificate-sign`), una connexió i una petició cada vegada. Amb la caixa tancada no hi ha certificat: obre-la i
+   torna a carregar la pàgina. La mateixa finestra del navegador pregunta quin certificat fer servir en un lloc, i per
+   defecte no recorda la tria.
+3. `daemon.py` respon aquestes dues peticions només a l'OSYR Browser de la persona, el seu procés principal, amb la
+   mateixa regla de l'enllaç del navegador (`browser_process` a `browser_link.py`: el programa del sistema, engegat com
+   l'engega el seu llançador, amb el perfil de la persona i amb aquell entorn). Primer es dona al procés un número d'un
+   sol ús, i cada tros que envia l'ha d'haver escrit aquell mateix procés (`certificate_connection`).
+4. Abans de la primera signatura amb un certificat, la caixa pregunta a la persona a la seva pròpia finestra
+   (`show_certificate_sign` de `prompt.py`: nom, emissor i data del certificat, i el lloc de la pestanya del davant,
+   només com a pista). La lletra ho permet fins que la caixa es tanqui, aquell navegador es tanqui o passin 8 hores;
+   Esc ho rebutja i aquest no dura un minut. Es fan com a molt 30 signatures per minut (RSA o corba el·líptica, a
+   `ossl.py`). Al navegador només se li mostren els certificats vàlids avui, i `passwords.log` rep només paraules
+   fixes i l'identificador del certificat.
 
 **Desat per a una altra adreça.** Un emplenament necessita exactament l'origen de la pàgina. Quan no n'hi ha cap
 entrada, la negativa `NO_ENTRY_FOR_SITE` ara també diu si hi ha entrades desades per a una adreça propera (*nou a la

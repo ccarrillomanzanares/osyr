@@ -2,7 +2,7 @@
 id: glossary
 title: Glossario
 summary: Le parole che questa guida usa, ciascuna spiegata in una o due frasi, con il capitolo in cui conta di più.
-commit: af94d714
+commit: be28ecde
 ---
 
 Ogni termine ha un'ancora propria, così un capitolo può rimandarvi con `[[glossary#term]]`. I termini sono in ordine alfabetico
@@ -381,6 +381,11 @@ scrittura cancella il flag. Vedi [[people-and-homes#must-change]].
 Il filtro di pacchetti di Linux. Il firewall di OSYR è un insieme di regole nftables che lascia uscire tutto e entrare solo le risposte. Vedi
 [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+Il browser web di OSYR: una compilazione propria del codice di Firefox, inclusa nel sistema (app id `osyr-browser`) e
+aggiornata solo con un aggiornamento dell'immagine. Vedi [[falken-apps#firefox]] e [[the-box#other-browser]].
+
 ### Overlay {#overlay}
 
 La cartella `board/osyr/rootfs-overlay/`: i file propri di OSYR (script, impostazioni, unità, il codice di `osyr`) copiati così
@@ -412,6 +417,12 @@ Le voci dal suono naturale con cui parla OSYR, eseguite dal programma sherpa-onn
 ### PipeWire {#pipewire}
 
 Il server audio: ogni registrazione e riproduzione passa da lui. Vedi [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Un'interfaccia standard con cui un programma usa una chiave tenuta da altri. OSYR Browser si identifica con un
+certificato personale tramite un modulo PKCS#11 di OSYR, mentre la chiave resta nel vault delle password. Vedi
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -678,10 +689,6 @@ o se sono in conflitto. Vedi [[sync-and-sharing#cycle]].
 
 Una finestra che mostra alla persona il documento o l'elenco di un'applicazione Falken e si aggiorna da sola; l'assistente riceve solo
 un breve riassunto. Vedi [[falken-apps#views]].
-
-### Avviso della cassaforte {#vault-reminder}
-
-La riga mostrata una sola volta quando si crea o si importa una cassaforte di password, che dice che Firefox si compila solo tramite l'uso che l'assistente fa della cassaforte. Novità della v0.72.0. Vedi [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

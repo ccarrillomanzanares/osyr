@@ -3,7 +3,7 @@ id: calls
 title: "Anrufe: SIP, private Anrufe, Gruppen und Video"
 short: Anrufe
 summary: SIP-Anrufe mit baresip und private, Ende-zu-Ende-verschlüsselte Anrufe per Link: die Schlüssel in Python, der Medienhelfer in C++, der Anrufserver, das Relay und der Gruppen-Weiterleiter in Go.
-commit: 8a9d9847
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -148,7 +148,7 @@ Alles lebt im Speicher, und nichts wird auf die Festplatte geschrieben. Byte- un
 
 ## Die Seite {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} ist das, was ein Gast öffnet: `call.html`, `call.js`, `callcrypto.js` und die Worker, mit den noble-Kryptografiebibliotheken in `vendor/` mitgeliefert (ihre Hashes in `vendor/HASHES`). Nichts wird von außen geladen. Das Geheimnis des Links wird nur aus dem Adressfragment gelesen. Auf die eigene Audio-Transformation von WebKit war auf OSYRs Desktop kein Verlass (der Kopf von `rtc.py` sagt, WPE WebKit habe keine funktionierende Encoded Transform), weshalb OSYR für seine eigenen Anrufe den Helfer statt der Seite benutzt.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} ist das, was ein Gast öffnet: `call.html`, `call.js`, `callcrypto.js` und die Worker, mit den noble-Kryptografiebibliotheken in `vendor/` mitgeliefert (ihre Hashes in `vendor/HASHES`). Nichts wird von außen geladen. Das Geheimnis des Links wird nur aus dem Adressfragment gelesen. OSYRs eigene Anrufe benutzen diese Seite nicht: Der Ton läuft über den Helfer. Der Kopf von `rtc.py` nennt den Grund: WPE WebKit, die Engine des früheren eingebauten Browsers von OSYR, hatte keine funktionierende Encoded Transform.
 
 {{file:scripts/call-page-pin.py}} fixiert die Seite: Es schreibt in `call.html` eine Import Map mit der SHA-384 jedes JavaScript-Moduls, das die Seite importiert (Modul-Worker haben keine Import Map, also werden `transform-worker.js` und was es importiert nicht abgedeckt), und schreibt `csp.txt`, den Content-Security-Policy-Header mit der SHA-256 dieser Inline-Map und ohne anderes erlaubtes Inline-Skript. Der Seitentest führt es mit `--check` aus.
 

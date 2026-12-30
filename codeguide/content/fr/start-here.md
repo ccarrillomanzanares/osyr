@@ -2,7 +2,7 @@
 id: start-here
 title: Pour commencer : OSYR en une page
 summary: De quoi OSYR est fait, comment les pièces s'empilent, où chacune se trouve dans le dépôt, et comment lire le reste de ce guide.
-commit: c889e024
+commit: be28ecde
 ---
 
 ## Ce qu'est OSYR {#what}
@@ -35,7 +35,7 @@ En clair, depuis le bas :
 - **Les personnes** se connectent sur un écran de connexion ; le dossier personnel de chacune est chiffré avec sa propre clé ([[login-and-session]], [[people-and-homes]]).
 - **La commande `osyr`** est l'unique porte d'entrée du système, pour la personne comme pour l'assistant : chaque action est `osyr <espace> <commande>`, et chaque réponse est un court JSON avec un code stable ([[osyr-cli]]).
 - **L'assistant** est une boucle autour d'un modèle de langage : il lit vos mots, le modèle choisit un outil, du code fixe décide si l'appel peut s'exécuter ou s'il doit d'abord vous demander, et le résultat retourne au modèle ([[assistant]], [[guards]]). Le modèle lui-même tourne dans un serveur séparé, derrière un garde-fou ([[model-server]]).
-- **Ce que vous utilisez** se trouve au-dessus : le bureau [[glossary#sway|sway]], les applications Falken (Notes, Agenda, Mail, le navigateur...), la voix (aussi depuis n'importe quelle fenêtre, [[voice-anywhere]]), les appels, la synchronisation et les nombreuses commandes de tous les jours. Les programmes qu'OSYR n'inclut pas vont dans un conteneur, la boîte ([[the-box]]).
+- **Ce que vous utilisez** se trouve au-dessus : le bureau [[glossary#sway|sway]], les applications Falken (Notes, Agenda, Mail...), le navigateur web (OSYR Browser, la compilation du code de Firefox faite par OSYR), la voix (aussi depuis n'importe quelle fenêtre, [[voice-anywhere]]), les appels, la synchronisation et les nombreuses commandes de tous les jours. Les programmes qu'OSYR n'inclut pas vont dans un conteneur, la boîte ([[the-box]]).
 - **Entre deux versions**, une tâche planifiée sur le serveur de construction passe en revue chaque paquet de l'image et, le dimanche soir,
   construit les mises à jour sûres de la base et démarre le résultat ; elle ne publie jamais ([[build-and-image#weekly]], des scripts du projet, pas dans l'image).
 
@@ -56,6 +56,7 @@ Elles viennent de `docs/ARCHITECTURE.md`. Quand un bout de code paraît étrange
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | la liste de Buildroot de ce qui entre dans l'image |
 | `package/` | nos propres paquets Buildroot : les programmes que Buildroot n'a pas (greetd, llama-cpp-asr, les aides d'appel...) |
+| `browser-build/` | la recette qui compile OSYR Browser à partir du code de Firefox, à part de Buildroot |
 | `board/osyr/` | les réglages du noyau, GRUB, la disposition du disque et les scripts lancés après la construction |
 | `board/osyr/rootfs-overlay/` | **tout ce qu'OSYR ajoute au système** : la commande `osyr`, l'assistant, les services, les réglages |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | le paquet Python derrière la commande `osyr` ; l'essentiel de la logique est ici |

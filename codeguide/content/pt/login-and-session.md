@@ -3,7 +3,7 @@ id: login-and-session
 title: O ecrã de início de sessão, a sessão e o ecrã de bloqueio
 short: Início de sessão e sessão
 summary: Quem inicia sessão e como: o osyr-getty no tty1, o ecrã de início de sessão do greetd desenhado num terminal, as pilhas PAM, o osyr-session a arrancar o sway, os serviços próprios da pessoa depois de a pasta pessoal abrir, terminar a sessão e o ecrã de bloqueio.
-commit: acdc79aa
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -340,7 +340,7 @@ que `enable` funcione, e continuam desligados para todos graças a {{file:board/
 também pode ser escrito no lançador (Super+D). Pergunta primeiro, na língua da pessoa, com o menu do lançador
 (`osyr-menu`): "Cancel" é a primeira linha, depois "Log out", depois os títulos das janelas abertas (`windows()` lê a
 árvore do sway; no máximo `MAX_LISTED` = 8, depois "and N more"), porque o seu trabalho não guardado se perde. Escape
-ou "Cancel" não muda nada. Em "Log out", `close_browser()` faz primeiro com que o outro navegador (o Firefox) feche as suas janelas por ordem enquanto ainda têm um ecrã, para que possam voltar da próxima vez ([[the-box#other-browser-quit]]): espera no máximo 15 segundos, nada quando esse navegador não está a correr, e uma falha é escrita no registo (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mas nunca impede o fim da sessão. Desde a v0.76.0, o ficheiro de marca nomeado a seguir já está escrito antes disso (`mark()`), para que o que se fecha não seja registado como fechado. Depois, `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
+ou "Cancel" não muda nada. Em "Log out", `close_browser()` faz primeiro com que o OSYR Browser feche as suas janelas por ordem enquanto ainda têm um ecrã, para que possam voltar da próxima vez ([[the-box#other-browser-quit]]): espera no máximo 15 segundos, nada quando esse navegador não está a correr, e uma falha é escrita no registo (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mas nunca impede o fim da sessão. Desde a v0.76.0, o ficheiro de marca nomeado a seguir já está escrito antes disso (`mark()`), para que o que se fecha não seja registado como fechado. Depois, `leave()` escreve um ficheiro de marca, `$XDG_RUNTIME_DIR/osyr/logout` (modo
 0600, nunca através de uma ligação) e executa `swaymsg exit`; se o sway não o aceita, a marca é removida outra vez e um
 aviso diz que a sessão continua aberta. Um `exit` falhado conta na mesma como aceite se o sway já não responde logo a seguir (`sway_answers()` pergunta `swaymsg -t get_version` até três vezes): o sway muitas vezes termina antes de enviar a resposta a `exit`, e sem isto a marca seria removida mesmo com a sessão a fechar. `osyr-logout --now` salta a pergunta. Fora do ambiente de trabalho recusa
 (saída 2, `NOT_IN_DESKTOP`).
@@ -355,8 +355,7 @@ mede quanto tempo o sway correu:
 | num computador instalado (`/etc/osyr/install.conf` existe): o sway correu pelo menos 10 segundos e depois falhou (um erro) | diz "the desktop stopped" (o ambiente de trabalho parou) com o caminho do registo, escreve um rasto (`session crash-end`), espera 5 segundos e sai: a sessão termina, o home fecha-se e o ecrã de início de sessão volta |
 | o sway falhou ao arrancar ou terminou em menos de 10 segundos, ou qualquer falha na pen USB | uma shell no tty1 com o caminho do registo e "Type 'exec osyr-session' to retry" (escreva 'exec osyr-session' para tentar de novo), a única forma de reparar, nunca um ciclo de início de sessão |
 
-Um ambiente de trabalho que terminou sem o `osyr-logout` (a segunda e a terceira linhas) não fechou primeiro o outro
-navegador. Esse navegador está então a terminar sozinho e a anotar as suas janelas abertas, por isso o `osyr-session`
+Um ambiente de trabalho que terminou sem o `osyr-logout` (a segunda e a terceira linhas) não fechou primeiro o navegador. Esse navegador está então a terminar sozinho e a anotar as suas janelas abertas, por isso o `osyr-session`
 espera por ele (`browser_quit`, os mesmos 15 segundos no máximo) antes de sair, já que o fim da sessão para todos os
 programas de uma vez. Depois do `osyr-logout` não espera segunda vez. Quando o computador é desligado ou reiniciado, uma
 unidade do sistema faz este trabalho antes de as sessões serem paradas ([[the-box#other-browser-quit]]).
@@ -443,8 +442,7 @@ locked": um portátil a 3 % não deve morrer acordado.
 Quando um portátil fica sem memória, o núcleo termina o programa com a pontuação mais alta: o seu tamanho mais o seu
 `oom_score_adj`. Num portátil de 7 GB com sete separadores do navegador, terminou uma vez o som e o barramento de
 mensagens da sessão antes da página web grande que ocupava a memória, porque o systemd dá 200 a todos os serviços do
-utilizador. Agora cada tipo de programa tem o seu lugar, escrito em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primeiro os separadores do navegador (900
-para um separador que não está à vista, 800 para o que está, [[falken-apps#tabbar]]), depois a caixa (700), os
+utilizador. Agora cada tipo de programa tem o seu lugar, escrito em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primeiro o OSYR Browser (800, posto pelo seu lançador, como o motor do editor de diagramas e o modelo de embeddings), depois a caixa (700), os
 modelos (600 e 500), os serviços normais do utilizador e o que a pessoa ou o assistente executam (100), os serviços do sistema (0) e por fim a sessão (-100) e o
 bloqueio do ecrã (-200).
 
@@ -457,9 +455,10 @@ que fica com o bloqueio.
 
 Tudo o que o sway arranca herda o seu -100, por isso os programas que a pessoa ou o assistente executam sobem para 100 ao arrancar (`memorder.at_least`): o terminal (`osyr-term`, exceto o que corre o chat), o lançador (`osyr-menu`), cada comando `osyr`, as linhas de comando do assistente e as aplicações Falken. Assim um programa descontrolado termina antes dos modelos e da sessão, nunca depois.
 
-Antes de o núcleo ter de escolher, o **systemd-oomd** age apenas sobre os separadores do navegador: cada separador
-corre no seu próprio âmbito em {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, e quando a memória está escassa há 15 segundos ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) o oomd termina um separador
-inteiro. O `oom.txt` do relatório de problemas ([[diagnostics#diag]]) diz o que foi terminado, por nome e tamanho.
+O **systemd-oomd**, que pode agir antes de o núcleo ter de escolher, mantém os seus limites em {{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}
+(swap 90 % cheio, ou parado à espera de memória 40 % do tempo durante 15 segundos) para as unidades que peçam para ser
+vigiadas. Nenhuma unidade do OSYR o pede, por isso quem escolhe é o núcleo. O `oom.txt` do relatório de problemas
+([[diagnostics#diag]]) diz o que um ou outro terminou.
 
 ## O que isto protege, e o que não protege {#limits}
 

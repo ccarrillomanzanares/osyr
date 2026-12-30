@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Ce qui se passe quand une mise à jour arrive
 summary: La vérification quotidienne, la notification, la signature et la copie dans l'autre emplacement, le démarrage à l'essai et la conservation de la nouvelle version ou le retour en arrière.
-commit: 5847060c
+commit: be28ecde
 ---
 
 Ce parcours suit une nouvelle **image système** (pas seulement du nouveau code) sur un OSYR installé sur un disque, du jour où le
@@ -63,6 +63,8 @@ pièces sont expliquées dans [[updates]] ; ce qui se passe si le courant est co
 14. Quand les deux ont tenu 45 secondes (confirm abandonne s'ils ne sont pas montés dans les 5 minutes qui suivent la connexion), il écrit `slot=` comme ce système dans
     `grubenv`, met à jour `SLOT=` dans `/etc/osyr/install.conf` et supprime l'enregistrement d'essai. Dès lors, c'est le bon
     système, et l'ancien dans l'autre emplacement est la version précédente vers laquelle revient `osyr update image rollback`.
+    Quand la vérification est finie, l'unité lance aussi {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-old-firefox.service}}. Seulement si la version en marche est celle qui est gardée,
+    il supprime la copie de Firefox de Mozilla que les versions jusqu'à v0.76.0 téléchargeaient dans `/home/.osyr/firefox`, dont l'emplacement précédent avait besoin.
 15. Si le bureau ou le modèle ne monte pas à temps, confirm écrit `unkept` avec la raison, affiche une notification critique
     à l'administrateur et ne change **pas** `grubenv`. Le redémarrage suivant revient à l'ancien système.
 16. Si le nouveau système n'atteint jamais confirm (le noyau ne se charge pas, une panique, le mode d'urgence, l'ordinateur

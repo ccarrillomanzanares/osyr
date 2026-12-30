@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sync zwischen Geräten und Dateien teilen
 short: Sync & Teilen
 summary: Der verschlüsselte Sync der Geräte einer Person über den Sync-Server und das Senden von Dateien an ein Handy im Heimnetz.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}

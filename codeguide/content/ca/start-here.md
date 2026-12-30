@@ -2,7 +2,7 @@
 id: start-here
 title: Comença aquí: OSYR en una pàgina
 summary: De què està fet OSYR, com les peces se situen les unes damunt de les altres, on viu cadascuna al repositori, i com llegir la resta d'aquesta guia.
-commit: c889e024
+commit: be28ecde
 ---
 
 ## Què és OSYR {#what}
@@ -48,7 +48,7 @@ En paraules, de baix cap a dalt:
 - **L'assistent** és un bucle al voltant d'un model de llenguatge: llegeix les teves paraules, el model tria una eina, codi fix
   decideix si això pot executar-se o t'ha de preguntar primer, i el resultat torna al model ([[assistant]],
   [[guards]]). El model mateix s'executa en un servidor separat darrere d'una guarda ([[model-server]]).
-- **El que fas servir** és a dalt de tot: l'escriptori [[glossary#sway|sway]], les aplicacions Falken (Notes, Agenda, Mail, el navegador...), la veu
+- **El que fas servir** és a dalt de tot: l'escriptori [[glossary#sway|sway]], les aplicacions Falken (Notes, Agenda, Mail...), el navegador web (OSYR Browser, la compilació pròpia d'OSYR del codi de Firefox), la veu
   (també des de qualsevol finestra, [[voice-anywhere]]), les trucades, la sincronització, i les moltes ordres de cada dia. Els programes que OSYR no inclou van en un contenidor, la caixa
   ([[the-box]]).
 - **Entre versions**, una tasca programada al servidor de compilació revisa cada paquet de la imatge i, les nits de diumenge,
@@ -76,6 +76,7 @@ Vénen de `docs/ARCHITECTURE.md`. Quan algun codi sembla estrany, una d'aquestes
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | la llista de Buildroot del que entra a la imatge |
 | `package/` | els nostres propis paquets de Buildroot: programes que Buildroot no té (greetd, llama-cpp-asr, els ajudants de trucades...) |
+| `browser-build/` | la recepta que compila OSYR Browser a partir del codi de Firefox, a part de Buildroot |
 | `board/osyr/` | els ajustos del kernel, GRUB, la disposició del disc i els scripts que s'executen després de la compilació |
 | `board/osyr/rootfs-overlay/` | **tot el que OSYR afegeix al sistema**: l'ordre `osyr`, l'assistent, els serveis, els ajustos |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | el paquet Python que hi ha darrere de l'ordre `osyr`; la major part de la lògica és aquí |

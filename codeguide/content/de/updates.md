@@ -3,7 +3,7 @@ id: updates
 title: Updates: signierter Code und neue System-Images
 short: Updates
 summary: Wie eine neue Version auf einen Computer kommt: signierte Git-Tags für den Code, ein signiertes Manifest für das Image, die Datei-für-Datei-Kopie in den anderen Slot, der Probestart und der Weg zurück.
-commit: 6316145f
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -40,7 +40,7 @@ root; im Chat des Assistenten tippt die Person `/update`.
 | `osyr update undo` | macht das letzte Update rückgängig: ein Code-Update, wenn es dafür eine Sicherung gibt, sonst das Image-Update (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | das Code-Update, in Schritten |
 | `osyr update image check\|apply\|rollback\|status\|keep` | das Image-Update, in Schritten; `keep` behält eine neue Version, die bei ihrem ersten Start nicht behalten wurde |
-| `osyr update other-browser status\|now\|notice\|rollback` | der andere Browser, der getrennt vom System aktualisiert wird: [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | die Version des Browsers und ob sie alt ist; der Browser selbst kommt mit dem Image: [[the-box#other-browser]] |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | nicht für Personen: von systemd-Einheiten und vom Desktop ausgeführt (unten) |
 
 `apply` und `rollback` fragen zuerst: „y/N“ in einem Terminal. Mit `--json` aufgerufen (wie es der Assistent tut) antworten sie
@@ -208,7 +208,8 @@ bestätigt: Jemand hat sich auf [[glossary#tty1|tty1]] angemeldet, sway antworte
 am Stück (`STABLE`), innerhalb von 300 Sekunden (`HEALTH_WAIT`) nach der Anmeldung. Bis zur Anmeldung wartet es, so lange es dauert,
 denn ein Datenträger ohne Verschlüsselung fragt am tty1 nach dem Passwort; eine Abmeldung während der Prüfung lässt es wieder auf eine Anmeldung warten. Das Erreichen des Multi-User-Ziels genügt nicht: Bei einem
 defekten Grafikstack wird es trotzdem erreicht, an einer Textkonsole. Ist das neue System nicht gesund, vermerkt confirm
-`unkept` mit dem Grund, informiert einen Administrator auf dem Bildschirm und lässt grubenv, wie es ist: Der nächste Neustart geht zurück.
+`unkept` mit dem Grund, informiert einen Administrator auf dem Bildschirm und lässt grubenv, wie es ist: Der nächste Neustart geht zurück. Ist die Prüfung vorbei, startet die Unit `osyr-old-firefox.service`. Ist diese Version die behaltene, entfernt dieser Dienst die
+Browser-Kopie, die die Versionen v0.69.0 bis v0.76.0 heruntergeladen haben ([[the-box#other-browser]]).
 
 **Ein geordnetes Herunterfahren während der Prüfung.** Eine Person kann den Computer herunterfahren, während die neue Version noch geprüft wird, und das ist keine gescheiterte Prüfung. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} tut nichts, wenn sie startet, aber ihr `ExecStop` führt `osyr update image rearm` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/image.py#image_rearm}}) aus, während das Herunterfahren sie stoppt. Die Einheit ist so geordnet, dass sie vor `osyr-boot-ok` und dem Modelldienst stoppt. Unter der Sperre schreibt `rearm` wieder `try` (zuerst grubenv, dann den Eintrag als `pending`), aber nur, wenn alles Folgende gilt: Der Eintrag gehört zu diesem System, ist noch `waiting` und ohne Problem; ein Shutdown-Job ist eingereiht (`shutting_down`: ein Neustart über `kexec` liest `try` nie, also ist er keiner); confirm hat keine Fehlermarke hinterlassen (`FAILING`, `/run/osyr-image-failing`, geschrieben, solange der Desktop oder das Modell nach `FAIL_GRACE` Sekunden ausfällt) und das Modell läuft; und der Eintrag zählt weniger als `MAX_STARTS` (3) Starts (confirm addiert bei jedem Start eins zu `starts`). Eine neue Version kostet also höchstens drei Starts. Ein Hängenbleiben, ein Absturz oder ein Stromausfall führt die Einheit nie aus: `try` wurde von GRUB gelöscht, und die vorherige Version startet wie bisher. Eine gescheiterte Prüfung, ein Behalten und ein Rollback gehen vor einem erneuten Scharfstellen: confirm nimmt `try` wieder weg (`_disarm`), wenn die Prüfung scheitert, und ein confirm eines schon gescheiterten Probestarts beginnt nie einen neuen. Während die Prüfung läuft, bekommt die Person eine Meldung (`CHECKING`, einmal pro Start), und eine weitere, wenn die Version behalten wird (`KEPT`).
 
@@ -312,7 +313,9 @@ Dieser Teil läuft auf dem Build-Server und auf dem Computer des Besitzers, nich
 4. **Zweiter Lauf, derselbe Befehl.** (Beide Läufe von `img`, `vbox` und `hyperv` fragen zuerst `scripts/weekly-guard.py`, ob der wöchentliche Build den Build-Ordner hält, und halten an, wenn ja: [[build-and-image#weekly]]; ein Skript des Projekts, nicht im Image.) Er pusht `main` und das Tag, prüft die Signatur des Manifests und dass das Tag
    die sha256 dieses Images nennt, und veröffentlicht dann das Update-Image, das Image, die Liste und die Objekte und das Manifest
    **zuletzt** (wer es liest, findet schon, was es nennt), wobei er von außen prüft, dass die Website dieselben
-   Bytes ausliefert. Sobald die Signatur gut ist, entfernt er `build/pending-release`. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`. `scripts/publish.sh hyperv` erzeugt genauso `osyr.vhdx.zip` (experimentell, nicht auf Hyper-V getestet): eine dynamische VHDX von 32 GiB, mit `qemu-img` geprüft und in QEMU mit BIOS und mit UEFI gestartet, dann in eine Zip-Datei gepackt.
+   Bytes ausliefert. Sobald die Signatur gut ist, entfernt er `build/pending-release`. `scripts/publish.sh vbox` erzeugt danach die VirtualBox-`.ova`. `scripts/publish.sh hyperv` erzeugt genauso `osyr.vhdx.zip` (experimentell, nicht auf Hyper-V getestet): eine dynamische VHDX von 32 GiB, mit `qemu-img` geprüft und in QEMU mit BIOS und mit UEFI gestartet, dann in eine Zip-Datei gepackt. Vor den Images veröffentlicht er das Paket des Browsers (`browser_publish`, nach `releases/browser/`), damit
+   sich der veröffentlichte Quellcode bauen lässt; beide Läufe prüfen zuerst, dass das Paket da ist und das ist, das der Commit des
+   Images festlegt (`browser_check`).
 5. **Keine neue Version in 90 Tagen?** {{file:scripts/renew-manifest.sh}} erzeugt dasselbe Manifest mit einem späteren `EXPIRES`,
    auf dieselbe Weise signiert (`sign-release.sh renew`).
 

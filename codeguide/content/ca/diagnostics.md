@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnòstics: traces, autoproves i informes de problemes
 short: Diagnòstics
 summary: Com ajuda OSYR quan alguna cosa va malament: la traça que deixa cada eina, osyr sys i la seva prova de maquinari, el diagnòstic de l'ordinador lent, osyr-hwtest, i l'informe de problema i el seu receptor.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -61,7 +61,7 @@ més pesades viuen als fitxers de sota. (Una subordre més, `sys sudo`, pertany 
 
 | Ordre | Fitxer | Què fa |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | què necessita l'atenció de la persona: la contrasenya de fàbrica, i l'altre navegador quan no s'ha pogut mantenir al dia |
+| `osyr sys status` | `sys.py` | què necessita l'atenció de la persona: la contrasenya de fàbrica, i el navegador quan és antic o no és segur |
 | `osyr sys selftest` | `sys.py` | prova el maquinari, una línia cadascun |
 | `osyr sys thermal` | `thermal.py` | temperatura, velocitat i estrangulament de la CPU |
 | `osyr sys power` | `power.py` | el perfil automàtic de bateria / endollat |
@@ -257,7 +257,7 @@ ho pugui revertir (`save_fix`, `f_undo`).
 :::why
 L'assistent no ha de poder fer mal a l'ordinador mentre intenta ajudar. Així que algunes coses **no** es tanquen ni s'aturen mai,
 digui's el que es digui: els fils del kernel, els processos del sistema i d'altres persones, l'escriptori, el
-terminal, els shells, el so, la xarxa, el xat i tots els programes d'OSYR, i el servidor del model (se li baixen els fils
+terminal, els shells, el so, la xarxa, el xat i tots els programes d'OSYR (OSYR Browser no n'és un: la persona el pot tancar com qualsevol navegador), i el servidor del model (se li baixen els fils
 en comptes). Les llistes són `NEVER_CLOSE`, `NEVER_CLOSE_PREFIX` i `NEVER_STOP` a `slow.py`. El text llegit dels
 registres i de la llista de processos es marca com a dades, no com a instruccions (`NOTE`), perquè un programa hostil podria posar-se
 un nom amb una frase dirigida al model.
@@ -269,9 +269,17 @@ L'autoprova no ho pot comprovar tot: si s'ha sentit un pip, si un llapis USB es 
 de bloqueig funciona. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} és una prova guiada per a una màquina real. Fa sol tot el que pot i
 només pregunta a la persona el que necessita ulls o orelles. La llista és `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (executa les proves de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` i `dictation`; també es comprova un recordatori. La prova `web` posa `OSYR_BROWSER_KEEP=cog`: prova el navegador Falken encara que hi hagi el Firefox instal·lat. La prova `web` també comprova que les
-finestres del navegador són una de visible a l'àrea de treball 2 i les altres al *scratchpad*, i que una pàgina que va a un altre lloc, torna enrere i
-hi torna a anar continua mostrant cada pàgina (`web-cross-site`; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` i `dictation`; també es comprova un recordatori.
+
+La prova `web` fa servir OSYR Browser com ho fa la persona, amb `osyr browser open`, `read` i `tabs` des del seu propi terminal,
+sense necessitar cap sí del xat. El navegador només dona les seves pàgines a una persona en un terminal, de manera que
+llançada des del xat o des d'una tasca programada la prova falla i ho diu (`NEEDS_GRANT`). Obre i llegeix la pàgina web
+d'OSYR (o `OSYR_HWTEST_URL`), comprova que la finestra del navegador és una, a l'àrea de treball 2 (`web-window`), i
+després, amb petites pàgines servides des del mateix ordinador, que les galetes sobreviuen al tancament del navegador
+(`web-cookie`), que una pàgina que va a un altre lloc, torna enrere i hi torna a anar continua mostrant cada pàgina
+(`web-cross-site`), i el vídeo i el so. Només tanca les pestanyes que ha obert, que reconeix per l'adreça, i deixa les de
+la persona. Un navegador que ja era obert només es tanca (per a la prova de les galetes) després de preguntar, i es torna
+a obrir; sense aquest sí, la prova s'omet. Un navegador que ha engegat la prova es tanca en ordre al final.
 
 Cada prova crida `record` amb `ok`, `warn`, `fail` o `skip`. Una pregunta la fa `ask`, que torna «ningú
 allà» amb `--auto` o quan no hi ha terminal, i llavors la prova s'omet, mai falla. Des de la v0.76.0 només responen una pregunta les tecles premudes després d'ella, i on
@@ -285,11 +293,14 @@ enviar-lo mitjançant `osyr-diag --no-screenshots --quick`.
 | `--no-send` | no oferir enviar el resultat |
 | `--only a,b` | només aquestes proves (`--list` les mostra) |
 
-Una prova mostra com tracta les màquines lentes. La prova del navegador obre cada pàgina mitjançant `open_page`. Si el
-navegador respon `PAGE_NOT_READY` (el seu motor encara s'està iniciant), la pàgina normalment encara arriba, de manera que
-`read_until` la torna a llegir fins a `READY_WAIT` (150 segons); també s'espera un lector que encara no contesta (`PAGE_NOT_ANSWERING`). Una pàgina només compta quan hi són les seves paraules i la seva adreça és la que s'ha obert (`there`: el mateix host i un camí que comença igual), així la pàgina que es veia abans no pot passar per ella. Un navegador que no és obert, una pàgina d'error o una pàgina que no arriba mai continuen fallant, i una fallada de `web-open` també anota la pista de la resposta, l'únic lloc on alguns errors diuen el motiu.
+Una prova mostra com tracta les màquines lentes. La prova del navegador obre cada pàgina mitjançant `open_page`. L'`open` de
+la persona només lliura l'adreça al navegador, de manera que `read_until` llegeix la pàgina fins que ha arribat, durant
+fins a `READY_WAIT` (150 segons; la primera engegada del navegador després d'arrencar pot ser lenta). Només s'esperen les
+respostes d'una pàgina que encara està de camí (`COMING`, com `PAGE_NOT_READY` o `BROWSER_NOT_OPEN`); qualsevol altre
+rebuig és definitiu, igual que una adreça que no s'ha pogut donar al navegador ja en marxa (`ADDRESS_NOT_DELIVERED`).
+Una pàgina només compta quan hi són les seves paraules i la seva adreça és la que s'ha obert (`there`: el mateix host i un camí que comença igual), així la pàgina que es veia abans no pot passar per ella. Una fallada de `web-open` també anota la pista de la resposta, l'únic lloc on alguns errors diuen el motiu.
 
-Les comprovacions de mitjans del navegador (`web-video`, `web-audio`) no esperen un temps fix: la del vídeo llegeix la pàgina de prova cada 2 segons fins que el vídeo porta 1 segon (com a molt `MEDIA_WAIT` = 30 segons), i la del so demana a la persona que faci clic a «Play sound» a la pàgina (el navegador només engega el so després d'un clic de debò), espera el clic com a molt `CLICK_WAIT` = 90 segons i després el so com a molt `SOUND_WAIT` = 20 segons («AUDIO blocked» falla a l'instant; sense clic, o amb `--auto`, és `skip`), perquè un equip lent triga segons a arrencar el sistema de mitjans del navegador. Cada detall de l'informe es guarda en una sola línia.
+Les comprovacions de mitjans del navegador (`web-video`, `web-audio`) no esperen un temps fix: la del vídeo llegeix la pàgina de prova cada 2 segons fins que el vídeo porta 1 segon (com a molt `MEDIA_WAIT` = 30 segons), i la del so demana a la persona que faci clic a «Play sound» a la pàgina (el navegador només engega el so després d'un clic de debò), espera el clic com a molt `CLICK_WAIT` = 90 segons i després el so com a molt `SOUND_WAIT` = 20 segons («AUDIO blocked» falla a l'instant; sense clic, o amb `--auto`, és `skip`), perquè un equip lent triga segons a arrencar la reproducció de mitjans del navegador. Cada detall de l'informe es guarda en una sola línia.
 
 ## L'informe de problema: `osyr-diag` {#diag}
 
@@ -300,7 +311,7 @@ l'escriptori no hagi arrencat. Recull en una carpeta temporal privada (`umask 07
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), qui ocupa la memòria (`memory-by-program.txt`, de
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: només noms de programa, mai una línia d'ordres, amb nombre, RAM i swap), energia i temperatura, gràfics, so (incloent-hi les proves del còdec i de
 cancel·lació d'eco), fitxers de veu i mides, el diari de systemd i les unitats fallides, l'estat del servidor del model i una
-mesura curta de velocitat, la xarxa, l'estat d'instal·lació de l'altre navegador i el diari del seu instal·lador
+mesura curta de velocitat, la xarxa, la versió del navegador, si és antic i el que la imatge anota de la seva compilació
 (`other-browser.txt`, i el registre propi del llançador, només amb codis, [[the-box#other-browser]]), el resultat d'`osyr sys selftest` i l'últim `osyr-hwtest`. Cada ordre s'executa
 mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè res no pugui penjar la recollida.
 
@@ -308,10 +319,10 @@ mitjançant `run`, que la limita a `RUN_TIMEOUT` segons (20 per defecte) perquè
 
 **Què no recull mai.** No agafa les claus dels proveïdors d'IA, les contrasenyes de wifi (`/var/lib/iwd` es deixa estar), el text
 dels recordatoris (només quants n'hi ha), ni `shell.log` (cada ordre que ha executat l'assistent). Els registres de la carpeta
-d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS` (inclou `sway.log` i, des de la v0.73.0, `sway.log.tail`, les últimes línies d'una sessió llarga que `osyr-logcap` guarda quan `sway.log` és ple; [[login-and-session#logcap]]), i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges de l'altre navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la v0.72.0, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
+d'estat de la persona s'envien **pel nom**: la llista `SENT_LOGS` (inclou `sway.log` i, des de la v0.73.0, `sway.log.tail`, les últimes línies d'una sessió llarga que `osyr-logcap` guarda quan `sway.log` és ple; [[login-and-session#logcap]]), i una segona llista, `NEVER_SENT_LOGS`, de registres que es queden. Entre ells hi ha `browser-host.log` (el pont de missatges del navegador) i `camera.log` (cada ús de la càmera de la caixa, amb els noms dels programes de la persona; a la v0.72.0, també `microphone.log`, el mateix per al micròfon), i els seus `.old`. Un
 registre nou no s'envia fins que algú decideix que s'ha d'enviar; la prova `tests/diag_cases.py` falla si l'arbre pot
 escriure un registre que no és a cap de les dues llistes. Les aplicacions de Falken ([[falken-apps]]) només es descriuen pel seu funcionament:
-`osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol.
+`osyr-diag-apps` en inicia cadascuna a part i informa de recomptes i respostes sí/no, mai d'una nota, un correu ni un títol. Els registres de l'enllaç i de les baixades del navegador tampoc no es copien: l'informe rep quantes vegades ha passat cada esdeveniment i motiu de l'enllaç en 14 dies (`apps/browser-link.txt`) i, de les baixades, línies reconstruïdes només amb camps comprovats, mai una adreça ni el nom d'un fitxer (`apps/browser-downloads.txt`).
 
 **Què pregunta.** Amb terminal primer pregunta què ha passat; el text va a `description.txt`, el primer que veu un
 lector. Després, cadascun opcional i apagat per defecte: imatges dels escriptoris, quina de les

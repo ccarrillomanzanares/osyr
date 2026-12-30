@@ -3,7 +3,7 @@ id: calls
 title: Les appels : SIP, appels privés, groupes et vidéo
 short: Appels
 summary: Les appels SIP avec baresip, et les appels privés chiffrés de bout en bout par lien : les clés en Python, l'aide multimédia en C++, le serveur d'appels, le relais et le relais de groupe en Go.
-commit: 8a9d9847
+commit: be28ecde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -148,7 +148,7 @@ Tout vit en mémoire et rien n'est écrit sur le disque. Des limites d'octets et
 
 ## La page {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} est ce qu'un invité ouvre : `call.html`, `call.js`, `callcrypto.js` et les workers, avec les bibliothèques de cryptographie noble embarquées dans `vendor/` (leurs empreintes dans `vendor/HASHES`). Rien n'est chargé de l'extérieur. Le secret du lien est lu uniquement dans le fragment de l'adresse. La propre transformation audio de WebKit ne pouvait pas être utilisée sur le bureau d'OSYR (l'en-tête de `rtc.py` dit que WPE WebKit n'a pas d'Encoded Transform qui fonctionne), ce qui est la raison pour laquelle OSYR utilise l'aide plutôt que la page pour ses propres appels.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} est ce qu'un invité ouvre : `call.html`, `call.js`, `callcrypto.js` et les workers, avec les bibliothèques de cryptographie noble embarquées dans `vendor/` (leurs empreintes dans `vendor/HASHES`). Rien n'est chargé de l'extérieur. Le secret du lien est lu uniquement dans le fragment de l'adresse. Les appels propres d'OSYR n'utilisent pas cette page : le son passe par l'aide. L'en-tête de `rtc.py` en donne la raison : WPE WebKit, le moteur de l'ancien navigateur intégré d'OSYR, n'avait pas d'Encoded Transform qui fonctionne.
 
 {{file:scripts/call-page-pin.py}} épingle la page : il écrit dans `call.html` une import map avec le SHA-384 de chaque module JavaScript que la page importe (les workers de modules n'ont pas d'import map, donc `transform-worker.js` et ce qu'il importe ne sont pas couverts), et écrit `csp.txt`, l'en-tête Content-Security-Policy avec le SHA-256 de cette map intégrée et aucun autre script intégré autorisé. Le test de la page le lance avec `--check`.
 

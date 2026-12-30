@@ -2,7 +2,7 @@
 id: glossary
 title: Glossário
 summary: As palavras que este guia usa, cada uma explicada numa ou duas frases, com o capítulo onde mais importa.
-commit: af94d714
+commit: be28ecde
 ---
 
 Cada termo tem a sua própria âncora, para que um capítulo possa ligar-se a ele como `[[glossary#termo]]`. Os termos
@@ -389,6 +389,11 @@ e recebe uma nova frase de recuperação; a mesma escrita limpa a marca. Veja [[
 O filtro de pacotes do Linux. A firewall do OSYR é um conjunto de regras nftables que deixa sair tudo e entrar só
 respostas. Veja [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+O navegador web do OSYR: uma compilação própria do código do Firefox, incluída no sistema (app id `osyr-browser`) e
+atualizada apenas com uma atualização da imagem. Veja [[falken-apps#firefox]] e [[the-box#other-browser]].
+
 ### Sobreposição (overlay) {#overlay}
 
 A pasta `board/osyr/rootfs-overlay/`: os ficheiros próprios do OSYR (scripts, definições, unidades, o código `osyr`)
@@ -422,6 +427,12 @@ As vozes de som natural com que o OSYR fala, executadas pelo programa sherpa-onn
 ### PipeWire {#pipewire}
 
 O servidor de som: toda a gravação e reprodução passa por ele. Veja [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Uma interface padrão com que um programa usa uma chave guardada por outro. O OSYR Browser identifica-se com um
+certificado pessoal através de um módulo PKCS#11 do OSYR, enquanto a chave fica no cofre de palavras-passe. Veja
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -696,10 +707,6 @@ versões é mais nova ou se estão em conflito. Veja [[sync-and-sharing#cycle]].
 
 Uma janela que mostra à pessoa o documento ou a lista de uma aplicação Falken e se atualiza sozinha; o assistente só
 recebe um resumo curto. Veja [[falken-apps#views]].
-
-### Aviso do cofre {#vault-reminder}
-
-A linha mostrada uma só vez quando se cria ou importa um cofre de palavras-passe, a dizer que o Firefox só é preenchido através do uso que o assistente faz do cofre. Novo na v0.72.0. Ver [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

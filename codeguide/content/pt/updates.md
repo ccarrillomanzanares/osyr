@@ -3,7 +3,7 @@ id: updates
 title: Atualizações: código assinado e novas imagens do sistema
 short: Atualizações
 summary: Como uma versão nova chega a um computador: etiquetas git assinadas para o código, um manifesto assinado para a imagem, a cópia ficheiro a ficheiro para a outra ranhura, o arranque de teste e o caminho de volta.
-commit: 6316145f
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -41,7 +41,7 @@ root; na conversa do assistente a pessoa escreve `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | a atualização de código, por passos |
 | `osyr update image check\|apply\|rollback\|status\|keep` | a atualização da imagem, por passos; `keep` mantém uma versão nova que não foi mantida no seu primeiro arranque |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | não são para pessoas: executados por unidades do systemd e pelo ambiente de trabalho (abaixo) |
-| `osyr update other-browser status\|now\|notice\|rollback` | o outro navegador, que é atualizado à parte do sistema: [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | a versão do navegador e se é antiga; o próprio navegador chega com a imagem: [[the-box#other-browser]] |
 
 O `apply` e o `rollback` perguntam primeiro: "y/N" num terminal. Chamados com `--json` (como faz o assistente) respondem
 `CONFIRM_REQUIRED` com um token curto, e o comando é executado de novo com `--confirm TOKEN`. O token é um hash do que
@@ -210,7 +210,8 @@ dizer: alguém iniciou sessão no [[glossary#tty1|tty1]], o sway responde no seu
 seguidos (`STABLE`), dentro de 300 segundos (`HEALTH_WAIT`) do início de sessão. Até ao início de sessão espera o tempo que for preciso,
 porque um disco sem cifra pede a palavra-passe no tty1; um fim de sessão durante a verificação faz-no esperar de novo por um início de sessão. Chegar ao alvo multi-user não basta: com uma pilha gráfica
 avariada é alcançado na mesma, numa consola de texto. Se o sistema novo não está saudável, o confirm regista
-`unkept` com o motivo, avisa um administrador no ecrã e deixa o grubenv como está: o reinício seguinte volta atrás.
+`unkept` com o motivo, avisa um administrador no ecrã e deixa o grubenv como está: o reinício seguinte volta atrás. Quando a verificação acaba, a unidade arranca o `osyr-old-firefox.service`. Se esta versão é a que foi mantida, esse serviço remove a
+cópia do navegador que as versões v0.69.0 a v0.76.0 descarregaram ([[the-box#other-browser]]).
 
 **Um desligar ordenado durante a verificação.** Uma pessoa pode desligar o computador enquanto a versão nova ainda está a ser verificada,
 e isso não é uma verificação falhada. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} não faz nada ao arrancar, mas o seu `ExecStop`
@@ -326,7 +327,9 @@ Esta parte corre no servidor de construção e no computador do dono, não nos c
    se a construção semanal tem a pasta de construção, e param se a tiver: [[build-and-image#weekly]]; um script do projeto, não está na imagem.) Envia o `main` e a etiqueta, verifica a assinatura do manifesto e que a etiqueta
    nomeia o sha256 desta imagem, depois publica a imagem de atualização, a imagem, a lista e os objetos, e o manifesto
    **por último** (quem o lê já encontra o que ele nomeia), verificando de fora que o site serve os mesmos
-   bytes. Quando a assinatura está boa, remove `build/pending-release`. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip.
+   bytes. Quando a assinatura está boa, remove `build/pending-release`. O `scripts/publish.sh vbox` faz depois o `.ova` do VirtualBox. O `scripts/publish.sh hyperv` faz da mesma forma o `osyr.vhdx.zip` (experimental, não testado no Hyper-V): um VHDX dinâmico de 32 GiB, verificado com `qemu-img` e arrancado no QEMU em BIOS e em UEFI, e posto num zip. Antes das imagens publica o pacote do navegador (`browser_publish`, em `releases/browser/`), para que
+   o código publicado possa ser construído; as duas execuções verificam primeiro que o pacote está lá e é o que o commit da
+   imagem fixa (`browser_check`).
 5. **Sem versão nova em 90 dias?** {{file:scripts/renew-manifest.sh}} faz o mesmo manifesto com um `EXPIRES` posterior,
    assinado da mesma maneira (`sign-release.sh renew`).
 

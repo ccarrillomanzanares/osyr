@@ -3,7 +3,7 @@ id: calls
 title: Trucades: SIP, trucades privades, grups i vídeo
 short: Trucades
 summary: Trucades SIP amb baresip, i trucades privades xifrades d'extrem a extrem mitjançant un enllaç: les claus en Python, l'ajudant de mitjans en C++, el servidor de trucades, el repetidor i el reenviador de grups en Go.
-commit: 8a9d9847
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -234,10 +234,7 @@ descriu a {{file:scripts/osyr-call.service}} (el seu propi compte, sense `/home`
 
 ## La pàgina {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} és el que obre un convidat: `call.html`, `call.js`, `callcrypto.js` i els workers, amb les biblioteques de
-criptografia noble incorporades a `vendor/` (els seus hashes a `vendor/HASHES`). No es carrega res de fora. El secret de l'enllaç es
-llegeix només del fragment de l'adreça. No es podia confiar en la transformació d'àudio pròpia de WebKit a l'escriptori d'OSYR (la capçalera de `rtc.py` diu que WPE WebKit no té cap Encoded
-Transform que funcioni), per això OSYR fa servir l'ajudant en lloc de la pàgina per a les seves pròpies trucades.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} és el que obre un convidat: `call.html`, `call.js`, `callcrypto.js` i els workers, amb les biblioteques de criptografia noble incorporades a `vendor/` (els seus hashes a `vendor/HASHES`). No es carrega res de fora. El secret de l'enllaç es llegeix només del fragment de l'adreça. Les trucades pròpies d'OSYR no fan servir aquesta pàgina: l'àudio passa per l'ajudant. La capçalera de `rtc.py` en dona la raó: WPE WebKit, el motor del navegador integrat anterior d'OSYR, no tenia cap Encoded Transform que funcionés.
 
 {{file:scripts/call-page-pin.py}} fixa la pàgina: escriu a `call.html` un import map amb el SHA-384 de cada mòdul JavaScript que la
 pàgina importa (els workers de mòdul no tenen import map, de manera que `transform-worker.js` i el que importa no estan coberts), i escriu `csp.txt`, la
