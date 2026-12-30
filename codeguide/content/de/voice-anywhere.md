@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "Sprache überall: das vordere Fenster und das schwebende Eingabefenster"
 short: Sprache überall
 summary: "Wie Push-to-talk, der Gesprächsmodus und ein schwebendes Eingabefenster (Super+A) den Assistenten aus jedem Fenster erreichen: das vordere Fenster vom System festgehalten, das Werkzeug front, Fragen dort gestellt, wo die Person ist, und Runden, die den Desktop lassen, wie er war."
-commit: 19c7b000
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -49,8 +49,14 @@ Der Chat bietet dem Modell immer ein Werkzeug `front` an. Es nimmt keine Argumen
 1. Kein festgehaltenes Fenster (die Person war im Chat): `FRONT_NONE`. Ein zweiter Aufruf in derselben Runde: `REPEATED`.
 2. Der Bildschirm ist gesperrt: `FRONT_LOCKED`. Etwas Privates ist auf dem Bildschirm (das Fenster des Tresors, ein angezeigtes Passwort, ein Geheimnis, das Video eines Anrufs; die Codes von `passwords/onscreen.py`): `FRONT_GUARDED`.
 3. Das Fenster ist verschwunden oder hat sich verändert: `FRONT_GONE`.
-4. `classify` sortiert das Fenster: OSYRs eigene (der Tresor, das Geheimnisfenster, das Video eines Anrufs, die Meeting-Frage, ein schwebendes Eingabefenster, das der Chat nicht gestartet hat, jede `osyr-`- oder `falken-`-Id, von der nicht bewiesen ist, dass sie ist, was sie nennt) werden nie gelesen (`FRONT_OWN`); ein Terminal wird nie gelesen (`FRONT_TERMINAL`); ein Fenster der Box oder eines anderen Programms hat keinen Leser (`FRONT_NO_READER`).
-5. Eine Falken-Ansicht (ein Fenster, das eine Anwendung öffnete, um etwas zu zeigen) wird über die eigene Lesefähigkeit dieser Anwendung erneut gelesen; ein Tab des Falken-Browsers über `browser read`; Firefox nur, wenn die Person dem Assistenten erlaubt hat, in Firefox zu arbeiten, und zuletzt genau dieses Firefox-Fenster angesehen hat (sonst `FRONT_NOT_ALLOWED` oder `FRONT_MISMATCH`).
+4. `classify` sortiert das Fenster: OSYRs eigene (der Tresor, das Geheimnisfenster, das Video eines Anrufs, die Meeting-Frage, ein schwebendes Eingabefenster, das der Chat nicht gestartet hat, jede `osyr-`- oder `falken-`-Id, von der nicht bewiesen ist, dass sie ist, was sie nennt) werden nie gelesen (`FRONT_OWN`); ein Terminal wird nie gelesen (`FRONT_TERMINAL`); ein Fenster der Box oder eines anderen Programms hat keinen Leser (`FRONT_NO_READER`). Ein Fenster mit einer der App-Ids des Browsers ist der Browser (diese Ids sind von der `osyr-`-Regel ausgenommen); jedes Programm kann sich eine solche zulegen, deshalb prüft Schritt 5, welcher Prozess es ist.
+5. Eine Falken-Ansicht (ein Fenster, das eine Anwendung öffnete, um etwas zu zeigen) wird über die eigene Lesefähigkeit
+   dieser Anwendung erneut gelesen. Der Browser wird über `browser tabs` und `browser read` gelesen, nur wenn das zuletzt
+   angesehene Browserfenster, wie es die Verbindung des Browsers kennt, zum selben Prozess gehört wie das eingefrorene.
+   Außerdem muss der Titel des Tabs der Anfang des Fenstertitels sein; ohne dein Ja zur Liste der Tabs gibt es vor dem
+   Lesen keinen Titel zum Vergleichen, also wird danach geprüft, und passt er nicht, wird der Text verworfen
+   (`FRONT_MISMATCH`; ein privates Fenster hat keinen aktuellen Tab). Wie jedes Lesen einer Seite braucht das dein Ja
+   ([[assistant#after-firefox]]); ohne es lautet die Antwort `FRONT_NOT_ALLOWED`.
 
 Schritt 5 liest das Fenster nie selbst: swayss Baum, `/proc` und die Anfragedatei einer Ansicht sagen nur, **welches** Fenster es ist. Der Inhalt kommt von `run_app` ([[assistant]]), sodass jede Regel eines Anwendungsaufrufs gilt: die Frage bei einem entfernten Anbieter, die Sendefrage nach dem Ausfüllen aus dem Tresor und die Markierung „Inhalt von außen“ am Ende des Ergebnisses, die die Runde als befleckt kennzeichnet. Der Titel eines Programms wird nur einem lokalen Modell gegeben, als Inhalt von außen markiert, und nie der eines Browsers.
 
@@ -60,7 +66,7 @@ Das Werkzeug `front` wird in einer Runde verweigert, die schon Inhalt von außen
 
 ## Away-Runden lassen den Desktop, wie er war {#away}
 
-Ist eine Runde away, gibt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} jedem Anwendungsaufruf `FALKEN_STAY=1` in die Umgebung (nie vom eigenen der Chats geerbt). Der Falken-Browser öffnet und wechselt dann Tabs, ohne die Person auf seinen Arbeitsbereich zu bringen, außer der Aufruf sagt, dass die Person ihn sehen wollte (`screen=true`; [[falken-apps]]). `osyr app run` bringt die Person auf den Arbeitsbereich zurück, auf dem sie war, wenn ein Programm nicht startet ([[the-box#app]]). Die Antwort auf Super+Leertaste wird wie bisher gesprochen; bei geschlossenem Eingabefenster zeigt eine Away-Runde per Stimme außerdem zwei ruhige Hinweise (`ask.notice_heard`, `ask.notice_answer`). Diese Hinweise tragen keine Worte des Gesprächs (ein Hinweis reist auf einer Befehlszeile, die andere Konten lesen können): Der erste sagt „OSYR hat dich gehört.“, der zweite „Antwort bereit: Super+A zeigt sie.“, höchstens mit OSYRs eigenem Namen der Anwendung, die das Werkzeug `front` angesehen hat (`[Mail]`, nie ein Titel). Während einer Bildschirmfreigabe, einer Bildschirmaufnahme oder hinter der Sperre wird der erste nicht gezeigt, und der zweite trägt keinen Namen.
+Ist eine Runde away, gibt {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} jedem Anwendungsaufruf `FALKEN_STAY=1` in die Umgebung (nie vom eigenen der Chats geerbt). OSYR Browser öffnet und wechselt dann Tabs, ohne die Person auf seinen Arbeitsbereich zu bringen, außer der Aufruf sagt, dass die Person ihn sehen wollte (`screen=true`; [[falken-apps]]). `osyr app run` bringt die Person auf den Arbeitsbereich zurück, auf dem sie war, wenn ein Programm nicht startet ([[the-box#app]]). Die Antwort auf Super+Leertaste wird wie bisher gesprochen; bei geschlossenem Eingabefenster zeigt eine Away-Runde per Stimme außerdem zwei ruhige Hinweise (`ask.notice_heard`, `ask.notice_answer`). Diese Hinweise tragen keine Worte des Gesprächs (ein Hinweis reist auf einer Befehlszeile, die andere Konten lesen können): Der erste sagt „OSYR hat dich gehört.“, der zweite „Antwort bereit: Super+A zeigt sie.“, höchstens mit OSYRs eigenem Namen der Anwendung, die das Werkzeug `front` angesehen hat (`[Mail]`, nie ein Titel). Während einer Bildschirmfreigabe, einer Bildschirmaufnahme oder hinter der Sperre wird der erste nicht gezeigt, und der zweite trägt keinen Namen.
 
 ## Das schwebende Eingabefenster {#prompt}
 
@@ -87,6 +93,6 @@ Der Text der Frage, der einen Befehl oder die Worte einer Seite tragen kann, wir
 ## Was das nicht tut {#limits}
 
 - Das Modell wählt nie das Fenster, das es liest, und es liest höchstens ein Fenster pro Runde.
-- Terminals, Fenster der Box, OSYRs eigene Fenster und der Sperrbildschirm werden nie gelesen; ein privates Firefox-Fenster hat keinen aktuellen Tab und wird nicht gelesen.
+- Terminals, Fenster der Box, OSYRs eigene Fenster und der Sperrbildschirm werden nie gelesen; ein privates Fenster des Browsers hat keinen aktuellen Tab und wird nicht gelesen.
 - Code, zu dem die Person ja sagt (ein Skript, ein Interpreter), läuft als die Person und könnte weiterhin in das Eingabefenster tippen oder dem Chat ein Signal senden; der Shell-Wächter verweigert solche Zeilen vom Assistenten selbst und fragt bei den übrigen ([[guards]]).
 - Manches Verhalten braucht einen echten Desktop zur Prüfung (eine Frage, während die Person in einer Seite tippt, eine lange Antwort im Eingabefenster); `docs/VOICE-ANYWHERE.md` listet es auf.

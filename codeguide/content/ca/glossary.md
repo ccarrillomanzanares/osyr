@@ -2,7 +2,7 @@
 id: glossary
 title: Glossari
 summary: Les paraules que fa servir aquesta guia, cadascuna explicada en una o dues frases, amb el capítol on importa més.
-commit: af94d714
+commit: be28ecde
 ---
 
 Cada terme té la seva pròpia àncora, de manera que un capítol hi pot enllaçar com a `[[glossary#terme]]`. Els termes són en l'ordre alfabètic de l'original en anglès.
@@ -381,6 +381,11 @@ escriptura esborra la marca. Vegeu [[people-and-homes#must-change]].
 El filtre de paquets de Linux. El tallafocs d'OSYR és un conjunt de regles nftables que deixa sortir tot i entrar només les respostes. Vegeu
 [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+El navegador web d'OSYR: la seva pròpia compilació del codi de Firefox, inclosa al sistema (app id `osyr-browser`) i
+actualitzada només amb una actualització de la imatge. Vegeu [[falken-apps#firefox]] i [[the-box#other-browser]].
+
 ### Overlay (superposició) {#overlay}
 
 La carpeta `board/osyr/rootfs-overlay/`: els fitxers propis d'OSYR (scripts, ajustos, unitats, el codi d'`osyr`) copiats tal
@@ -412,6 +417,12 @@ Les veus de so natural amb què parla OSYR, executades pel programa sherpa-onnx.
 ### PipeWire {#pipewire}
 
 El servidor de so: tota gravació i reproducció hi passa. Vegeu [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Una interfície estàndard amb què un programa fa servir una clau que en guarda un altre. OSYR Browser s'identifica amb
+un certificat personal mitjançant un mòdul PKCS#11 d'OSYR, mentre la clau es queda a la caixa de contrasenyes. Vegeu
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -678,10 +689,6 @@ o si estan en conflicte. Vegeu [[sync-and-sharing#cycle]].
 
 Una finestra que mostra el document o la llista d'una aplicació Falken a la persona i s'actualitza sola; l'assistent només rep
 un resum curt. Vegeu [[falken-apps#views]].
-
-### Avís de la caixa de contrasenyes {#vault-reminder}
-
-La línia d'una sola vegada que es mostra en crear o importar una caixa de contrasenyes, i que diu que Firefox només s'omple mitjançant l'ús que l'assistent fa de la caixa. Nou a la v0.72.0. Mira [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

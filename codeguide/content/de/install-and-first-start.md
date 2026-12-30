@@ -3,7 +3,7 @@ id: install-and-first-start
 title: Auf die Festplatte installieren und der erste Start
 short: Installation & erster Start
 summary: osyr-install löscht eine Festplatte und legt die zwei System-Slots und ein verschlüsseltes /home an; osyr-firstboot fragt dann beim ersten Start nach Sprache, Tastatur, Zeitzone, Passwort, Netzwerk und Assistent.
-commit: af94d714
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}

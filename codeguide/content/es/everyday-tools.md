@@ -3,7 +3,7 @@ id: everyday-tools
 title: "Herramientas de cada día: archivos, copias, dispositivos y rutinas"
 short: Herramientas de cada día
 summary: El resto de la orden osyr: archivos y búsqueda de documentos, copias de seguridad, la bóveda de contraseñas, archivadores y formularios PDF, red y Bluetooth, discos, impresión, escaneo, la cámara, reuniones, rutinas, horarios, recordatorios, el resumen matinal y la traducción.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -110,7 +110,7 @@ La bóveda ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) se c
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importar y exportar (KeePass `.kdbx`, CSV del navegador); una entrada mala nunca detiene una importación: una entrada sin título ni dirección se llama «no name 1», «no name 2»..., y el resultado cuenta cada tipo (`import_text` en `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dice a las herramientas de capturas si ahora puede haber una contraseña en pantalla |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lee el archivo `.p12` / `.pfx` de un certificado personal (OpenSSL mediante `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | el ayudante de certificados del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | el módulo PKCS#11 que OSYR Browser carga para identificarse con un certificado |
 
 La bóveda es un archivo **age** corriente: en cualquier ordenador, `age -d vault.age` con la contraseña maestra la abre, de modo que la
 persona nunca queda atrapada en OSYR. `osyr passwords unlock` (escrito en una terminal) la abre y lanza
@@ -134,17 +134,39 @@ portapapeles durante `COPY_SECONDS` (30) marcada como contraseña, de modo que e
 
 Una exportación que se interrumpe a medias puede dejar su archivo temporal, que puede contener todas las contraseñas en texto plano, así que `clear_stale_temps` se ejecuta primero en esa carpeta: quita solo los nombres que encajan con `TEMP_NAME`, que son archivos normales de esta persona y cuyo proceso ya no existe, y nunca sigue un enlace. Si el archivo ya está en su sitio pero su nombre temporal no se puede quitar, eso no es un fallo. Si una exportación falla y el archivo temporal no se puede quitar, `cannot_write` añade que puede quedar un archivo oculto en la carpeta. El archivo lo puede leer solo la persona (0600), pero un disco FAT, exFAT o NTFS no guarda propietario por archivo, así que quien tenga la memoria puede leerlo (la ayuda lo dice y aconseja la exportación kdbx o age para una memoria).
 
-El **autorrelleno** une esto con el navegador ([[falken-apps]]). `osyr passwords fill` pide a la bóveda que rellene un formulario de acceso.
-La bóveda pide el formulario a la extensión web de la página y luego abre su propia ventana
-({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que muestra el sitio y los nombres de usuario, cada uno con una letra aleatoria. Solo rellena
-la persona que pulsa una letra; la contraseña va directamente a la extensión, y solo a una página cuyo origen sea
-exactamente el de la entrada y solo en el marco principal. Después `onscreen.py` hace que las herramientas de capturas se nieguen mientras una página rellenada
-pueda seguir mostrando la contraseña. Todo relleno (el Super+P de la persona, `osyr passwords fill` y el autorrelleno del asistente) pasa primero por `browser_in_front` en `daemon.py`, que decide el navegador: el navegador Falken, o el otro navegador (Firefox) solo mientras la persona ha dejado que el asistente trabaje allí, el enlace nombra Firefox como el navegador mirado por última vez y la ventana de delante es ese mismo Firefox. Siempre que no se puede saber, se niega con `OTHER_BROWSER` y palabras para el caso (ajuste apagado, Firefox aún no conectado, una ventana privada o sin página, no seguro), de modo que una contraseña nunca puede rellenarse en una página que la persona no está mirando ([[falken-apps#firefox]]). Una ventana de Firefox delante nunca deja que un relleno vaya al navegador Falken. En Firefox la caja fuerte rellena solo el documento superior de la pestaña activa, solo una entrada del origen exacto de esa pestaña, y el origen lo comprueban de nuevo la extensión y el script de la página; cuando no se puede saber el resultado se avisa a la persona de que la página puede haberse rellenado (`MAYBE_FILLED`), y se distingue una página que descarta un valor que no vio escribir (`NOT_KEPT`). Después de un relleno en Firefox, `onscreen.py` rechaza las capturas de pantalla solo mientras una pestaña de Firefox a la vista está en un sitio rellenado (`filled-fx`). Cada negativa a la tecla de la persona muestra un aviso con el motivo (`fill_notice` en `passwords/cli.py`); su propio no no muestra nada.
+**El autorrelleno** une esto con el navegador ([[falken-apps]]). `osyr passwords fill` pide a la bóveda que rellene un
+formulario de acceso en OSYR Browser. La bóveda pide el formulario a la extensión web de la página y abre su propia
+ventana ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) con el sitio y los nombres de usuario, cada uno con una letra aleatoria. Solo rellena la persona que
+pulsa una letra; la contraseña va directamente a la extensión, y solo al documento superior de la pestaña activa, en
+una página cuyo origen sea exactamente el de la entrada. La extensión y el script de la página vuelven a comprobar el
+origen. Cuando no se puede saber el resultado se avisa a la persona de que la página puede haberse rellenado
+(`MAYBE_FILLED`), y se distingue una página que descarta un valor que no vio escribir (`NOT_KEPT`). Toda negativa a la
+tecla de la persona muestra un aviso con el motivo (`fill_notice` en `passwords/cli.py`); su propio no no muestra nada.
 
-*Novedad de la v0.72.0.* Tres cosas cambian en el relleno para el otro navegador.
-Primera: cuando la ventana propia de la caja fuerte está delante (Super+P con la caja fuerte bloqueada: se escribe en ella la contraseña maestra y el relleno sigue), `front_for_fill` en `daemon.py` toma la ventana en la que sway tenía el foco justo antes, que encuentra `focus_order`; las ventanas propias de la caja fuerte son las que tienen el id de aplicación `VAULT_APP_ID` (`falken-passwords`). Cualquier otra ventana delante se toma tal cual. Segunda: cuando no hay enlace pero hay una ventana de Firefox abierta que no es la de delante, la negativa es `OTHER_BROWSER` (no seguro), nunca «el navegador no está abierto», que mandaba a la persona por el camino equivocado (`firefox_window_open`). Tercera: cada `Refused` lleva una palabra corta `at` que dice qué comprobación se negó; `note` la escribe en `passwords.log` junto al código, de modo que se distinguen dos negativas con el mismo código (siguen siendo solo palabras fijas). Por el lado del navegador, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} registra un enlace que se cierra al instante sin decir nada como un solo `unlinked` con el motivo `refused` (el interruptor de la persona está apagado), y después calla hasta que un enlace conserva el host, en lugar de escribir `linked` y `unlinked` cada dos segundos. Una revisión posterior añadió tres reglas más (también v0.72.0). La ventana que está debajo de la de la caja fuerte se toma solo cuando está en el mismo espacio de trabajo que la ventana de la caja fuerte (`workspace_of`, de modo que una ventana que no se ve nunca es la buscada) y solo cuando la ventana de la caja fuerte es de verdad la suya (`vault_window_ours`): cualquier programa puede reclamar el id de aplicación, así que su proceso debe ser el de esta caja fuerte o uno que ella misma abrió (`PROMPTS`). Cuando el programa que está al otro extremo del enlace del navegador no es el propio de OSYR (`link_ok` dice que no), la negativa es `LINK_NOT_OURS`, una negativa de seguridad que nunca es «el navegador no está abierto» ni «pulsa la tecla otra vez»: la caja fuerte no le envía nada, y `fill_notice` le dice a la persona que reinicie el ordenador y que lo comunique si vuelve a pasar (`browser_in_front` la deja pasar sea cual sea la ventana de delante).
+Todo relleno (el Super+P de la persona, `osyr passwords fill` y el autorrelleno del asistente) pasa primero por
+`browser_in_front` en `daemon.py`: va a la pestaña actual de la ventana de OSYR Browser que la persona miró por última
+vez ([[falken-apps#firefox]]), y cuando hay una ventana del navegador delante tiene que ser esa misma. Siempre que no
+se puede saber, se niega con `OTHER_BROWSER` y palabras para el caso (no seguro, aún no conectado, una ventana privada
+o sin página), de modo que una contraseña solo va a la pestaña que se ve en la ventana del navegador que la persona miró
+por última vez, nunca a otra pestaña ni a otra ventana. Esa ventana no tiene por qué ser la de delante (puede serlo el
+chat), y por eso la propia ventana de la caja de contraseñas nombra el sitio. Después de un
+relleno, `onscreen.py` hace que las herramientas de capturas se nieguen mientras el navegador esté en marcha y una
+pestaña activa muestre un sitio rellenado o ninguna página web, o cuando no se puede preguntar al navegador y el
+relleno fue a él, hasta que se cierre, la persona cierre la sesión o ejecute `osyr passwords forget-fills`.
 
-La caja fuerte rellena Firefox solo mientras el uso de Firefox por el asistente (`browser.engine.firefox`) está activado: no hay un segundo interruptor. Por eso se le recuerda a la persona, en {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` muestra `VAULT_REMINDER` una vez como aviso de escritorio la primera vez que se abre el otro navegador mientras existe una caja fuerte y el interruptor está apagado (un archivo marcador lo recuerda), y `vault_made` lo muestra cuando se crea o importa una caja fuerte con el otro navegador instalado. `osyr passwords status` añade la misma línea mientras el otro navegador está instalado y el interruptor está apagado (`firefox_line`; `firefox_switch_off` en los datos). Novedad de la v0.72.0: el aviso sale una sola vez, lo que ocurra primero de las dos cosas: `show_vault_reminder` no hace nada cuando `reminded` dice que ya se mostró, y escribe el marcador (`~/.local/state/osyr/vault-firefox-reminded`) antes de mostrar nada. Si el marcador no se puede escribir (un disco lleno o de solo lectura), una marca en `$XDG_RUNTIME_DIR` lo limita a una vez por sesión; si no se puede ninguna de las dos, no se muestra, de modo que nunca sale en cada arranque. `status` mira primero el interruptor y solo después, de forma barata, si el navegador está (`vault_reminder_line`, `looks_installed`), porque una comprobación completa de los archivos del navegador es demasiado lenta para cada `status`.
+Algunos detalles de esa comprobación (desde la v0.72.0). Cuando la ventana de delante es la de la propia bóveda
+(Super+P con la bóveda cerrada: la contraseña maestra se escribe en ella y el relleno va a continuación),
+`front_for_fill` en `daemon.py` toma la ventana que sway tenía enfocada justo antes, que encuentra con `focus_order`;
+las ventanas de la bóveda son las de app id `VAULT_APP_ID` (`falken-passwords`). Esa ventana anterior solo se toma si
+está en el mismo escritorio que la de la bóveda (`workspace_of`) y solo si la ventana de la bóveda es de verdad suya
+(`vault_window_ours`): cualquier programa puede declarar el app id, así que su proceso tiene que ser el de esta bóveda
+o uno que ella misma abrió (`PROMPTS`). Cualquier otra ventana de delante se toma tal cual. Cuando no hay enlace pero
+hay una ventana del navegador abierta que no es la de delante, la negativa es `OTHER_BROWSER` (no seguro), nunca «el
+navegador no está abierto» (`firefox_window_open`). Cada `Refused` lleva una palabra corta `at` que dice qué
+comprobación lo rechazó; `note` la escribe en `passwords.log` junto al código (siempre solo palabras fijas). Cuando el
+programa del extremo del navegador no es el propio de OSYR (`link_ok` dice que no), la negativa es `LINK_NOT_OURS`,
+sea cual sea la ventana de delante: la bóveda no le envía nada, y `fill_notice` pide a la persona que reinicie el
+ordenador y lo comunique si vuelve a pasar.
 
 **Tras un relleno**, una página podría devolver la contraseña de una forma que el navegador no puede ocultar, así que un
 modelo remoto recibe lo que responde el navegador solo tras el sí de la persona ([[when-you-ask#wrong]]). `sendask.py`
@@ -159,11 +181,33 @@ responder, y eso no le dice nada al modelo. `marker_hold` mantiene `prompt.up` m
 chat guarda con él un «sí para este sitio», así que el sí acaba cuando la bóveda se bloquea y ese proceso termina.
 Las ventanas de la bóveda piden al terminal que marque lo pegado, y un pegado marcado nunca cuenta como la tecla.
 
-**Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a una persona con un certificado durante el saludo TLS en lugar de con una contraseña. La bóveda también los guarda, en una lista `certificates` junto a las contraseñas, en el mismo archivo cifrado, y el navegador pide uno solo a través de la ventana de la bóveda:
+**Certificados personales.** Algunos sitios (sobre todo administraciones públicas) identifican a la persona con un
+certificado durante el saludo TLS en vez de con una contraseña. La bóveda los guarda también, en una lista
+`certificates` junto a las contraseñas, en el mismo archivo cifrado. OSYR Browser nunca recibe la clave: pide firmas a
+la bóveda a través de un módulo **PKCS#11** ([[glossary#pkcs11]], la forma estándar de que un programa use una clave
+que guarda otro):
 
-1. `osyr passwords certificate import ARCHIVO` (de la propia persona: `USER_ONLY` para el asistente, como toda orden de passwords, que no puede ejecutarla) lee el archivo con `pkcs12.py`. La contraseña del archivo se escribe en el terminal (`secure.read_secret`) y no se guarda: lo que se guarda es el certificado, las autoridades que lo emitieron (en orden) y la clave como PEM PKCS#8 sin cifrar, dentro del archivo age. Un certificado caducado, una contraseña equivocada o un archivo sin su clave se rechazan con palabras sencillas. Las exportaciones antiguas de Windows (RC2-40) necesitan el proveedor `legacy` de OpenSSL, que `pkcs12.py` carga. `vault.py` guarda un marcador vacío, `certificates.on`, junto a la bóveda mientras contiene un certificado, para que el navegador sepa si debe preguntar siquiera mientras la bóveda está bloqueada.
-2. Cuando un sitio pide un certificado, el motor de la pestaña (cog, con el parche de OSYR; véase [[falken-apps]]) inicia `osyr-vault-cert` y escribe en su entrada estándar el servidor, el puerto y la página. `certhelper.py` responde `NONE` enseguida si la bóveda no tiene ningún certificado o si el nombre del servidor pasa de 100 letras. Luego comprueba el servidor por su cuenta con una conexión TLS propia (`probe_server`, mejor esfuerzo, 8 segundos como máximo, omitida detrás de un proxy): en TLS 1.3 se pregunta al motor antes de que haya comprobado el servidor, así que un servidor en el que el sistema no confía recibe `NONE` sin ventana. Abre la ventana que pide la contraseña maestra cuando la bóveda está bloqueada, y luego envía `{"op": "certificate"}` a la bóveda.
-3. `daemon.py` responde a esa petición solo cuando quien la hace es el Python del sistema cuyo padre es el motor de una de las pestañas del navegador (`cert_helper_tab`: su pid y su hora de inicio en `tabs.json`, su programa cog). Entonces dice `{"asking": true}`, y el ayudante se hace no volcable antes de que llegue nada secreto. Pregunta a la persona en su ventana (`show_certificate` de `prompt.py`: el sitio que pide, luego el sitio de la página si es otro, con un aviso, cada nombre entero; una letra aleatoria por certificado; Esc no envía nada; los caducados se muestran pero no se ofrecen; el bloqueo de la bóveda termina la pregunta). Tras una letra, y solo entonces, responde el PEM, que el ayudante escribe al motor con la ruta del socket de la bóveda: el motor conserva el sí solo mientras ese socket sea el mismo. `passwords.log` recibe solo palabras fijas.
+1. `osyr passwords certificate import FILE` (solo de la persona: `USER_ONLY` para el asistente, como toda orden de
+   contraseñas que no puede ejecutar) lee el archivo con `pkcs12.py`. La contraseña del archivo se escribe en el
+   terminal (`secure.read_secret`) y nunca se guarda: lo que se guarda es el certificado, las autoridades que lo
+   emitieron (en orden) y la clave como PEM PKCS#8 sin cifrar, dentro del archivo age. Un certificado caducado, una
+   contraseña equivocada o un archivo sin su clave se rechazan con palabras claras. Las exportaciones antiguas de
+   Windows (RC2-40) necesitan el proveedor `legacy` de OpenSSL, que `pkcs12.py` carga.
+2. El navegador carga `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) por directiva (`SecurityDevices` en
+   `/etc/osyr-browser/policies/policies.json`). Es un token de solo lectura, sin PIN, que no guarda clave ni secreto:
+   pide a la bóveda las partes públicas de los certificados (`certificate-tokens`) y cada firma (`certificate-sign`),
+   una conexión y una petición cada vez. Con la bóveda cerrada no hay certificado: ábrela y vuelve a cargar la página.
+   La propia ventana del navegador pregunta qué certificado usar en un sitio, y por defecto no recuerda la elección.
+3. `daemon.py` contesta esas dos peticiones solo al OSYR Browser de la persona, su proceso principal, según la misma
+   regla del enlace del navegador (`browser_process` en `browser_link.py`: el programa del sistema, arrancado como lo
+   arranca su lanzador, con el perfil de la persona y con ese entorno). Primero se le da al proceso un número de un
+   solo uso, y cada trozo que envía tiene que haberlo escrito ese mismo proceso (`certificate_connection`).
+4. Antes de la primera firma con un certificado, la bóveda pregunta a la persona en su propia ventana
+   (`show_certificate_sign` de `prompt.py`: nombre, emisor y fecha del certificado, y el sitio de la pestaña de
+   delante, solo como pista). La letra lo permite hasta que la bóveda se cierre, ese navegador se cierre o pasen 8
+   horas; Esc lo rechaza y ese no dura un minuto. Se hacen como mucho 30 firmas por minuto (RSA o curva elíptica, en
+   `ossl.py`). Al navegador solo se le muestran los certificados válidos hoy, y `passwords.log` recibe solo palabras
+   fijas y el identificador del certificado.
 
 **Guardado para otra dirección.** Un rellenado necesita exactamente el origen de la página. Cuando no hay ninguna
 entrada, la negativa `NO_ENTRY_FOR_SITE` dice ahora también si hay entradas guardadas para una dirección cercana

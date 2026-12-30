@@ -2,7 +2,7 @@
 id: when-you-ask
 title: O que acontece quando pede ao assistente para fazer algo
 summary: Um pedido do teclado ao resultado: o osyr-chat, o modelo, uma chamada de ferramenta, as guardas, o comando osyr e a resposta lida de volta.
-commit: 6316145f
+commit: be28ecde
 ---
 
 Este percurso segue um pedido: escreve **"escurece o ecrã, 30 por cento"** na janela do assistente. O
@@ -48,7 +48,7 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
 ## Uma chamada de ferramenta executa-se {#tool}
 
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) passa a
-   chamada a `Agent.checked_tool` e depois anota o que ela leu no Firefox da pessoa
+   chamada a `Agent.checked_tool` e depois anota o que ela leu no navegador
    ([[assistant#after-firefox]]). `checked_tool` verifica primeiro a
    chamada contra o turno: se já disse não a exatamente esta chamada neste turno, volta logo como
    `USER_DECLINED` ("não perguntes outra vez"). Depois de a chamada correr, se a mesma chamada deu antes o mesmo resultado, o modelo
@@ -56,14 +56,14 @@ passos perguntam antes de enviar algo guardado neste computador: veja o passo 12
    mesmo resultado que antes na conversa recebe também um curto "igual a antes" ([[assistant#same-as-before]]), e abrir
    mais uma aplicação enquanto outra aberta para esta mensagem ainda não foi usada é recusado com `APP_NOT_OPENED`
    ([[assistant#hops]]). É assim que o código fixo impede um modelo pequeno de andar às
-   voltas. Depois de uma página ter sido lida no Firefox, uma chamada com um endereço web que a possa levar é perguntada antes (`Agent.other_addresses`).
+   voltas. Uma chamada que precisa de uma página do navegador pergunta-te primeiro. Depois de uma página ter sido lida nele, uma chamada com um endereço web que a possa levar é perguntada antes (`Agent.other_addresses`).
 7. `Agent._run_tool` encontra o tratador do nome da ferramenta. Para `osyr` é `tool_osyr` no `osyr-chat`, que chama
    `run_osyr` e depois `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
 8. Antes de qualquer coisa correr, `_run_osyr_args` aplica recusas por uma ordem fixa. As que aqui importam:
    - uma opção que significa "a pessoa concordou" (`--confirm`, `--elevated`) escrita pelo modelo é recusada
      (`rules.gives_consent`); só a conversa as acrescenta, depois do seu sim;
    - os comandos que são só seus (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) respondem
-     `USER_ONLY` e dizem ao modelo que lhe diga que comando escrever num terminal (`osyr browser engine`, com qualquer palavra a seguir, é um deles: só tu decides se o assistente pode usar o outro navegador, [[falken-apps#firefox]]);
+     `USER_ONLY` e dizem ao modelo que lhe diga que comando escrever num terminal;
    - um comando que o analisador não conhece é devolvido com a sua ajuda (`osyr_cli.validate`, `osyr_cli.help_for`),
      sem o incomodar. Veja [[osyr-cli]].
 

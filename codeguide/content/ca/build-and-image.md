@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: 5847060c
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -70,8 +70,11 @@ defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la
 - **Enganxament delimitat** (*bracketed paste*) a [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), perquè un salt de línia
   enganxat no executi cap ordre ([[desktop#editkeys]]).
 - **Locales:** es generen set llengües (`BR2_GENERATE_LOCALE`), les mateixes set que la resta d'OSYR.
-- **Biblioteques per a un programa que OSYR no construeix:** GTK 3 (Wayland i X11, sense Broadway), tres biblioteques petites d'X
-  i GnuPG 2, per a l'altre navegador, que es descarrega més tard ([[the-box#other-browser]]).
+- **El navegador** ([[build-and-image#browser|OSYR Browser]]): `BR2_PACKAGE_OSYR_BROWSER` i
+  `BR2_PACKAGE_OSYR_BROWSER_EXT`, les biblioteques que necessita i que la imatge no tenia (GTK 3 amb Wayland i X11, tres
+  petites biblioteques d'X, les icones Adwaita de GTK), el mòdul PKCS#11 del clauer per a certificats personals
+  (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) i `BR2_STRIP_EXCLUDE_DIRS`, perquè l'`strip` de Buildroot deixi la carpeta del
+  navegador tal com es va fixar.
 
 ## La configuració del kernel {#kernel}
 
@@ -142,8 +145,40 @@ Buildroot llegeix {{file:external.mk}} després de totes les receptes de paquets
 - **SQLite** amb cerca de text complet (`-DSQLITE_ENABLE_FTS5`), que la cerca de documents necessita i Buildroot no ofereix.
 - **CUPS i SANE** (impressió i escaneig) es redueixen després d'instal·lar-los: s'esborren les pàgines web, els
   backends i el dimoni d'escàner de xarxa, i només queden la impressió i l'escaneig sense controlador.
-- **El navegador Falken:** s'apliquen els pedaços del navegador `cog` (`package/falken-browser-ext/cog/*.patch`, en ordre: la ruta del sandbox, el títol de la finestra, els elements emergents com a vistes pròpies, el certificat de client, el fitxer i les tecles de la barra de pestanyes, Ctrl+T per a una pestanya nova, la marca d'un sí a un certificat guardat, els botons premuts als esdeveniments del punter, el porta-retalls de l'escriptori, el selector de fitxers d'una pàgina) quan `falken-browser-ext` està activat. El mateix paquet també empaqueta l'extensió de l'altre navegador: `falken-browser-ext.mk` executa `firefox/pack.py` sobre `firefox/src` i `reader.js`, i instal·la l'únic fitxer `falken-browser.xpi` a `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).
+- **Restes del navegador integrat anterior.** En aquest commit el defconfig encara selecciona WPE WebKit i `cog`
+  (`BR2_PACKAGE_COG`), el motor del navegador que OSYR tenia abans d'[[build-and-image#browser|OSYR Browser]], amb les
+  seves biblioteques, de manera que encara es compilen dins la imatge tot i que res d'OSYR arrenca `cog`. `external.mk`
+  també conserva dos ganxos per a ells. Un aplica pedaços de `package/falken-browser-ext/cog`, una carpeta que ja no
+  existeix, i no s'executa mai, perquè el seu símbol `BR2_PACKAGE_FALKEN_BROWSER_EXT` ja no es declara. L'altre,
+  `WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK`, encara aplica pedaços a `wpebackend-fdo`. Tot això està pendent de treure's.
 - **Microprogramari** (*firmware*) d'un xip wifi s'afegeix a la llista de Buildroot.
+
+## OSYR Browser: compilat a part i fixat pel hash {#browser}
+
+El navegador d'OSYR és **OSYR Browser**, la nostra pròpia compilació del codi font de Firefox ESR (les versions de suport
+llarg) de Mozilla, amb el nom i els dibuixos d'OSYR. No està associat amb Mozilla ni avalat per Mozilla. Buildroot no el
+compila: té la seva pròpia recepta, {{dir:browser-build/}}, i la compilació de la imatge només n'instal·la el resultat.
+
+- **La recepta.** {{file:browser-build/build.sh}} compila dins d'un contenidor. Comprova la signatura OpenPGP de Mozilla
+  del codi font contra una clau fixada, i després el SHA-512; els compiladors que baixa estan fixats a
+  `browser-build/toolchains.lock`. Els pedaços de {{dir:browser-build/patches}} i els fitxers de
+  `browser-build/branding/osyr/` canvien el nom, els dibuixos i alguns valors per defecte. El resultat és un tarball,
+  `osyr-browser-<version>-<number>.tar.xz`, i un `.json` que diu de què s'ha compilat. `browser-build/README.md` en té
+  els detalls i enumera on queden marques de Mozilla.
+- **El paquet.** {{file:package/osyr-browser/osyr-browser.mk}} anomena la versió de Mozilla
+  (`OSYR_BROWSER_MOZILLA_VERSION`, 153.9.0esr) i el nostre número (`OSYR_BROWSER_RELEASE`, 4). Buildroot busca els dos
+  fitxers a la seva carpeta de baixades i després a `https://ccmai.org/osyr/releases/browser`, i els rebutja si els seus
+  SHA-256 no coincideixen amb `osyr-browser.hash`. El navegador va a `/usr/lib/osyr-browser`, sense cap enllaç a
+  `/usr/bin` (l'arrenca el llançador d'OSYR); `release.json`, la llicència (MPL-2.0) i una nota que diu on és el codi
+  font van a `/usr/share/osyr/browser/`.
+- **L'extensió de Falken.** {{file:package/osyr-browser-ext/osyr-browser-ext.mk}} empaqueta
+  `package/falken-browser-ext/firefox/src` i `reader.js` en un sol XPI amb
+  {{file:package/falken-browser-ext/firefox/pack.py}}, els mateixos bytes a qualsevol màquina, i el posa a la carpeta
+  `browser/extensions/` del navegador. No depèn del paquet del navegador: amb una carpeta per paquet, una dependència
+  arrossegaria una còpia vella de tot el navegador. `falken-browser-ext` ja no és un paquet, només aquestes fonts
+  ([[falken-apps#firefox]]).
+- **La comprovació.** Després {{file:board/osyr/post-build.sh}} executa {{file:scripts/check-osyr-browser.py}} (pas 8 de
+  [[build-and-image#postbuild|les comprovacions]]).
 
 ## La superposició i les dues taules {#overlay}
 
@@ -158,7 +193,7 @@ Dues taules gestionen el que una còpia de fitxers no pot dir:
   contrasenya, carpeta personal, shell, grups addicionals. Fa l'única persona del llapis USB, `osyr`, amb el número fix 1000 (un número
   inferior a 1000 faria que logind la tractés com un compte del sistema); el grup `osyr-people`, número 990, al qual s'afegeix cada
   persona de l'ordinador ([[people-and-homes]]); el compte de la pantalla `osyr-greeter`, sense contrasenya, sense
-  carpeta personal i sense shell ([[login-and-session]]); i el compte del cercador de wifi `osyr-wififind`, un compte de sistema sense cap grup (un fitxer de política D-Bus el deixa cridar només el que fa servir), també sense contrasenya, carpeta personal ni shell ([[everyday-tools#wififind]]); i l'instal·lador de l'altre navegador, `osyr-firefox`, número 971, fix perquè la carpeta que posseeix a `/home` sobreviu a la imatge que la va crear ([[the-box#other-browser]]). Ningú és als grups `audio`, `video` o `render`: la persona
+  carpeta personal i sense shell ([[login-and-session]]); i el compte del cercador de wifi `osyr-wififind`, un compte de sistema sense cap grup (un fitxer de política D-Bus el deixa cridar només el que fa servir), també sense contrasenya, carpeta personal ni shell ([[everyday-tools#wififind]]); i `osyr-firefox`, número 971, el compte de l'instal·lador del navegador de les versions v0.69.0 a v0.76.0 (ara el navegador és a la imatge): encara és propietari de `/home/.osyr/firefox`, que la ranura anterior necessita si l'ordinador hi torna. Ningú és als grups `audio`, `video` o `render`: la persona
   que és davant la pantalla rep la targeta de so, la càmera i la GPU de logind.
 - {{file:board/osyr/permissions.txt}} fixa propietaris i modes. La compilació s'executa sense root, de manera que no pot fer `chown`; la
   taula s'aplica quan s'empaqueta la imatge. Fa `unix_chkpwd` setuid (el bloqueig de pantalla el necessita), manté el
@@ -179,7 +214,7 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 1. **Finals de línia i modes.** Els scripts editats a Windows poden arribar amb finals de línia CRLF, i llavors la seva
    primera línia falla. L'script treu `\r` dels programes `osyr`, dels fitxers Python del paquet `osyr` i del perfil
    del shell, i només després posa el bit d'executable. Els programes compilats s'ometen en aquest pas: treure bytes 0x0d en va
-   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren. També instal·la `scripts/sign-release.sh` com a `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
+   trencar un a les versions 0.54 i 0.55. Les carpetes `__pycache__` velles s'esborren. També instal·la `scripts/sign-release.sh` com a `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). També esborra els fitxers de l'antic actualitzador del navegador (tret a la v0.77.0) que una carpeta de compilació conservada d'una versió anterior encara tindria, perquè la superposició es copia sobre el destí sense esborrar.
 2. **Els fitxers de shell de cada persona.** Copia `usr/share/osyr/skel/` a `/home/osyr` (la persona del llapis USB) i a
    `/etc/skel` (amb el que comença la carpeta personal de cada persona nova). S'atura si falta `/etc/skel/.bash_profile`. Vegeu
    [[install-and-first-start]].
@@ -190,28 +225,29 @@ cadascuna va enxampar una imatge real feta malament. Aproximadament en l'ordre d
 6. **systemd s'ha compilat amb ACL.** La comprovació busca ` +ACL ` a la biblioteca de systemd i la regla `uaccess` a
    `73-seat-late.rules`. Sense elles ningú té so, càmera ni GPU. En cas contrari la compilació s'atura.
 7. **Cap còpia vella** de cap paquet recompilat: executa `scripts/per-package-stale.py` i s'atura si falla.
-8. **/home només té `osyr`.** El `/home` de l'objectiu només pot contenir la carpeta de la persona del llapis USB. Tot el
+8. **OSYR Browser és complet.** Si el navegador està activat, l'script torna a deixar `/usr/lib/osyr-browser` com el paquet desempaquetat (el pas RPATH de Buildroot havia reescrit una biblioteca), conservant l'XPI de Falken, i executa {{file:scripts/check-osyr-browser.py}}. La compilació s'atura si la carpeta no és exactament això; si falta una biblioteca o una versió de símbol que el navegador necessita (també les que només carrega en marxa, per a imatge, so i vídeo); si l'extensió, `release.json`, el fitxer de polítiques o el manifest de missatgeria nativa falten o no concorden amb la resta; o si el mòdul PKCS#11 del clauer no està configurat.
+9. **/home només té `osyr`.** El `/home` de l'objectiu només pot contenir la carpeta de la persona del llapis USB. Tot el
    que hi hagi a més és una deixalla (una vegada un programa de prova hi va escriure una carpeta perduda i va anar a parar a
    una imatge), i la compilació s'atura i la nomena. La comprovació només mira; no esborra res (`tests/buildchecks_cases.py`). La mateixa comprovació atura la compilació davant d'una entrada inesperada a l'arrel de l'objectiu (una carpeta perduda com un `/h` buit, o amagada; només es permet el que hi posen Buildroot i aquest arbre) i davant de qualsevol carpeta `/run/user`, perquè la carpeta de sessió de ningú no s'inclou a la imatge.
-9. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
+10. **Les carpetes de tipus de lletra es daten ara**, perquè la memòria cau de tipus de lletra de cada persona es
    torni a llegir després d'una actualització.
-10. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una
+11. **La versió.** Llegeix l'entrada més nova de `web/changelog.html` (per exemple `v0.60.0`). Si el commit porta una
    etiqueta `v*` amb un altre número, la compilació s'atura: hi ha una sola font de veritat. Escriu la versió,
    el commit, la data i si l'arbre era net (`DIRTY=`) a `/etc/osyr/build-info`, i posa el nom i la versió d'OSYR a
    `os-release`. L'actualitzador de codi parteix d'aquest commit ([[updates]]).
-11. **El testimoni de diagnòstic.** Si existeix `local/diag.token` (no és a git) s'instal·la; si no, es fa un fitxer
+12. **El testimoni de diagnòstic.** Si existeix `local/diag.token` (no és a git) s'instal·la; si no, es fa un fitxer
     buit i l'script avisa que no es poden pujar informes.
-12. **So.** Enllaços que arrenquen PipeWire (el servidor de so) amb la sessió de cada persona, i el dimoni antic de
+13. **So.** Enllaços que arrenquen PipeWire (el servidor de so) amb la sessió de cada persona, i el dimoni antic de
     PulseAudio desactivat.
-13. **Serveis i seguretat.** Activa el servei del model, la neteja dels fitxers de *linger*, `cron`, els serveis de xarxa i
+14. **Serveis i seguretat.** Activa el servei del model, la neteja dels fitxers de *linger*, `cron`, els serveis de xarxa i
     Bluetooth; emmascara el sòcol d'impressió (trobat obert en una prova); fa que `/etc/resolv.conf` apunti a
     systemd-resolved; escriu una regla de tallafocs perquè només Avahi pugui enviar mDNS; fa SSH només amb claus i sense
     inici de sessió de root, per si mai s'activés (està desactivat); i s'assegura que `sudo` llegeixi `/etc/sudoers.d`.
-14. **GRUB.** Esborra el `grub.cfg` genèric de Buildroot, que confonia la cerca del nostre.
-15. **Les opcions del kernel.** Copia les línies `CONFIG_` del kernel compilat a `/usr/share/osyr/kernel.config`, de
+15. **GRUB.** Esborra el `grub.cfg` genèric de Buildroot, que confonia la cerca del nostre.
+16. **Les opcions del kernel.** Copia les línies `CONFIG_` del kernel compilat a `/usr/share/osyr/kernel.config`, de
     manera que una actualització o una tornada enrere pugui rebutjar un sistema el kernel del qual no pot obrir les
     carpetes personals xifrades ([[updates]]).
-16. **GRUB per al disc intern.** Amb `grub-mkimage` construeix un segon GRUB, per a BIOS i per a UEFI, que busca
+17. **GRUB per al disc intern.** Amb `grub-mkimage` construeix un segon GRUB, per a BIOS i per a UEFI, que busca
     `/osyr/grub/grub.cfg` en lloc del `/boot/grub/grub.cfg` del llapis USB. Acaben a `/usr/lib/osyr/boot`, i
     `osyr-install` els copia al disc. Amb un llapis i un disc instal·lat connectats alhora, cadascun arrenca el seu
     propi sistema. Vegeu [[boot-and-slots]] i [[install-and-first-start]].
@@ -276,7 +312,7 @@ no les instal·la, `docs/WEEKLY-BUILD.md` diu com activar-les i desactivar-les).
 disseny és en aquest document; això és el mapa del codi.
 
 - {{file:scripts/weekly-review.py}} s'executa cada dia a les 06:00 (`osyr-weekly-review.timer`). Per a cada paquet de la imatge
-  i per a allò que OSYR fixa fora de Buildroot (el mateix Buildroot, el kernel, el mínim de Firefox, els models) obté
+  i per a allò que OSYR fixa fora de Buildroot (el mateix Buildroot, el kernel, OSYR Browser, els models) obté
   la versió del `make show-info` de Buildroot en una carpeta de prova, la versió més nova de l'origen i les CVE conegudes,
   i escriu `review.json` i `review.txt` a `~/.local/state/osyr-weekly`. Només llegeix l'arbre. Amb
   `--mail-on-change` només envia un correu quan hi ha alguna cosa nova que requereix atenció.
@@ -286,6 +322,11 @@ disseny és en aquest document; això és el mapa del codi.
   i un nivell de pedaç del kernel el sha256 del qual ve de la llista signada de kernel.org. Tota la resta només s'informa com a
   «cal una persona». Treballa en una branca `weekly-YYYYMMDD`, compila, arrenca la imatge a QEMU i envia l'informe per correu.
   Si alguna cosa falla, torna a deixar la carpeta a l'últim commit bo. Mai no publica, signa, puja ni fusiona.
+- **OSYR Browser** és la tercera classe d'actualització segura: una versió ESR més nova amb el mateix número major, o un
+  canvi a `browser-build/`. La feina del diumenge el compila primer, en un contenidor sense root
+  ({{file:scripts/weekly/osyr-weekly-browser.service}}), i després confirma la versió nova i els seus SHA-256 a
+  `package/osyr-browser/`. Una sèrie major nova, o una versió que no és a `toolchains.lock`, espera una persona. Quan no
+  es pot compilar el navegador, la imatge conserva l'anterior i l'informe ho diu.
 - {{file:scripts/weekly-guard.py}} és la petita peça que crida la resta del repositori: diu si la compilació setmanal
   té la carpeta de compilació (un bloqueig a la carpeta d'estat, i el fitxer `build/WEEKLY-BUILD-RUNNING`, que es queda quan una
   execució mor). `scripts/publish.sh` el crida per a `img`, `vbox` i `hyperv` ([[updates#publishing]]) i `tests/run.py`

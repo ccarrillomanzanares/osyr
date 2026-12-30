@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Voz em qualquer lado: a janela da frente e o prompt flutuante
 short: Voz em qualquer lado
 summary: Como o premir para falar, o modo de conversa e um prompt flutuante (Super+A) chegam ao assistente a partir de qualquer janela: a janela da frente congelada pelo sistema, a ferramenta front, perguntas feitas onde a pessoa está e turnos que deixam o ambiente de trabalho como estava.
-commit: 19c7b000
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -74,11 +74,14 @@ ordem:
 4. `classify` classifica a janela: uma do próprio OSYR (o cofre, a janela do segredo, o vídeo de uma chamada, a pergunta
    da reunião, um prompt flutuante que o chat não arrancou, qualquer id `osyr-` ou `falken-` que não esteja provado ser
    o que nomeia) nunca é lida (`FRONT_OWN`); um terminal nunca é lido (`FRONT_TERMINAL`); uma janela da caixa ou de outro
-   programa não tem leitor (`FRONT_NO_READER`).
+   programa não tem leitor (`FRONT_NO_READER`). Uma janela com um dos app id do navegador é o navegador (esses ids ficam fora da regra de `osyr-`); qualquer programa se pode atribuir um, por isso o passo 5 verifica que processo é.
 5. Uma vista Falken (uma janela que uma aplicação abriu para mostrar algo) é lida de novo através da capacidade de
-   leitura da própria aplicação; um separador do navegador Falken através de `browser read`; o Firefox só quando a
-   pessoa permitiu que o assistente trabalhe no Firefox e olhou para essa mesma janela do Firefox por último (senão
-   `FRONT_NOT_ALLOWED` ou `FRONT_MISMATCH`).
+   leitura da própria aplicação. O navegador é lido através de `browser tabs` e `browser read`, só quando a última janela
+   do navegador que foi olhada, tal como a ligação do navegador a conhece, é do mesmo processo que a congelada. O título
+   do separador tem também de ser o início do título da janela; sem o teu sim para ver a lista de separadores não há
+   título para comparar antes da leitura, por isso verifica-se depois, e se não coincidir o texto é deitado fora
+   (`FRONT_MISMATCH`; uma janela privada não tem separador atual). Como qualquer leitura de uma página, precisa do teu
+   sim ([[assistant#after-firefox]]); sem ele a resposta é `FRONT_NOT_ALLOWED`.
 
 O passo 5 nunca lê a janela em si: a árvore do sway, o `/proc` e o ficheiro de pedido de uma vista só dizem **qual** é a
 janela. O conteúdo vem de `run_app` ([[assistant]]), por isso aplicam-se todas as regras de uma chamada a uma aplicação:
@@ -98,7 +101,7 @@ pessoa, não de um texto que o modelo acabou de ler.
 ## Os turnos de fora deixam o ambiente de trabalho como estava {#away}
 
 Quando um turno é de fora, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} dá a
-cada chamada a uma aplicação `FALKEN_STAY=1` no seu ambiente (nunca herdado do próprio do chat). O navegador Falken abre
+cada chamada a uma aplicação `FALKEN_STAY=1` no seu ambiente (nunca herdado do próprio do chat). O OSYR Browser abre
 então e muda de separador sem levar a pessoa ao seu espaço de trabalho, a não ser que a chamada diga que a pessoa pediu
 para o ver (`screen=true`; [[falken-apps]]). O `osyr app run` traz a pessoa de volta ao espaço de trabalho em que estava
 quando um programa falha ao arrancar ([[the-box#app]]). A resposta do Super+Espaço é falada como antes; com o prompt
@@ -158,8 +161,7 @@ tinha. O terminal do chat imprime para onde a pergunta foi e a resposta.
 ## O que isto não faz {#limits}
 
 - O modelo nunca escolhe a janela que lê, e lê no máximo uma janela por turno.
-- Os terminais, as janelas da caixa, as janelas do próprio OSYR e o ecrã de bloqueio nunca são lidos; uma janela privada
-  do Firefox não tem separador atual e não é lida.
+- Os terminais, as janelas da caixa, as janelas do próprio OSYR e o ecrã de bloqueio nunca são lidos; uma janela privada do navegador não tem separador atual e não é lida.
 - O código a que a pessoa diz sim (um script, um interpretador) corre como a pessoa e ainda podia escrever no prompt ou
   enviar um sinal ao chat; a guarda da shell recusa tais linhas vindas do próprio assistente e pergunta pelas restantes
   ([[guards]]).

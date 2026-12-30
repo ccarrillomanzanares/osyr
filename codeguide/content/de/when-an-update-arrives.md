@@ -2,7 +2,7 @@
 id: when-an-update-arrives
 title: Was passiert, wenn ein Update eintrifft
 summary: Die tägliche Prüfung, die Meldung, die Signatur und die Kopie in den anderen Slot, der Probestart und das Behalten der neuen Version oder der Weg zurück.
-commit: 5847060c
+commit: be28ecde
 ---
 
 Dieser Ablauf folgt einem neuen **System-Image** (nicht nur neuem Code) auf einem auf einem Datenträger installierten OSYR, von dem Tag an, an dem das
@@ -62,6 +62,8 @@ Bausteine werden in [[updates]] erklärt; was geschieht, wenn mittendrin der Str
 14. Haben beide 45 Sekunden gehalten (confirm gibt auf, wenn sie nicht innerhalb von 5 Minuten nach der Anmeldung hochgekommen sind), schreibt es `slot=` als dieses System in
     `grubenv`, aktualisiert `SLOT=` in `/etc/osyr/install.conf` und entfernt den Probestart-Eintrag. Ab jetzt ist dies das gute
     System, und das alte im anderen Slot ist die vorherige Version, zu der `osyr update image rollback` zurückgeht.
+    Ist die Prüfung zu Ende, startet die Unit auch {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-old-firefox.service}}. Nur wenn die laufende Version die behaltene ist,
+    löscht sie die Kopie von Mozillas Firefox, die Versionen bis v0.76.0 nach `/home/.osyr/firefox` herunterluden und die der vorige Slot brauchte.
 15. Kommen der Desktop oder das Modell nicht rechtzeitig hoch, schreibt confirm `unkept` mit dem Grund, zeigt dem Administrator eine kritische
     Meldung und ändert `grubenv` **nicht**. Der nächste Neustart geht zurück zum alten System.
 16. Erreicht das neue System confirm gar nicht (der Kernel lädt nicht, eine Panik, Notfallmodus, der Computer

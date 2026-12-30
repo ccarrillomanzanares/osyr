@@ -3,7 +3,7 @@ id: everyday-tools
 title: Ferramentas do dia a dia: ficheiros, cópias de segurança, dispositivos e rotinas
 short: Ferramentas do dia a dia
 summary: O resto do comando osyr: ficheiros e pesquisa de documentos, cópias de segurança, o cofre de palavras-passe, arquivos e formulários PDF, rede e Bluetooth, discos, impressão, digitalização, câmara, reuniões, rotinas, agendamentos, lembretes, o resumo e a tradução.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -110,7 +110,7 @@ O cofre ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) assenta
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importação e exportação (KeePass `.kdbx`, CSV do navegador); uma entrada má nunca pára uma importação: uma entrada sem título nem endereço chama-se "no name 1", "no name 2"..., e o resultado conta cada tipo (`import_text` em `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | diz às ferramentas de captura de ecrã se uma palavra-passe pode estar agora no ecrã |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | lê o ficheiro `.p12` / `.pfx` de um certificado pessoal (OpenSSL através de `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | o auxiliar de certificados do navegador, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | o módulo PKCS#11 que o OSYR Browser carrega para se identificar com um certificado |
 
 O cofre é um ficheiro **age** vulgar: em qualquer computador, `age -d vault.age` com a palavra-passe mestra abre-o, de modo que a
 pessoa nunca fica presa ao OSYR. O `osyr passwords unlock` (escrito num terminal) abre-o e inicia
@@ -145,42 +145,39 @@ remover, o `cannot_write` acrescenta que pode ficar um ficheiro escondido na pas
 mas um disco FAT, exFAT ou NTFS não guarda dono por ficheiro, por isso quem tiver a pen pode lê-lo (a ajuda di-lo e aconselha a
 exportação kdbx ou age para uma pen).
 
-O **preenchimento automático** liga isto ao navegador ([[falken-apps]]). O `osyr passwords fill` pede ao cofre que preencha um formulário de início de sessão.
-O cofre pede o formulário à extensão web da página, e depois abre a sua própria janela
-({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) que mostra o site e os nomes de utilizador, cada um com uma letra aleatória. Só a
-pessoa que prime uma letra preenche; a palavra-passe vai direta para a extensão, e só numa página cuja origem seja
-exatamente a da entrada e só no quadro principal. O `onscreen.py` faz depois com que as ferramentas de captura de ecrã recusem enquanto uma página preenchida
-possa ainda mostrar a palavra-passe. Todo o preenchimento (o Super+P da pessoa, `osyr passwords fill` e o preenchimento automático do assistente) passa primeiro por `browser_in_front` em `daemon.py`, que decide o navegador: o navegador Falken, ou o outro navegador (Firefox) só enquanto a pessoa deixou o assistente trabalhar lá, a ligação nomeia o Firefox como o navegador olhado por último e a janela da frente é esse mesmo Firefox. Sempre que não se pode saber, recusa com `OTHER_BROWSER` e palavras para o caso (definição desligada, Firefox ainda não ligado, uma janela privada ou nenhuma página, dúvida), de modo que uma palavra-passe nunca pode ser preenchida numa página que a pessoa não está a olhar ([[falken-apps#firefox]]). Uma janela do Firefox à frente nunca deixa um preenchimento ir para o navegador Falken. No Firefox o cofre só preenche o documento de topo do separador ativo, só uma entrada exatamente da origem desse separador, e a origem é verificada outra vez pela extensão e pelo script da página; quando o resultado não se pode saber, diz-se à pessoa que a página pode ter sido preenchida (`MAYBE_FILLED`), e distingue-se uma página que deita fora um valor que não viu escrever (`NOT_KEPT`). Depois de um preenchimento no Firefox, o `onscreen.py` recusa capturas de ecrã só enquanto um separador do Firefox à vista está num sítio preenchido (`filled-fx`). Cada recusa à tecla da pessoa mostra um aviso com o motivo (`fill_notice` em `passwords/cli.py`); o seu próprio não não mostra nada.
+**O preenchimento automático** liga isto ao navegador ([[falken-apps]]). `osyr passwords fill` pede ao cofre que
+preencha um formulário de início de sessão no OSYR Browser. O cofre pede o formulário à extensão web da página e abre
+depois a sua própria janela ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) com o site e os nomes de utilizador, cada um com uma letra ao acaso. Só preenche
+quando a pessoa carrega numa letra; a palavra-passe vai diretamente para a extensão, e só para o documento principal do
+separador ativo, numa página cuja origem seja exatamente a da entrada. A extensão e o script da página voltam a
+verificar a origem. Quando não se pode saber o resultado, a pessoa é avisada de que a página pode ter sido preenchida
+(`MAYBE_FILLED`), e uma página que deita fora um valor que não viu escrever é distinguida (`NOT_KEPT`). Cada recusa da
+tecla da pessoa mostra um aviso com o motivo (`fill_notice` em `passwords/cli.py`); o não da própria pessoa não mostra
+nada.
 
-*Novo na v0.72.0.* Três coisas mudaram no preenchimento para o outro navegador.
-Primeira: quando a janela do próprio cofre está à frente (Super+P com o cofre bloqueado: a palavra-passe principal escreve-se nela e o
-preenchimento segue-se), o `front_for_fill` em `daemon.py` toma a janela que o sway tinha em foco mesmo antes dela, encontrada com
-`focus_order`; as janelas do próprio cofre são as que têm o id de aplicação `VAULT_APP_ID` (`falken-passwords`). Qualquer outra janela
-à frente é tomada tal como está. Segunda: quando não há ligação mas uma janela do Firefox está aberta e não é a da frente, a
-recusa é `OTHER_BROWSER` (incerto), nunca «o navegador não está aberto», que mandava a pessoa na direção errada
-(`firefox_window_open`). Terceira: cada `Refused` leva uma palavra curta `at` que diz qual verificação recusou; o `note` escreve-a
-no `passwords.log` ao lado do código, para que duas recusas com o mesmo código se possam distinguir (continuam a ser só palavras fixas). Do lado
-do navegador, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} regista uma ligação que se fecha logo e sem uma palavra como um só
-`unlinked` com o motivo `refused` (o interruptor da pessoa está desligado), e depois fica calado até uma ligação manter o anfitrião,
-em vez de escrever `linked` e `unlinked` de dois em dois segundos. Uma revisão posterior trouxe mais três regras (também da v0.72.0). A janela debaixo da do cofre só é tomada se estiver no espaço de trabalho da própria janela do cofre
-(`workspace_of`, de modo que uma janela que não está à vista nunca é a escolhida) e só quando a janela do cofre é mesmo a do cofre
-(`vault_window_ours`): qualquer programa pode reclamar o app id, por isso o seu processo tem de ser o deste cofre ou um que ele
-próprio abriu (`PROMPTS`). Quando o programa na ponta da ligação do lado do navegador não é do próprio OSYR (`link_ok` diz que
-não), a recusa é `LINK_NOT_OURS`, uma recusa de segurança que nunca é «o navegador não está aberto» nem «carregue outra vez na
-tecla»: o cofre não lhe envia nada, e o `fill_notice` diz à pessoa que reinicie o computador e que, se voltar, o comunique
-(o `browser_in_front` deixa-a passar, seja qual for a janela da frente).
+Cada preenchimento (o Super+P da pessoa, `osyr passwords fill` e o preenchimento do assistente) passa primeiro por
+`browser_in_front` em `daemon.py`: vai para o separador atual da janela do OSYR Browser que a pessoa olhou por último
+([[falken-apps#firefox]]), e quando há uma janela do navegador à frente tem de ser essa mesma. Sempre que não se pode
+saber, recusa com `OTHER_BROWSER` e palavras para o caso (incerto, ainda não ligado, uma janela privada ou sem página),
+de modo que uma palavra-passe só vai para o separador visível na janela do navegador que a pessoa olhou por último,
+nunca para outro separador ou janela. Essa janela não tem de ser a da frente (pode ser o chat), e por isso a própria
+janela do cofre indica o sítio. Depois de um preenchimento,
+`onscreen.py` faz as ferramentas de captura recusarem enquanto o navegador está a correr e um separador ativo mostra um
+site preenchido ou nenhuma página web, ou quando não se pode perguntar ao navegador e o preenchimento foi para ele, até
+ele fechar, a pessoa terminar a sessão ou executar `osyr passwords forget-fills`.
 
-O cofre só preenche o Firefox enquanto o uso do Firefox pelo assistente (`browser.engine.firefox`) está ligado: não há um segundo
-interruptor. Por isso a pessoa é lembrada, em {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: o `remind_at_launch` mostra `VAULT_REMINDER` uma vez como
-aviso no ambiente de trabalho na primeira vez que o outro navegador abre enquanto existe um cofre e o interruptor está desligado (um ficheiro
-de marca lembra-o), e o `vault_made` mostra-o quando um cofre é criado ou importado enquanto o outro navegador está instalado.
-O `osyr passwords status` acrescenta a mesma linha enquanto o outro navegador está instalado e o interruptor desligado
-(`firefox_line`; `firefox_switch_off` nos dados). Novo na v0.72.0: o aviso vem uma só vez, o que acontecer primeiro:
-o `show_vault_reminder` não faz nada quando o `reminded` diz que já foi mostrado, e escreve a marca
-(`~/.local/state/osyr/vault-firefox-reminded`) antes de mostrar o que quer que seja. Se a marca não se consegue escrever (disco
-cheio ou só de leitura), uma bandeira em `$XDG_RUNTIME_DIR` limita-o a uma vez por sessão; sem nenhuma das duas não é mostrado, por isso
-nunca vem em cada arranque. O `status` olha primeiro para o interruptor e só depois, de forma barata, para se o navegador está lá
-(`vault_reminder_line`, `looks_installed`), porque uma verificação completa dos ficheiros do navegador é lenta de mais para cada `status`.
+Alguns pormenores dessa verificação (desde a v0.72.0). Quando à frente está a janela do próprio cofre (Super+P com o
+cofre fechado: a palavra-passe mestra escreve-se nela e o preenchimento vem a seguir), `front_for_fill` em `daemon.py`
+toma a janela que o sway tinha em foco logo antes, encontrada com `focus_order`; as janelas do cofre são as de app id
+`VAULT_APP_ID` (`falken-passwords`). Essa janela anterior só é tomada se estiver na mesma área de trabalho da janela do
+cofre (`workspace_of`) e só se a janela do cofre for mesmo dele (`vault_window_ours`): qualquer programa pode declarar
+o app id, por isso o seu processo tem de ser o deste cofre ou um que ele próprio abriu (`PROMPTS`). Qualquer outra
+janela à frente é tomada tal como está. Quando não há ligação mas há uma janela do navegador aberta que não é a da
+frente, a recusa é `OTHER_BROWSER` (incerto), nunca «o navegador não está aberto» (`firefox_window_open`). Cada
+`Refused` leva uma palavra curta `at` que diz que verificação recusou; `note` escreve-a em `passwords.log` ao lado do
+código (continuam a ser só palavras fixas). Quando o programa na ponta do navegador não é o do próprio OSYR (`link_ok`
+diz que não), a recusa é `LINK_NOT_OURS`, esteja que janela estiver à frente: o cofre não lhe envia nada, e
+`fill_notice` pede à pessoa que reinicie o computador e o comunique se voltar a acontecer.
 
 **Depois de um preenchimento**, uma página poderia voltar a escrever a palavra-passe de uma forma que o navegador não
 consegue esconder, por isso um modelo remoto recebe o que o navegador responde só depois do sim da pessoa
@@ -195,31 +192,32 @@ O `vault_id` é o processo do cofre aberto (o seu pid e a hora de início enquan
 guarda com ele um «sim para este site», por isso o sim acaba quando o cofre bloqueia e esse processo termina.
 As janelas do cofre pedem ao terminal que marque o que se cola, e um texto colado marcado nunca conta como a tecla.
 
-**Certificados pessoais.** Alguns sites (sobretudo administrações públicas) identificam uma pessoa por um certificado durante o
-handshake TLS, em vez de uma palavra-passe. O cofre guarda também esses, numa lista `certificates` ao lado das palavras-passe, no
-mesmo ficheiro cifrado, e o navegador só pede um através da janela do cofre:
+**Certificados pessoais.** Alguns sites (sobretudo da administração pública) identificam uma pessoa por um
+certificado durante o handshake TLS em vez de uma palavra-passe. O cofre também os guarda, numa lista `certificates` ao
+lado das palavras-passe, no mesmo ficheiro cifrado. O OSYR Browser nunca recebe a chave: pede assinaturas ao cofre
+através de um módulo **PKCS#11** ([[glossary#pkcs11]], a forma padrão de um programa usar uma chave que outro guarda):
 
-1. `osyr passwords certificate import FICHEIRO` (o da própria pessoa: `USER_ONLY` para o assistente, como todos os comandos de passwords,
-   que ele não pode executar) lê o ficheiro com `pkcs12.py`. A palavra-passe do ficheiro escreve-se no terminal
-   (`secure.read_secret`) e nunca se guarda: o que se guarda é o certificado, as autoridades que o emitiram (por
-   ordem) e a chave como PEM PKCS#8 sem cifra, dentro do ficheiro age. Um certificado expirado, uma palavra-passe errada ou um
-   ficheiro sem a sua chave é recusado em palavras simples. As exportações antigas do Windows (RC2-40) precisam do fornecedor `legacy`
-   do OpenSSL, que o `pkcs12.py` carrega. O `vault.py` mantém um marcador vazio, `certificates.on`, ao lado do cofre enquanto este tem um,
-   para que o navegador saiba se deve sequer perguntar enquanto o cofre está bloqueado.
-2. Quando um site pede um certificado, o motor do separador (o cog, com o patch do OSYR; ver [[falken-apps]]) inicia
-   `osyr-vault-cert` e escreve o anfitrião, a porta e a página na sua entrada padrão. O `certhelper.py` responde `NONE` de imediato
-   quando o cofre não tem nenhum certificado ou o anfitrião tem mais de 100 letras. Depois verifica o próprio servidor com uma ligação
-   TLS sua (`probe_server`, melhor esforço, 8 segundos no máximo, ignorada atrás de um proxy): em TLS 1.3 o motor é
-   questionado antes de ter verificado o servidor, por isso um servidor em que o sistema não confia recebe `NONE` sem janela. Abre a janela
-   que pede a palavra-passe mestra quando o cofre está bloqueado, e depois envia `{"op": "certificate"}` ao cofre.
-3. O `daemon.py` só responde a esse pedido quando o processo que pergunta é o Python do sistema cujo pai é o
-   motor de um dos separadores do navegador (`cert_helper_tab`: o seu pid e hora de início em `tabs.json`, o seu programa cog).
-   Diz então `{"asking": true}`, e o auxiliar torna-se não despejável antes de chegar qualquer segredo. Pergunta à
-   pessoa na sua janela (o `show_certificate` do `prompt.py`: o site que pede, depois o site da página se for outro,
-   com um aviso, cada nome inteiro; uma letra aleatória por certificado; Esc não envia nada; os expirados são mostrados mas não
-   oferecidos; um bloqueio do cofre termina a pergunta). Depois de uma letra, e só então, responde o PEM, que o auxiliar
-   escreve ao motor com o caminho do socket do cofre: o motor só guarda o sim enquanto esse socket for o mesmo.
-   O `passwords.log` recebe apenas palavras fixas.
+1. `osyr passwords certificate import FILE` (só da pessoa: `USER_ONLY` para o assistente, como qualquer comando de
+   palavras-passe que ele não pode executar) lê o ficheiro com `pkcs12.py`. A palavra-passe do ficheiro é escrita no
+   terminal (`secure.read_secret`) e nunca é guardada: o que se guarda é o certificado, as autoridades que o emitiram
+   (por ordem) e a chave em PEM PKCS#8 sem cifra, dentro do ficheiro age. Um certificado caducado, uma palavra-passe
+   errada ou um ficheiro sem a sua chave são recusados em palavras simples. As exportações antigas do Windows (RC2-40)
+   precisam do fornecedor `legacy` do OpenSSL, que o `pkcs12.py` carrega.
+2. O navegador carrega `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) por política (`SecurityDevices` em
+   `/etc/osyr-browser/policies/policies.json`). É um token só de leitura, sem PIN, que não guarda chave nem segredo:
+   pede ao cofre as partes públicas dos certificados (`certificate-tokens`) e cada assinatura (`certificate-sign`), uma
+   ligação e um pedido de cada vez. Com o cofre fechado não há certificado: abra-o e carregue a página de novo. A janela
+   do próprio navegador pergunta que certificado usar num site, e por omissão não se lembra da escolha.
+3. `daemon.py` só responde a esses dois pedidos ao OSYR Browser da pessoa, o seu processo principal, pela mesma regra
+   da ligação do navegador (`browser_process` em `browser_link.py`: o programa do sistema, iniciado como o seu lançador
+   o inicia, no perfil da pessoa e com esse ambiente). O processo recebe primeiro um número de uso único, e cada pedaço
+   que envia tem de ser escrito por esse mesmo processo (`certificate_connection`).
+4. Antes da primeira assinatura com um certificado, o cofre pergunta à pessoa na sua própria janela
+   (`show_certificate_sign` de `prompt.py`: nome, emissor e data do certificado, e o site do separador da frente, só
+   como pista). A letra permite-o até o cofre fechar, esse navegador fechar ou passarem 8 horas; Esc recusa, e o não
+   vale um minuto. Fazem-se no máximo 30 assinaturas por minuto (RSA ou curva elíptica, em `ossl.py`). Ao navegador só
+   se mostram os certificados válidos hoje, e o `passwords.log` recebe apenas palavras fixas e o identificador do
+   certificado.
 
 **Guardado para outro endereço.** Um preenchimento precisa exatamente da origem da página. Quando não há nenhuma
 entrada, a recusa `NO_ENTRY_FOR_SITE` diz agora também se há entradas guardadas para um endereço próximo (*novo na

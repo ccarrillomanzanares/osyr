@@ -2,7 +2,7 @@
 id: glossary
 title: Glossaire
 summary: Les mots que ce guide emploie, chacun expliqué en une phrase ou deux, avec le chapitre où il compte le plus.
-commit: af94d714
+commit: be28ecde
 ---
 
 Chaque terme a sa propre ancre, si bien qu'un chapitre peut y renvoyer par `[[glossary#terme]]`. Les termes sont rangés dans l'ordre alphabétique de leur nom anglais (celui de l'ancre) ; le nom anglais est rappelé entre parenthèses quand il diffère. Quelques mots ont deux sens dans OSYR (emplacement, espace, manifeste, jeton, garde-fou) ; leurs entrées donnent les deux.
@@ -315,6 +315,11 @@ Un drapeau dans le fichier de clé d'une personne, fixé quand un administrateur
 
 Le filtre de paquets de Linux. Le pare-feu d'OSYR est un jeu de règles nftables qui laisse tout sortir et n'entrer que les réponses. Voir [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+Le navigateur web d'OSYR : sa propre compilation du code de Firefox, incluse dans le système (app id `osyr-browser`) et
+mise à jour seulement avec une mise à jour de l'image. Voir [[falken-apps#firefox]] et [[the-box#other-browser]].
+
 ### Surcouche (overlay) {#overlay}
 
 Le dossier `board/osyr/rootfs-overlay/` : les propres fichiers d'OSYR (scripts, réglages, unités, le code `osyr`) copiés tels quels par-dessus le système construit. Les mises à jour du code remplacent ces fichiers. Voir [[build-and-image#overlay]].
@@ -342,6 +347,12 @@ Les voix naturelles avec lesquelles parle OSYR, exécutées par le programme she
 ### PipeWire {#pipewire}
 
 Le serveur de son : tout enregistrement et toute lecture passe par lui. Voir [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Une interface standard par laquelle un programme utilise une clé détenue par un autre. OSYR Browser s'identifie avec un
+certificat personnel grâce à un module PKCS#11 d'OSYR, tandis que la clé reste dans le coffre de mots de passe. Voir
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -554,10 +565,6 @@ Une petite table « appareil : combien de changements il a faits », gardée ave
 ### Vue (view) {#view}
 
 Une fenêtre qui montre à la personne le document ou la liste d'une application Falken et se rafraîchit toute seule ; l'assistant n'en reçoit qu'un court résumé. Voir [[falken-apps#views]].
-
-### Rappel du coffre {#vault-reminder}
-
-La ligne affichée une seule fois quand un coffre de mots de passe est créé ou importé, disant que Firefox n'est rempli que par l'usage que l'assistant fait du coffre. Nouveau dans la v0.72.0. Voir [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

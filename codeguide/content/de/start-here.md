@@ -2,7 +2,7 @@
 id: start-here
 title: "Hier beginnen: OSYR auf einer Seite"
 summary: Woraus OSYR besteht, wie die Teile aufeinander aufbauen, wo jeder im Repository liegt und wie dieser Leitfaden zu lesen ist.
-commit: c889e024
+commit: be28ecde
 ---
 
 ## Was OSYR ist {#what}
@@ -35,7 +35,7 @@ In Worten, von unten:
 - **Personen** melden sich an einem Anmeldebildschirm an; der Home-Ordner jeder Person ist mit ihrem eigenen Schlüssel verschlüsselt ([[login-and-session]], [[people-and-homes]]).
 - **Der Befehl `osyr`** ist die eine Tür zum System, für die Person wie für den Assistenten: Jede Aktion ist `osyr <Bereich> <Befehl>`, und jede Antwort ist kurzes JSON mit einem stabilen Code ([[osyr-cli]]).
 - **Der Assistent** ist eine Schleife um ein Sprachmodell: Er liest die Worte der Person, das Modell wählt ein Werkzeug, fester Code entscheidet, ob das laufen darf oder erst gefragt werden muss, und das Ergebnis geht zurück an das Modell ([[assistant]], [[guards]]). Das Modell selbst läuft in einem eigenen Server hinter einem Wächter ([[model-server]]).
-- **Was man benutzt** liegt obenauf: der [[glossary#sway|sway]]-Desktop, die Falken-Anwendungen (Notizen, Kalender, Mail, der Browser ...), Sprache (auch aus jedem Fenster, [[voice-anywhere]]), Anrufe, Synchronisation und die vielen Alltagsbefehle. Programme, die OSYR nicht mitbringt, laufen in einem Container, der Box ([[the-box]]).
+- **Was man benutzt** liegt obenauf: der [[glossary#sway|sway]]-Desktop, die Falken-Anwendungen (Notizen, Kalender, Mail ...), der Webbrowser (OSYR Browser, OSYRs eigene Übersetzung des Firefox-Codes), Sprache (auch aus jedem Fenster, [[voice-anywhere]]), Anrufe, Synchronisation und die vielen Alltagsbefehle. Programme, die OSYR nicht mitbringt, laufen in einem Container, der Box ([[the-box]]).
 - **Zwischen den Releases** prüft ein geplanter Auftrag auf dem Build-Server jedes Paket des Images und baut sonntagnachts die sicheren Basis-Updates und startet das Ergebnis; er veröffentlicht nie ([[build-and-image#weekly]], Skripte des Projekts, nicht im Image).
 
 ## Sechs Regeln hinter jeder Entscheidung {#principles}
@@ -55,6 +55,7 @@ Sie stammen aus `docs/ARCHITECTURE.md`. Wenn Code seltsam aussieht, ist meist ei
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | Buildroots Liste dessen, was ins Image kommt |
 | `package/` | unsere eigenen Buildroot-Pakete: Programme, die Buildroot nicht hat (greetd, llama-cpp-asr, die Anruf-Helfer ...) |
+| `browser-build/` | das Rezept, das OSYR Browser aus dem Firefox-Code baut, getrennt von Buildroot |
 | `board/osyr/` | die Kernel-Einstellungen, GRUB, das Festplatten-Layout und die Skripte, die nach dem Bau laufen |
 | `board/osyr/rootfs-overlay/` | **alles, was OSYR dem System hinzufügt**: der Befehl `osyr`, der Assistent, Dienste, Einstellungen |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | das Python-Paket hinter dem Befehl `osyr`; hier liegt der Großteil der Logik |

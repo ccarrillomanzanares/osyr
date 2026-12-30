@@ -14,13 +14,9 @@ files:
   - scripts/falken-sync.sh
   - package/drawio/
   - package/falken-browser-ext/
+  - package/osyr-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-  - board/osyr/rootfs-overlay/usr/bin/osyr-file-pick
-  - board/osyr/rootfs-overlay/usr/bin/falken-tabs
-  - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar
-  - package/falken-tabbar/
-  - board/osyr/patches/wpebackend-fdo/
-commit: 10fe41b3
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -201,17 +197,26 @@ there too. This chapter stops at the host's answer.
 
 ## The browser {#browser}
 
-The browser ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) is the most delicate application. The engine is `cog`
-(WPE WebKit), started without automation so sites are not told it is driven. Each tab is a window on workspace 2. The
-assistant reads and acts through a **web extension** that runs inside each page, package
-{{dir:package/falken-browser-ext/}} (C code; `policy.c` is tested apart by `test_policy.c`). The rules in the code:
+The browser application ({{dir:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/}}) is the most delicate one, because it
+works in the person's own browser, OSYR Browser, with the accounts they are signed in to. OSYR Browser is OSYR's build of
+Firefox's code; how it is installed, started, placed and closed is in [[the-box#other-browser]]. Nothing starts it with
+automation, so no site is told it is driven. These are the pieces between the assistant and a page:
 
-- The page's process connects to a socket of the session's folder, and the link
-  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}}) knows each page by the kernel's own word for its process
-  (`SO_PEERCRED`), bound to its tab, so a page can speak only for itself.
-- The extension **refuses** password, one-time-code and card fields (`falken_sensitive`, `falken_card` in
-  `policy.h`): it never returns their values, and filling them is refused. The person types them in the window, or the
-  password vault fills them ([[everyday-tools]]) after the person's key, on the exact origin, in the main frame only.
+| Piece | Where | Job |
+| --- | --- | --- |
+| the application | {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py}} | the capabilities (`open`, `read`, `follow`, `fill`, `press`, `tabs`...), what each would do, how risky it is |
+| the link | {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py}} | a small background program between the application and the browser; it keeps the person's permissions and checks each request ([[falken-apps#firefox]]) |
+| the native host | {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} | started by the browser itself; passes messages between the extension and the link |
+| the extension | {{dir:package/falken-browser-ext/}} | reads and acts inside a page, only in a tab the link says |
+
+The rules in the code:
+
+- **Nothing is read or done in a page without the person's yes**, given for one request only ([[falken-apps#grants]]).
+  Opening an address needs no such yes, but reading what came does.
+- The extension **refuses** password, one-time-code and card fields: it never returns their values, and filling them is
+  refused (`SENSITIVE_FIELD`). `policy.js` decides which fields these are. It is a port of `policy.c`, which stays as the
+  reference: the tests run both on the same inputs. The person types such a field in the window, or the password vault
+  fills it ([[everyday-tools#passwords]]) after the person's key, on the exact origin, in the main frame only.
 - When the vault finds no password for the page's exact site, `browser.autofill` (`autofill` in `browser_app.py`) answers `NO_ENTRY_FOR_SITE`. If the vault says some entries are saved for other addresses (`near_count`), the hint to the assistant adds only **how many** and that the person can see them with `osyr passwords list` in a terminal; the site names are not given to the assistant.
 - Opening an address uses the capability's preview (`falken/address`), so the system can ask about an address the
   person did not type before anything leaves.
@@ -219,124 +224,82 @@ assistant reads and acts through a **web extension** that runs inside each page,
   this conversation.
 - A download goes to `~/Downloads` with rules in `browser_download.py`: http(s) only, a size cap, a new name, never an
   executable file.
-- cog is patched (`package/falken-browser-ext/cog/`, applied in order from `external.mk`): `0001` lets the sandboxed
-  page process read the link's folder; `0002` and `0003` give the window its title and address and make a page's
-  popups views of their own; `0005` writes the small file the tab bar reads and adds the tab keys ([[falken-apps#tabbar]]); `0006` adds Ctrl+T, the address prompt for a new tab; `0007` marks a tab that holds a certificate yes, so it is not put to sleep; `0008` to `0010` are the basics ([[falken-apps#basics]]); `0004` adds `--client-certificate-helper`. When a site asks for a TLS client
-  certificate, WebKit emits `authenticate` in cog's own process (the page's process is not involved); the patch,
-  through an emission hook that covers every view and popup, asks the helper the browser gives it (the password
-  vault's, [[everyday-tools]]), one request at a time, and hands WebKit the certificate it answers, or none (the
-  handshake goes on without one). A yes is kept for that host and port while the vault stays unlocked; a no or anything
-  else ten minutes; at most five windows per tab, whatever the host or port. Unpatched cog cancels such a load.
+- The application's own folders are made and checked by `private_dir`: a folder that is a link is refused, and it is open
+  to its owner only (mode 0700). Every missing folder on the way is made with that mode too
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}), because Python's
+  `os.makedirs` gives the mode only to the last one.
 
 `osyr-web-prompt` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt}}) is the Super+O key: a small menu where the person types an address
-or words, then runs `osyr browser open`, the same entry point as the assistant (which browser it opens: [[falken-apps#routing]]).
-When it was started from a window of the Falken browser, it sets `OSYR_BROWSER_KEEP=cog`, and the tab bar does the
-same ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-tabbar}}): what is typed there stays there. With its one option, `--new-tab`
-(Super+T, Ctrl+T in a browser window, the tab bar's "+"), the menu comes empty, ignoring any window, and what is
-typed opens in a new tab (`osyr browser open --new-tab`).
+or words, then runs `osyr browser open`, the same command as the assistant's. With its one option, `--new-tab` (Super+T), it
+adds `--new-tab` to that command. For the person both keys end the same way: a running browser gets the address in a new
+tab ([[falken-apps#person-open]]).
+
+### Reading and acting in a page {#basics}
+
+`browser read` gives the page's text, cut at 2,200 characters (`READ_MAX`; three times that with `more`), and up to 30
+numbered links, buttons and fields (`ITEMS_MAX`). `follow`, `fill` and `press` take those numbers. The number belongs to
+one document of one tab: if the person changed tab, or the page is another one, the answer is `NO_SUCH_ITEM` ("read
+again") and nothing is touched.
+
+- **`press`** looks first. Its preview says what the button would do, with every field a form would send, and gets a
+  *ticket* from the page. The real press carries that ticket, and the page's reader does it only if the element is still
+  what the preview showed. A form with more than 30 fields (`FIELDS_SHOWN`) is refused with `TOO_MANY_FIELDS`: the person
+  presses it.
+- **`follow`** opens the address the person was shown. If the link changed meanwhile, the answer is `PAGE_CHANGED`.
+- **`open`** never writes over a tab the assistant may not act on: it makes a new tab. When the page was opened but may not
+  be read yet, the answer says so and carries `grant`, and the chat then asks the person.
+- **`back`, `forward`, `reload`** and the tab changes are the browser's own operations, never the page's.
+- **Bookmarks and history.** The bookmarks are `~/Bookmarks.html`, a format other browsers import. The history the tools
+  search is a small file of their own (`history.tsv`) with the pages a command moved to and could also read in that same
+  call (`open`, `follow`, `back`, `forward`, `reload`). A page the person opens, or one read later with `browser read`,
+  is not added. No search words, and nothing while the person has paused it. `browser history` is always asked first.
 
 ### One call, one time limit {#call-time}
 
-The host gives an application 30 seconds to answer a request, and one browser call may have to wait several times: for the link, a window, a page, its reader. So the waits that only look are cut 25 seconds after the call began (`CALL_WAIT`). Before something that changes a page or the browser, `room` in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#room}} checks that its whole wait still ends before 28 seconds (`HARD_WAIT`). If it does not, nothing is done, and the answer is the one that action already gives when it fails with no effect, such as `PAGE_NOT_ANSWERING` or `BROWSER_NOT_OPEN`.
+The host gives an application 30 seconds to answer a request, and one browser call may have to wait several times: for the link, the browser, a page, its reader. So the waits that only look are cut 25 seconds after the call began (`CALL_WAIT`). Before something that changes a page or the browser, `room` in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#room}} checks that its whole wait still ends before 28 seconds (`HARD_WAIT`). If it does not, nothing is done, and the answer is the one that action already gives when it fails with no effect, such as `PAGE_NOT_ANSWERING`.
 
-`PAGE_NOT_READY` means something else: the action was done and its page is still coming, so the next step is `browser.read`. `open`, `follow`, back, forward and reload also answer it when the Falken browser's page reader has not answered in time, unless the engine has ended (`BROWSER_NOT_OPEN`). And when lack of time cut the wait for a page, a page that did not change is never given as the new one.
+`PAGE_NOT_READY` means something else: the action was done and its page is still coming, so the next step is `browser.read`. And when lack of time cut the wait for a page, a page that did not change is never given as the new one.
 
-### Which browser an open goes to {#routing}
+### Where an open goes {#routing}
 
-*New in v0.76.0.* Once Firefox is installed it is "the browser" ([[the-box#other-browser-main]]), and
-{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#open_}} routes each open. Without Firefox,
-with `OSYR_BROWSER_KEEP=cog`, or when Firefox cannot be used, the Falken browser does it as before.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#open_}} looks at who asks and what for.
 
-| Who opens, and what | Where it goes |
+| Who opens, and what | What happens |
 | --- | --- |
-| anyone, no address or only the name of the other browser | Firefox is shown, started if needed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
-| the person (Super+O, a terminal's link, `osyr browser open`, a view's button), an address | the launcher's `--open` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}), in both states of the setting below |
-| the assistant, an address, the setting on | Firefox, through the tools; started with no address first if closed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), and a restored tab is never written over |
-| the assistant, an address, the setting off | the Falken browser: Firefox takes no address from the assistant |
+| anyone, no address or only a name such as "Firefox", "Chrome" or "the browser" | OSYR Browser is shown, started if needed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| the person (Super+O, a terminal's link, `osyr browser open`, a view's button), an address | the launcher's `--open` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}): it starts the browser with the address, or gives it to the one that runs |
+| the assistant, an address | through the link; a closed browser is started first with no address ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), and a restored tab is never written over |
 
-A command counts as the assistant's when the chat's environment variables are set, unless it comes from a view's button.
-If the person's open reaches a running Firefox that cannot be given the address, the result says so
-(`delivered: false`).
+A browser OSYR does not have (Edge, Safari, Chromium) gives `NOT_ON_OSYR`, and nothing is searched. More words ("firefox
+download") are a search. A command counts as the assistant's when the chat's environment variables are set, unless it comes
+from a view's button. The launcher takes no address from the assistant. If the person's open reaches a running browser that
+cannot be given the address, the result says so (`delivered: false`).
 
 **Staying where the person is.** When the person spoke or typed from another window ([[voice-anywhere#away]]), the chat
-sets `FALKEN_STAY=1` in the application's environment. `quiet()` in
-{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} then makes `open`, `tabs` and
-`follow --new-tab` place a new or switched tab on workspace 2 without moving the person (`switch=False`), and the
-result says so (`STAY_HINT`). A call with `screen` true (the person asked to see it) moves them as before. For Firefox
-OSYR cannot know whether Firefox moved the screen itself, and the hint says not to claim the person stayed. A Firefox
-tab switch that Firefox did not make fails with `FIREFOX_NO_SWITCH` instead of saying done.
+sets `FALKEN_STAY=1` in the application's environment
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} reads it). Then `open` does not focus
+the browser's window, and a browser it has to start is placed without moving the person. A call with `screen` true (the
+person asked to see it) moves them as before. OSYR cannot know whether the browser
+moved the screen itself, so the hint says not to claim the person stayed (`FX_STAY_HINT`). A tab switch that the browser did
+not make fails with `FIREFOX_NO_SWITCH` instead of saying done.
 
-**Where the browser's window is** (v0.72.0). `browser open` and `browser tabs` add the place of
-the window on show to their result's data: `desktop`, `screen` and `desktop_shown`, read from sway by
+**Where the browser's window is.** `browser open` and `browser tabs` add the place of the browser's window to their
+result's data: `desktop`, `screen` and `desktop_shown`, read from sway by
 {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#desktop_fields}} (through `desks.where_pid`,
-[[the-box#desktops]]; of several windows of one process, the one looked at last). A new cog tab is put on desktop 2 by
-sway's rule, so after an open or a switch the window is read again for up to `PLACE_SETTLE` (1 s) until it is there, and
-the place said is the one it stays on. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#with_place}}
-does it for the tabs' results. With no sway, no window yet, or a tab behind the one on show, the fields are left out. The
-reason is a real conversation of 22 Dec 2026 that asked "where is the browser?" six times and got no word of desktops.
-
-**Where the person is.** The window has no bar of its own: cog's Wayland platform keeps the title "Cog" for good, so a
-second patch to cog ({{file:package/falken-browser-ext/cog/0002-window-title-and-address.patch}}, applied from
-`external.mk` like the first) sets the title of each `falken-browser.*` window from the view itself:
-`[<site>] <page title>`. The site is the host of the address the view has committed, always first and in brackets
-(a long one cut from the left, so its end stays), with "(not secure)" inside them for plain http; the page's title is
-normalised and reduced to letters, digits and plain punctuation (no brackets), then cut to 60 characters, so a page
-cannot imitate the site. The engine's `get_uri()` is the address asked for from the start of a load, so the patch
-keeps the address at each `WEBKIT_LOAD_COMMITTED` and takes an address change without a load only within the same
-origin (`osyr_address_after`); the title follows the page's title, the address and each step of a load. A view
-with no web address says "[no site]". The browser's own tab bar ([[falken-apps#tabbar]]) shows this title for every tab, and
-sway draws the title bar; only a page in DOM fullscreen hides them. Back, forward and reload are cog's own keys (Alt+Left, Alt+Right, F5). The patch adds Ctrl+L, which starts
-`osyr-web-prompt` with the window's id and that committed address in its environment: the prompt's label is the site
-("(not secure)" after http), the whole address is the menu's first item on its standard input (never on a command
-line), and what is typed opens in that window's tab. The title code is compiled apart by
-`tests/browser_cases.py` (`tests/data/cog_title_test.c`).
-
-**Windows a page opens.** cog loaded every new window a page asked for in the page's own view, which breaks sign-in
-popups: Google's last page posts its answer to `window.opener`, and there was none. A third patch
-({{file:package/falken-browser-ext/cog/0003-page-opened-windows-as-related-views.patch}}) answers WebKit's `create`
-signal in cog's Wayland platform: a window opened by a page's script becomes a view of its own, made with
-`related-view` (the opener's session, settings, content filters and policies), shown on top in the same window,
-because a popup must live in its opener's process and each tab is one cog with one window. Each view has its own
-exportable; the frames of a view not on show go back at once, and an exportable is freed only when WebKit and the
-compositor are both done with it. `window.close()`, Ctrl+W or closing the window shows the opener again. No window
-opens without the person's click or key, at most 3 per tab, a popup denies every permission, and a `target=_blank`
-link still loads in place (a `target=_blank` form opens a popup, so its POST arrives). A new view stays hidden until
-it is ready to show; one not ready in 5 seconds is closed. Views are told when they are hidden, so `document.visibilityState` is true and
-the reader's `hello` says `shown`: `browser_app.pages()` puts the page the engine shows first, and the assistant
-acts on the popup while it is up. The title, the keys, back, forward and reload follow the view on show; an address
-opened through cog's remote control closes the popups first. A view coming on show gets a plain buffer until it
-paints; a tab whose own page closes itself closes its popups and ends. `tests/browser_cases.py` reads the patch; the `browser-popup` vm check runs a popup
-that talks to its opener.
-
-### Selecting, the clipboard, sending files {#basics}
-
-Three patches make cog do what any browser does.
-`0008` ({{file:package/falken-browser-ext/cog/0008-pointer-buttons-and-modifiers.patch}}) puts the buttons held and the
-keyboard's modifiers in every pointer event (upstream compared the button with the wrong numbers, so a drag never
-selected text) and takes the pointer's place from its enter event. `0009`
-({{file:package/falken-browser-ext/cog/0009-desktop-clipboard.patch}}) joins the page to the desktop's clipboard
-(Wayland's `wl_data_device`): WebKit's own clipboard is a table inside cog's process, kept empty. On the person's
-Ctrl+V cog reads the desktop's clipboard and sends it to the web extension as a user message; the extension
-(`on_user_message` in `extension.c`) gives the focused element a `paste` event with the text, or a PNG picture as a
-file. A page may **write** to the clipboard only as the result of the person's own click, Enter, Space or copy key in the
-tab on show, and only the first write that reaches cog within 10 seconds of that gesture goes out (before 21 December
-2026 cog waited one second, and a busy page's "copy" button said "copied" while nothing went out). The copy is text
-only, at most 100,000 characters, and shows a desktop notice "Copied from <site>" with nothing of the content. The
-assistant's `browser press` never counts as the person's gesture. A page's script alone never reads it. WPE WebKit runs Ctrl+C and Ctrl+A only in fields, so after those keys
-the extension says whether cog should run the engine's own Copy or Select All. `0010`
-({{file:package/falken-browser-ext/cog/0010-file-chooser.patch}}) answers a page's file button with `osyr-file-pick`
-({{file:board/osyr/rootfs-overlay/usr/bin/osyr-file-pick}}), a menu in the person's look. It lists the home and the
-USB disks, never hidden names or the places `zones.hidden()` names, and shows each file's full path before it goes.
-It prints the chosen paths, and cog gives the page only regular files. The engine's log says what happened in fixed
-words, never content or names. The extension's isolated world is in every frame, so a paste goes to the frame that
-has the focus, whatever its site; a held key pastes once. A box ticked, a choice made or a file given marks the tab
-"typed", so it is not put to sleep ([[falken-apps#tabbar]]).
+[[the-box#desktops]]; of several windows, the one looked at last). With no sway or no window yet, the fields are left out.
+The reason is a real conversation of 22 Dec 2026 that asked "where is the browser?" six times and got no word of desktops.
 
 ### What the browser asks about {#browser-asks}
 
-The browser decides the risk of a press or a link from what the page's element says about itself
-({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}).
+These questions come on top of the permission to act in the page ([[falken-apps#grants]]). They are the host's ordinary
+questions about a risky action, and they show what will happen.
 
+- **Every press is asked**, and so is every tick or choice in a form and every switch or close of a tab
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}), because the person's
+  accounts are signed in there. A plain press counts as `send`.
+- **What the question says** comes from what the page's element says about itself
+  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#press_risk}}): that it looks like a payment, or
+  that it sends, deletes, gives a permission or stops something.
 - **The element's own words only**: its text, `aria-label`, `aria-labelledby`, `title` and the `alt` of a picture in it
   (`own` in `reader.js`), never the page's title. `words_risk` reads them against word lists in OSYR's seven languages
   (`PAY_WORDS`, `DELETE_WORDS`, `STOP_WORDS`, `GRANT_WORDS`, `SEND_WORDS`), ignoring case, accents, invisible
@@ -346,169 +309,130 @@ The browser decides the risk of a press or a link from what the page's element s
   counts only as the label's action (its start, or the start of a part of it; in German also its end). Some whole labels
   are plain, such as "continue reading" or a cookie banner's "accept all" (`PLAIN_LABELS`, `LINK_PLAIN`).
 - **Forms.** A card field or a payment address is `spend`. Any other form that sends is `send`, except a `get` to the
-  same site with no sensitive field, which is judged by its button's words. A button with no such word is `modify`.
+  same site with no sensitive field, which is judged by its button's words.
 - **Links by their address too.** `path_risk` looks for words such as delete, logout, confirm or subscribe in the path,
   in a route after `#` and in values such as `action=` (`PATH_WORDS`). `follow` then asks, showing the address.
-- **In Firefox more is asked**, because the person's accounts are signed in there
-  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#on_firefox}}): every press, every tick or
-  choice in a form, and every switch or close of a tab
-  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#preview_tabs}}).
 - **Tab numbers** are those of the list the assistant was last shown: if the tabs changed, `switch` and `close` answer
   `TABS_CHANGED` and nothing is done.
 
-The word lists are words, not understanding: a button named otherwise is a plain button. What the chat asks about web
-addresses after a page was read in Firefox is in [[assistant#after-firefox]].
+The word lists are words, not understanding: a button named otherwise is asked about as a plain press. What the chat asks
+about web addresses after a page was read is in [[assistant#after-firefox]].
 
-## The other browser, Firefox {#firefox}
+## The link to OSYR Browser {#firefox}
 
-The assistant can also work in the Other browser (Mozilla's Firefox, [[the-box#other-browser]]), but only when the person turns it on. The setting is `browser.engine.firefox`, off by default, kept in `~/.local/share/falken/browser/engine.conf` (a folder the box and the file tools never see). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#firefox_on}} counts it as on only when that file is a plain file of the person's own that nobody else can write, no longer than 4,096 bytes, and the last line about the setting says `on`. The person changes it with `osyr browser engine firefox on` or `off`; plain `osyr browser engine` shows the state. This command is theirs alone: `falkencli.py` answers `USER_ONLY` when it comes with `--json` or without a terminal, and `osyr-chat` refuses any extra word after `browser engine` ([[assistant]]), because a page could talk the assistant into widening its own reach. With the setting off the assistant's tools do not touch Firefox and work as before; the one thing left is that an address the person opens reaches a running Firefox ([[falken-apps#person-open]]).
+The link is the only way from the assistant to a page. It listens on two sockets in
+`$XDG_RUNTIME_DIR/falken/browser`, a folder only the person can enter: `control.sock` for OSYR's programs (the application,
+the chat, the launcher, the vault) and `engine.sock` for the browser's native host.
 
-- **The extension** is in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, no private windows, one background script that keeps a native port open and one port per page. In each page of an http(s) address (main frame only) run `policy.js` (a port of `policy.c`, so the same password, code and card fields are refused), `reader.js` (the very file cog's extension uses) and `content.js`. `rules.js` holds the checks as plain functions so that the tests can run them. `firefox/pack.py` packs them into one file, `/usr/share/osyr/firefox/falken-browser.xpi`, which the other browser's policy installs ([[the-box#other-browser]]). A page that Firefox keeps for "back" lets go of its port (`pagehide`) and links again when it is shown (`pageshow`), so a tab never holds a second, silent document. The background's `create` brings the new tab to the front and answers whether Firefox says it is in front; if it is not, `browser open` says so (`FX_BEHIND`). The open reads the new tab by its id; the next read says it shows the tab on show (`FX_READ_NOT_NEW`), and numbered items stay bound to the document last read (`NO_SUCH_ITEM`, "read again"). Because that welcome window is off, a new tab normally comes to the front; the "stays behind" hints are the fallback for any other window of the browser's own.
-- **The native host**, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}}, is started by Firefox itself through the manifest {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, which allows only that extension. It listens on nothing: it connects out to the link and relays one JSON message each way. Whatever the extension sends is treated as untrusted: only a known shape, an answer to a request still waiting, or a list of documents is passed on, and addresses must be http(s).
-- **The link** gets a third socket, `engine.sock`, in the same private folder as the others. `host_peer` accepts a process only if it has the person's user id, is the system Python running exactly the host file with the manifest and the extension id as its arguments, and its parent is the person's Firefox: a program in `/home/.osyr/firefox` that only the installer's account owns, started with exactly the arguments the launcher gives. Mozilla's `firefox` file is a small stub that turns into `firefox-bin` in the same process, so `firefox_launched_as` accepts the program as itself, or the stub next to its `firefox-bin`. A page of Firefox is known as `fx.<tab>.<document>`, its tab as `f<number>`, and the link masks what a vault filled in the same way as for cog. While the setting is off the same host is accepted only to open addresses ([[falken-apps#person-open]]).
-- **Which browser.** The link follows sway's window events (`Link.focus_event`) to know which browser window the person looked at last. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#in_use}} chooses the browser once per tool call: Firefox when it was looked at last, cog when cog was and has a tab, otherwise the one that has a tab: cog first, or Firefox first once it is "the browser" (v0.76.0). A call marked `OSYR_BROWSER_KEEP=cog` always gets cog. The governing rule is in {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: only two things mean cog, the setting off, or no host connected while Firefox was not the one looked at last. Everything else (a slow, busy or unreadable answer, or Firefox looked at last with no host) fails with a code such as `PAGE_NOT_ANSWERING`, and the tool **never turns to cog** instead. Firefox in front with no page of a normal window gives `OTHER_BROWSER_NO_PAGE`. The first tool call starts the link and waits for it up to 30 seconds (`LINK_WAIT`), cut to what that call has left ([[falken-apps#call-time]]), but stops waiting as soon as it answers; a link that is still starting when the time ends gives `PAGE_NOT_ANSWERING`, not "the link did not start".
-- **Names.** `browser open` with only a browser's name is not a web search: `browser_name_only` answers `OTHER_BROWSER` for Firefox and `NOT_ON_OSYR` for Chrome, Edge or Safari, and the hint says to open it with `app run Other browser`. More words ("firefox download") are still a search. Once Firefox is "the browser" (v0.76.0), its name alone shows Firefox instead ([[falken-apps#routing]]).
-- **The setting is the person's.** `osyr browser engine firefox on|off` is refused for a program (no terminal). In the chat the assistant may ask for it, and the person answers a question whose words OSYR fixes ([[assistant#tools]]); only their yes writes the setting.
-- **The link says what it did; the host logs only that.** New in v0.72.0. A link that takes a host
-  sends it the line `{"linked": true}` (`HOST_LINKED`), and one that refuses it, `{"refused": WHY}` with a fixed word
-  (`refuse_word`; `second_browser`, the only refusal a person's own Firefox meets now). The host
-  ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host#link_word}}, `Host.read_link`) logs
-  `linked` when it hears `{"linked": true}` or the link's first request, `refused` with the reason (such as
-  `link_second_browser`; once, until a link takes the host again) when it hears a refusal, and a link that closes at
-  once with no word (the link restarting, a program that is not the link) as one `dropped` with `link_closed`, never as a
-  refusal. Before, the host logged `linked` and `unlinked` every two seconds when the setting was off, and then one
-  `unlinked` with `refused`.
-- **The vault fills there too**, with the setting on, by the person's key in the vault's window, only into the active tab of the normal Firefox window looked at last, its top document, and only an entry of exactly that tab's origin ([[everyday-tools#passwords]]). The password goes vault, link, host, background, page script and field in memory only; the link's `fill` path and the host pass refusals as codes and mask every answer. The origin is checked three times with fresh facts: by the vault, by the extension's background (`tabs.get`: active, not private, in the last focused normal window) and by the page's script. A private window is never listed, read or filled: with one in front the vault refuses. When the vault's own window is in front (Super+P), the fill is for the window focused just before it, and a refusal now carries a short word that tells which check refused, in `passwords.log` only (v0.72.0; see [[everyday-tools#passwords]]). After a fill, the same rules as on cog hold (the same reader, the same masking, the same send question). New in v0.72.0: the window the fill follows is looked for only on the vault window's own workspace, and only if that window is really the vault's; and a link that is not OSYR's own gives the refusal `LINK_NOT_OURS`, never "the browser is not open" (details in [[everyday-tools#passwords]]).
-- **For the `front` tool only**, `browser tabs` adds `engine`, `firefox` and `looked_pid` when the chat sets `FALKEN_FRONT=1`, and the chat strips them before anything reaches the model ([[voice-anywhere#front-tool]]).
+- **The extension** is in {{dir:package/falken-browser-ext/firefox/src/}}: id `falken-browser@osyr.org`, not allowed in
+  private windows. `background.js` keeps the native port open and one port per page it reads. **No page has a script of it
+  until the link says so**: the background then puts `policy.js`, `reader.js` and `content.js` into that one tab, main frame
+  only, http(s) only. `rules.js` holds the checks as plain functions so that the tests can run them. The package
+  {{dir:package/osyr-browser-ext/}} packs it all with `firefox/pack.py` into one file in the browser's own read-only folder,
+  `/usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi`. A page the browser keeps for "back" lets go of its
+  port (`pagehide`) and links again when it is shown (`pageshow`).
+- **The native host** is started by the browser through the manifest
+  {{file:board/osyr/rootfs-overlay/usr/lib/mozilla/native-messaging-hosts/org.osyr.falken_browser.json}}, which allows only
+  that extension. It listens on nothing: it connects out to the link and relays one JSON message each way. Whatever the
+  extension sends is untrusted: only a known shape is passed on (an answer to a request still waiting, a tab's list of
+  documents, a tab that moved to another site), and addresses must be http(s).
+- **Who may connect as the host.**
+  {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#host_peer}} accepts a process only if it is the
+  person's, is the system Python running exactly the host file with the manifest and the extension id, and its parent is the
+  person's OSYR Browser. {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#browser_process}} decides
+  that last part: the program in `/usr/lib/osyr-browser`, root's and writable by nobody else, with exactly the arguments the
+  launcher gives (so no debugging or automation switch) and an environment with only names the launcher or the browser's own
+  restart sets. `osyr-browser` is a small stub that turns into `osyr-browser-bin` in the same process, so
+  `firefox_launched_as` accepts either.
+- **Which tab.** A page is known as `fx.<tab>.<document>` and its tab as `f<number>`. The tab the tools work on is the one
+  on show in the normal window used last. A private window is never listed or read: with one in front the answer is
+  `OTHER_BROWSER_NO_PAGE`.
+- **"Not open" is said only when it is so.** The rule is in
+  {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_view}}: the browser is not open only when no
+  host is connected and the browser does not run. A slow, busy or unreadable answer is `PAGE_NOT_ANSWERING`.
+- **A tab that stays behind.** The browser changes no tab while a window of its own is open over the page. The answer of a
+  new tab says whether it is in front; if not, `browser open` says so (`FX_BEHIND`), and the next read says it shows the tab
+  on show (`FX_READ_NOT_NEW`).
+- **Filled passwords stay hidden.** The link keeps the passwords the vault filled, in memory only, and replaces every copy
+  of one, whole or in pieces of 4 characters or more, with `[hidden]` in every answer (`hide_all`). It catches plain copies
+  only: a page could still write a password encoded.
+- **The vault fills through the same way**, by the person's key in the vault's window, only into the active tab of the
+  normal window used last, and only an entry of exactly that tab's origin. The vault, the extension's background
+  (`fillCheck` in `rules.js`) and the page's script each check the origin. This injection of the reader serves the sign-in
+  form only and gives the assistant nothing. What the vault does is in [[everyday-tools#passwords]].
+- **For the `front` tool only**, `browser tabs` adds `looked_pid`, the browser's process number, when the chat sets
+  `FALKEN_FRONT=1`; the chat never gives it to the model ([[voice-anywhere#front-tool]]).
+- **What is logged.** The link writes fixed words in `browser-link.log` and the host in `browser-host.log`, never an
+  address, a title or what a page said. A link that takes a host tells it `{"linked": true}`; a second browser gets
+  `{"refused": "second_browser"}`, and the host logs that reason once.
+
+**How long the link lives.** The application or the launcher starts it when it is needed (`ensure_link`), and so does
+the password vault, for a fill with the browser in front. It ends by itself.
+{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#Link.busy}} says when it still has
+something to live for:
+
+- the browser whose host connected last still runs, even in the seconds between two hosts. The filled passwords stay hidden,
+  and an address the person opens finds a link, even if the assistant was never used;
+- a permission of the person's still holds: a slow model may think longer than the link's idle time between the yes and the
+  work;
+- an address the person opened is being handed over.
+
+With none of these it ends 15 seconds after the last request (`IDLE_END`). A tool call that has to start it waits up to 30
+seconds (`LINK_WAIT`), cut to what the call has left ([[falken-apps#call-time]]).
+
+### The permission, asked each time {#grants}
+
+There is no setting that lets the assistant into the browser. When a command needs a page it may not see, the application
+does nothing and answers `NEEDS_GRANT`. The chat, never the application, asks the person, in words OSYR fixes:
+"Let the assistant read the page on https://example.org in OSYR Browser, for this request only?"
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#grant_question}}). The site in it is the one the link sees
+in the tab at that moment. For a model on another computer, the question adds that what is read is sent to it. It is
+answered with the keyboard only. A no holds for that site until the request ends.
+
+| Kind | What the yes allows |
+| --- | --- |
+| `read` | reading that tab while it shows that site |
+| `act` | reading, and also pressing, writing and moving between pages there |
+| `list` | seeing the title and address of every open tab; without it `browser tabs` gives only how many there are and the site of the one in front (its full address if this request may already read that tab) |
+
+The yes is a **grant**, kept in the link's memory and never on disk
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#Link.grant}}). A `read` or `act` grant is for one
+request, one tab and one origin (scheme, host and port), and the link asks the browser for the tab's origin again before each
+use ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#Link.allowed}}). It ends when the request
+ends, when the tab goes to another origin, after 10 minutes (`GRANT_LIFE`), when the chat that asked ends, or when the host or
+the link goes. The extension then takes its reader out of the tab. A `list` yes names no tab: it is for the request alone.
+
+**Who is asked, and who is not.** The link finds out who is asking from the kernel and `/proc`, never from what the request
+says ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#requester}}):
+
+- **the person's own command**, typed in the foreground of a terminal with no mark of the assistant on it or above it, needs
+  no grant. The reader stays in that tab for a minute (`PERSON_LIFE`);
+- **the vault** needs none either, but may only ask for the sign-in form and fill it;
+- **everything else is the assistant** and needs a grant.
+
+Only the chat can record a grant (`chat_identity`). The request's *ticket*, a random number, travels in a file in memory that
+only the programs the chat starts inherit (`FALKEN_GRANT_FD` holds just the file's number), so no command line shows it, and
+it counts only from an application that chat started (`own_application`).
+
+:::why
+A yes that lasted would also cover pages and tasks the person was not thinking of when they answered, with their accounts
+signed in. So each request asks again, and the yes is tied to the site the question named.
+:::
 
 ### An address the person opens: "person-open" {#person-open}
 
-*New in v0.76.0.* With the setting off, the link used to refuse Firefox's host. Now it accepts it **open-only**
-({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#OpenOnlyHost}}), so that an address the
-person opens can become a new tab in the Firefox that already runs. The open-only host is kept apart (`Link.opener`,
-never `Link.host`): every other request answers as if there were no host, it can only be asked to create a tab, and of
-what it sends only the answer to that request is read, kept as ok or one of a fixed list of codes (`OPEN_CODES`).
-Other lines, such as the extension's lists of pages with their addresses, are dropped without being parsed. It does not
-keep the link running. When the setting changes, the host is dropped and connects again in the other mode.
+An address the person opens needs no grant: it becomes a new tab in the browser that runs, and nothing is read. The browser
+runs with `--no-remote`, so no other program can hand it an address, and the launcher goes through the link.
 
-The request (`{"op": "firefox", "tabs": "person-open", "url": ...}` on `control.sock`) is served, in both states of the
-setting, only to the other browser's launcher
+The request (`{"op": "firefox", "tabs": "person-open", "url": ...}` on `control.sock`) is served only to the launcher
 ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_link.py#launcher_peer}}): same user, the system
 Python, the launcher's exact command line with that very address, and no chat session in its environment. Anyone else
 gets `NOT_THE_LAUNCHER`. Then come a limit of `OPENS_MAX` (8) opens in `OPENS_WINDOW` (10) seconds (`TOO_MANY`), the
-link's own address rule (`BAD_ADDRESS`), and `HOST_GONE` when no host is connected (the launcher asks again, which is
-not counted twice). A program of the same user could imitate the launcher or simply run it: what it gets is an address
-opened, as when Firefox is closed, and nothing of Firefox.
+link's own address rule (`BAD_ADDRESS`), and `HOST_GONE` when no host is connected (the launcher asks again for up to 8
+seconds, which is not counted twice). Of the browser's answer only ok or one of a fixed list of codes (`OPEN_CODES`) is kept.
 
-## The browser's own tab bar {#tabbar}
-
-Sway's tabbed layout could only show window titles, and it could not tell a sign-in popup from a page. So the browser has
-a tab bar of its own. The design and the reasons are in `docs/BROWSER-PLAN.md`, section 14. It has four parts.
-
-**The windows.** Workspace 2 shows one browser window, the tab on show. The other tabs wait in sway's *scratchpad* (a
-hidden shelf for floating windows). `show_command` in
-{{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_command}} builds the one sway command that puts a tab on show
-and hides the one before; the bar builds the same command from the same tree, and a test compares them. Sway has no
-rule for `falken-browser.*` windows any more, because any program can give its window that application id. A window
-counts as tab `t<N>` only when the process id that sway takes from the Wayland socket is the one of the engine the
-application started for that tab, and the application itself moves its engine's window to workspace 2.
-
-**The bar** ({{dir:package/falken-tabbar/}}, C, built by {{file:package/falken-tabbar/falken-tabbar.mk}}) is a Wayland *layer-shell* surface: a strip
-the compositor reserves at the top of the screen, on the bottom layer so the vault's window stays above it, with no
-keyboard focus. It is drawn with cairo and pango on the output of workspace 2, only while that workspace shows a
-browser tab. Row 1 has one tab per window, in the order they were opened: a coloured tile with the first letter of the
-site (or its icon), the site in bold and the page's title in italics. Words such as "Popup", "not secure" and
-"not loaded" are drawn by the bar on coloured labels; a page cannot draw them. Row 2 is optional and shows the address of the
-page on show. A left click shows a tab, the middle button closes it and the right button pins it (held for 600 ms,
-it puts the tab to sleep). After the tabs
-the bar draws a "+" button (two lines, not a letter) in room the layout keeps for it, so no tab can cover or move
-it; a left click starts `osyr-web-prompt --new-tab`. `sway.c` reads
-sway's tree, `strip.c` orders the tabs, `text.c` cuts and cleans every text. Its words come from two places: the window
-title (patch `0002`) and a small file the patched cog writes for the tab on show, `$XDG_RUNTIME_DIR/falken/browser-bar/t<N>`
-(patch `0005`: the engine's pid, whether the view is a page or a popup, and the address it has committed). The bar
-reads both as a stranger's bytes: printable ASCII only, size limits, a query cut to `?…`, and letters that look like a
-bracket or a bar removed (one list, `lookalike.h`, shared with the title code). It never opens or runs what it reads.
-`/usr/lib/osyr/osyr-tabbar` starts it from the sway config in the person's look and keeps it running; its errors go to
-`browser-bar.err` in Falken's state folder. The problem report counts its lines (`ERR_FILES` in
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/appsdiag.py}}) and copies the ones that have the exact shape of the bar's own fixed messages
-(`bar_steps`: a time, a fixed sentence, tab and exit numbers; no call of the bar logs an address or a title); other lines in the
-file, such as a traceback of a program the bar started, are only counted.
-
-**The keys.** `falken-tabbar --send WORD` (`left`, `right`, `next`, `prev`, `address`, `pin`, `1` to `9`) works with or without
-the bar running. The sway config ([[desktop]]) binds Super+Left and Super+Right to it (with plain focus as the
-fallback), Super+Shift+O shows or hides row 2 and Super+Shift+P pins the tab on show. Inside the browser window,
-patch `0005` adds Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PgUp, Ctrl+PgDn and Alt+1 to Alt+9 (the ninth is the last tab).
-Super+T, and Ctrl+T inside the window (patch `0006`, which takes the window's id and address out of the prompt's
-environment), open the empty prompt for a new tab.
-
-**Pinned tabs, tabs not loaded, restore.** The person's tabs are kept in `strip.json` in the browser's data folder
-(`~/.local/share/falken/browser/`, hidden from the box and from the pages). {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_strip.py}} reads and writes it
-as a stranger's file (size cap, a file of the wrong shape is set aside as `strip.json.damaged-N`, each slot checked on
-its own). The pinned tabs come first and keep the address they had when pinned. At the start of a session every slot
-comes back **not loaded**: the pinned ones, then at most `RESTORE_MAX` (30) others. A not-loaded tab has no process
-and uses no memory until the person clicks it or goes to it with the keys. The program for this is
-{{file:board/osyr/rootfs-overlay/usr/bin/falken-tabs}} (`list`, `pin`, `unpin`, `load`, `drop`, `sync`); it is the **person's alone**.
-It refuses to run with the assistant's marks (`USER_ONLY`), and the shell guard refuses any line that names
-`falken-tabs`, `falken-tabbar`, `browser_strip` or `browser_icon` ([[guards]]). The assistant's tab list, tools and
-answers are unchanged: it sees only the open tabs, and "the second tab" counts them in the order they were opened.
-The strip keeps a query (a restored page needs it) but never a fragment, keeps only the pinned tabs while the history
-is paused, and `history_clear` forgets the others.
-
-**Sleeping tabs.** A tab costs 160 to 600 MB, and the laptop also runs the model. Every 5 seconds the bar reads the
-kernel's own memory figures, `/proc/meminfo` and the pressure file `/proc/pressure/memory` (no root needed).
-{{file:package/falken-tabbar/src/mem.c}} decides whether memory is **short**: much waiting for memory, little memory
-available with little swap free, or swap nearly full with little memory. It stays short until all the "enough"
-figures hold again, so the state does not flip at one edge. While it is short, the bar runs `falken-tabs sleep
---auto`, at most once every 30 seconds and never just after a tab switch. Under the application's lock, `falken-tabs`
-picks the open tab that has gone longest without being on show. It knows when each tab was last on show from a file
-the bar writes, `browser-bar/shown`. It ends that tab's engine by the pid the application recorded and checked, never
-by name. The slot stays in the bar, marked "asleep", and selecting it loads it again. Some tabs are never chosen:
-
-- the tab on show, and one on show in the last 5 minutes;
-- the assistant's current tab;
-- a tab whose cog says `keep` in its file (patch `0005`): sound playing, work not sent since its last load (a
-  key typed, or a box ticked, a choice or a file given, which the web extension or patch `0010` tells cog), a sign-in window open, or a certificate yes kept (patch `0007`).
-
-A sleeping tab loses what lived only in its process: session cookies, `sessionStorage`, the scroll position and a
-page reached by a form. The help says so. The person can put a tab to sleep by hand (the right button held), but not one with work not sent or a sign-in
-window open (a notice says why), and
-`falken-tabs sleep off|on|status` turns the whole thing off or on. Because the assistant's list is the running
-engines, a sleeping tab is not a tab for it, and its next numbered action after such a change is refused with "The
-page changed". Each sleep is one line in `browser-bar.err`, with numbers and fixed words only.
-
-**Site icons.** {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_icon.py}} fetches `https://<site>/favicon.ico` for a site a tab
-committed, never the bar. A worker started by `falken-tabs sync` fetches with no cookie, to public addresses only (the
-name is resolved once and that address is used), with a size, time and redirect limit, and nothing at all while a
-proxy is set or the history is paused. The picture is decoded in `bubblewrap` with no network (ICO, PNG, GIF, JPEG or
-WebP only) into exactly 4096 bytes of 32x32 pixels, and cached in the data folder (at most 500, fetched again after a
-week). The bar draws only a file of exactly that size, and only when the origin it draws is the tab's.
-
-**Private folders.** The browser's own folders are made and checked by `private_dir`, one in `browser_app.py` and one in
-`browser_icon.py`: a folder that is a link is refused, and it is open to its owner only (mode 0700). Since v0.75.0
-every missing folder on the way is made with that mode too
-({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#makedirs_private}}). Python's `os.makedirs` gives the mode only
-to the last folder, so the first time the browser made `~/.local/share/falken`, that folder was open to other accounts
-until the next start.
-
-**A fix in the display.** {{dir:board/osyr/patches/wpebackend-fdo/}} holds a patch to WPEBackend-fdo, the library that gives the engine's
-web process its display, applied from `external.mk`. Without it, a web process used again after a cross-site
-navigation was cut from the display and the tab showed no new page.
-
-**When memory runs out.** Web pages are ended first ([[login-and-session#memory]]). `browser_app.start_engine` starts
-each tab's engine at 800, a value WebKit's processes inherit, and, when the person's user manager runs, in a scope of
-its own (`systemd-run --user --scope` in `osyr-web.slice`, `OOMPolicy=kill`), so systemd-oomd or the kernel ends a
-whole tab, never half of one. `--expand-environment=no` keeps systemd-run from replacing `${NAME}` in the page's
-address with the person's environment. A small shell writes one byte on a pipe once the scope is made, so an engine
-that ends at once is not taken for a refusal; a real refusal starts the tab again without a scope. The tab's
-processes are read from its scope's `cgroup.procs`, and the ones that cannot be moved because they are not the
-person's (non-dumpable) are counted in the bar's log. The bar also runs `falken-tabs sync` when the tab on show changes, and
-`order_for_memory` moves the tabs not on show to 900. A tab ended this way is a crash to the strip: it stays, not
-loaded. When memory was short (`memory_short`: the kernel's count of OOM kills went up, or memory pressure is high),
-the person sees one notice, "A page was closed to free memory", and the bar's log gets a line. The diagrams
-editor's engine starts at 800 too.
-
-The tests: `tests/browser_strip_cases.py`, `tests/browser_icon_cases.py`, `tests/memorder_cases.py`, `tests/tabbar_headless.py` (the image's sway,
-headless, with the bar), the C tests in {{dir:package/falken-tabbar/src/}} and the `[browser-bar]` and `[browser-tabs]`
+The tests: `tests/browser_cases.py`, `tests/grant_cases.py`, `tests/browser_linkwait_cases.py`, `tests/stay_cases.py`,
+`tests/otherbrowser_b_cases.py` and `tests/otherbrowser_engine_cases.py`, and the `[other-browser-b]` and `[browser-grants]`
 checks of the `vm` suite ([[tests-and-bench]]).
 
 ## News: being called on time {#news}
@@ -530,6 +454,14 @@ offline: {{dir:package/drawio/}}. {{file:package/drawio/drawio.mk}} downloads th
 **deletes** what must not be there: servlets, remote services (OneDrive, plugins, PlantUML, export pages), templates and
 all languages but OSYR's seven. `PreConfig.js` and `PostConfig.js` switch off every remote service. The editor is served
 on 127.0.0.1 by the Diagrams application's helper, with a Content-Security-Policy that lets it load nothing else.
+
+The editor's page is shown by a second copy of OSYR Browser with a profile and a home of its own, thrown away at the end:
+nothing of the person's browser is read or written
+({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py#engine_command}}). The helper is its proxy
+and refuses every other site. It is started only inside a Landlock domain (a fence of the kernel's) that lets it connect by
+TCP to the helper's port and nowhere else. Without that fence, or if someone else could change the browser's program, the
+editor does not open. The browser's bar is hidden while its one tab is the editor's. When memory runs out, this copy is ended
+as early as web pages are (`ENGINE_OOM_ADJ`, 800; [[login-and-session#memory]]).
 
 A diagram written as plain boxes, with no kind said, becomes an infrastructure diagram when its boxes are named like one: `plain_infrastructure()` in `diagrams_app.py` asks for at least three different infrastructure types, one of them a word that is nothing else (a firewall, a load balancer, or a box called DMZ). Router, switch or cloud alone do not count, because "Saw -> Router -> Sander" is a flowchart. The type words (`diagrams_kinds.py`) are known in the seven languages, in the singular and the plural.
 
@@ -561,6 +493,8 @@ applications work **without ever saying what they hold**. It has two halves:
   goes through the same host and gets the same `CONFIRM_REQUIRED` answer, but `falkencli.py` asks no yes/no question
   there: the plain-text answer shows what would happen, and the token is only in the `confirm` field of the `--json`
   answer.
-- The assistant reads and drives the other browser only with the person's setting on; with it off, the one thing that reaches Firefox is an address the person opens. The password vault fills there only with the setting on.
+- The assistant reads or acts in a page of OSYR Browser only with the person's yes for that request; opening an address needs
+  none. The link tells the person's programs from the assistant's by what the kernel shows. A program of the person's own that
+  imitates the launcher, the chat or the vault is outside what this protects against.
 - An application is trusted code of the image. The host does not sandbox it; the rule is that it does what it declares.
 - Risk is declared by each application; the host believes it (except for `risk_by_preview`, where the preview decides).

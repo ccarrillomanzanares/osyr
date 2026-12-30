@@ -3,7 +3,7 @@ id: voice-anywhere
 title: Veu a tot arreu: la finestra de davant i l'indicador flotant
 short: Veu a tot arreu
 summary: Com prémer per parlar, el mode de conversa i un indicador flotant (Súper+A) arriben a l'assistent des de qualsevol finestra: la finestra de davant congelada pel sistema, l'eina front, preguntes fetes on és la persona i torns que deixen l'escriptori com era.
-commit: 19c7b000
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -72,9 +72,14 @@ ordre:
 4. `classify` classifica la finestra: les pròpies d'OSYR (la caixa de contrasenyes, la finestra de secrets, el vídeo d'una trucada, la pregunta de la reunió, un
    indicador flotant que el xat no ha arrencat, qualsevol id `osyr-` o `falken-` que no es demostri que és el que diu) no es llegeixen mai
    (`FRONT_OWN`); un terminal no es llegeix mai (`FRONT_TERMINAL`); una finestra de la caixa o d'un altre programa no té
-   lector (`FRONT_NO_READER`).
-5. Una vista Falken (una finestra que una aplicació ha obert per mostrar alguna cosa) es torna a llegir mitjançant la capacitat de lectura pròpia d'aquesta aplicació; una pestanya del navegador Falken mitjançant `browser read`; Firefox només quan la persona ha permès que l'assistent
-   hi treballi i ha mirat aquesta mateixa finestra de Firefox per última vegada (si no, `FRONT_NOT_ALLOWED` o `FRONT_MISMATCH`).
+   lector (`FRONT_NO_READER`). Una finestra amb un dels app id del navegador és el navegador (aquests ids queden fora de la regla d'`osyr-`); qualsevol programa se'n pot atribuir un, de manera que el pas 5 comprova quin procés és.
+5. Una vista Falken (una finestra que una aplicació ha obert per mostrar alguna cosa) es torna a llegir mitjançant la
+   capacitat de lectura pròpia d'aquesta aplicació. El navegador es llegeix mitjançant `browser tabs` i `browser read`,
+   només quan l'última finestra del navegador que s'ha mirat, segons la coneix l'enllaç del navegador, és del mateix
+   procés que la congelada. El títol de la pestanya ha de ser a més el començament del títol de la finestra; sense el teu
+   sí per veure la llista de pestanyes no hi ha cap títol per comparar abans de llegir, així que es comprova després, i
+   si no coincideix el text es llença (`FRONT_MISMATCH`; una finestra privada no té pestanya actual). Com tota lectura
+   d'una pàgina, necessita el teu sí ([[assistant#after-firefox]]); sense ell la resposta és `FRONT_NOT_ALLOWED`.
 
 El pas 5 no llegeix mai la finestra mateixa: l'arbre de sway, `/proc` i el fitxer de petició d'una vista només diuen **quina** finestra és.
 El contingut ve de `run_app` ([[assistant]]), de manera que s'apliquen totes les regles d'una crida d'aplicació: la pregunta per a un
@@ -93,7 +98,7 @@ persona, no d'un text que el model acaba de llegir.
 ## Els torns d'absència deixen l'escriptori com era {#away}
 
 Quan un torn és d'absència, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} dona a cada crida d'aplicació `FALKEN_STAY=1` a
-l'entorn (mai heretat del propi del xat). El navegador Falken llavors obre i canvia de pestanya sense portar la
+l'entorn (mai heretat del propi del xat). OSYR Browser llavors obre i canvia de pestanya sense portar la
 persona a la seva àrea de treball, tret que la crida digui que la persona ha demanat veure'l (`screen=true`; [[falken-apps]]).
 `osyr app run` torna la persona a l'àrea de treball on era quan un programa no arrenca ([[the-box#app]]).
 La resposta de Súper+Espai es parla com abans; amb l'indicador tancat, un torn de veu d'absència també mostra dos avisos tranquils
@@ -150,7 +155,7 @@ només per a la pregunta es tanca, i un que era obert torna el focus a la finest
 ## El que això no fa {#limits}
 
 - El model no tria mai la finestra que llegeix, i en llegeix com a màxim una per torn.
-- Els terminals, les finestres de la caixa, les finestres pròpies d'OSYR i la pantalla de bloqueig no es llegeixen mai; una finestra privada de Firefox no té
+- Els terminals, les finestres de la caixa, les finestres pròpies d'OSYR i la pantalla de bloqueig no es llegeixen mai; una finestra privada del navegador no té
   pestanya actual i no es llegeix.
 - El codi al qual la persona diu que sí (un guió, un intèrpret) s'executa com la persona i encara podria escriure a l'indicador o
   enviar un senyal al xat; el guarda del shell rebutja aquestes línies de l'assistent mateix i pregunta pel que resta ([[guards]]).

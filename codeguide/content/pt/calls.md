@@ -3,7 +3,7 @@ id: calls
 title: Chamadas: SIP, chamadas privadas, grupos e vídeo
 short: Chamadas
 summary: Chamadas SIP com o baresip, e chamadas privadas cifradas de ponta a ponta por link: as chaves em Python, o auxiliar de media em C++, o servidor de chamadas, o repetidor e o reenviador de grupo em Go.
-commit: 8a9d9847
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -261,12 +261,7 @@ resposta não diga a ninguém que salas existem. Como está instalado em ccmai.o
 
 ## A página {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} é o que um convidado abre: `call.html`, `call.js`,
-`callcrypto.js` e os workers, com as bibliotecas de criptografia noble incluídas em `vendor/` (os seus hashes em
-`vendor/HASHES`). Nada é carregado de fora. O segredo do link é lido só do fragmento do endereço. A transformação de
-áudio do próprio WebKit não era de confiança no ambiente de trabalho do OSYR (o cabeçalho de `rtc.py` diz que o WPE
-WebKit não tem Encoded Transform que funcione), e é por isso que o OSYR usa o auxiliar em vez da página para as suas
-próprias chamadas.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} é o que um convidado abre: `call.html`, `call.js`, `callcrypto.js` e os workers, com as bibliotecas de criptografia noble incluídas em `vendor/` (os seus hashes em `vendor/HASHES`). Nada é carregado de fora. O segredo do link é lido só do fragmento do endereço. As chamadas do próprio OSYR não usam esta página: o áudio passa pelo auxiliar. O cabeçalho de `rtc.py` dá a razão: o WPE WebKit, o motor do anterior navegador integrado do OSYR, não tinha um Encoded Transform que funcionasse.
 
 {{file:scripts/call-page-pin.py}} fixa a página: escreve em `call.html` um import map com o SHA-384 de cada módulo
 JavaScript que a página importa (os module workers não têm import map, por isso `transform-worker.js` e o que importa

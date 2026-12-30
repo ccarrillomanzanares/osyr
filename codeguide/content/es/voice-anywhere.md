@@ -3,7 +3,7 @@ id: voice-anywhere
 title: "La voz en cualquier parte: la ventana de delante y el prompt flotante"
 short: Voz en cualquier parte
 summary: Cómo pulsar para hablar, el modo conversación y un prompt flotante (Super+A) llegan al asistente desde cualquier ventana: la ventana de delante fijada por el sistema, la herramienta front, las preguntas hechas donde está la persona y los turnos que dejan el escritorio como estaba.
-commit: 19c7b000
+commit: be28ecde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -49,8 +49,14 @@ El modelo tiene una herramienta `front` en el portátil. No tiene argumentos y s
 1. Sin ventana fijada (la persona estaba en el chat): `FRONT_NONE`. Una segunda llamada en el mismo turno: `REPEATED`.
 2. La pantalla está bloqueada: `FRONT_LOCKED`. Hay algo privado en la pantalla (la ventana del almacén, una contraseña mostrada, un secreto, el vídeo de una llamada; los códigos de `passwords/onscreen.py`): `FRONT_GUARDED`.
 3. La ventana ha desaparecido o ha cambiado: `FRONT_GONE`.
-4. `classify` clasifica la ventana: la propia de OSYR (el almacén, la ventana del secreto, el vídeo de una llamada, la pregunta de la reunión, un prompt flotante que el chat no arrancó, cualquier id `osyr-` o `falken-` que no se demuestre que es lo que nombra) nunca se lee (`FRONT_OWN`); un terminal nunca se lee (`FRONT_TERMINAL`); una ventana de la caja o de otro programa no tiene lector (`FRONT_NO_READER`).
-5. Una vista Falken (una ventana que una aplicación abrió para mostrar algo) se lee de nuevo a través de la capacidad de lectura de esa aplicación; una pestaña del navegador Falken, mediante `browser read`; Firefox solo cuando la persona permitió que el asistente trabaje en Firefox y miró esa misma ventana de Firefox la última (si no, `FRONT_NOT_ALLOWED` o `FRONT_MISMATCH`).
+4. `classify` clasifica la ventana: la propia de OSYR (el almacén, la ventana del secreto, el vídeo de una llamada, la pregunta de la reunión, un prompt flotante que el chat no arrancó, cualquier id `osyr-` o `falken-` que no se demuestre que es lo que nombra) nunca se lee (`FRONT_OWN`); un terminal nunca se lee (`FRONT_TERMINAL`); una ventana de la caja o de otro programa no tiene lector (`FRONT_NO_READER`). Una ventana con uno de los app id del navegador es el navegador (esos ids quedan fuera de la regla de `osyr-`); cualquier programa puede atribuirse uno, así que el paso 5 comprueba qué proceso es.
+5. Una vista Falken (una ventana que una aplicación abrió para mostrar algo) se lee de nuevo a través de la capacidad de
+   lectura de esa aplicación. El navegador se lee mediante `browser tabs` y `browser read`, solo cuando la última ventana
+   del navegador que se miró, según la conoce el enlace del navegador, es del mismo proceso que la congelada. El título
+   de la pestaña tiene que ser además el principio del título de la ventana; sin tu sí para ver la lista de pestañas no
+   hay título que comparar antes de leer, así que se comprueba después, y si no coincide el texto se tira
+   (`FRONT_MISMATCH`; una ventana privada no tiene pestaña actual). Como toda lectura de una página, necesita tu sí
+   ([[assistant#after-firefox]]); sin él la respuesta es `FRONT_NOT_ALLOWED`.
 
 El paso 5 nunca lee la ventana en sí: el árbol de sway, `/proc` y el archivo de petición de una vista solo dicen **cuál** es la ventana. El contenido viene de `run_app` ([[assistant]]), así que se aplican todas las reglas de una llamada a una aplicación: la pregunta para un proveedor de fuera, la pregunta de envío tras rellenar con el almacén y la marca de contenido de fuera al final del resultado, que contamina el turno. El título de un programa solo se da a un modelo local, marcado como contenido de fuera, y nunca el de un navegador.
 
@@ -60,7 +66,7 @@ La herramienta `front` se rechaza en un turno que ya ha leído contenido de fuer
 
 ## Los turnos «fuera» dejan el escritorio como estaba {#away}
 
-Cuando un turno es «fuera», {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} da a cada llamada a una aplicación `FALKEN_STAY=1` en su entorno (nunca heredado del propio del chat). El navegador Falken abre entonces y cambia de pestaña sin llevar a la persona a su espacio de trabajo, salvo que la llamada diga que la persona pidió verlo (`screen=true`; [[falken-apps]]). `osyr app run` devuelve a la persona al espacio de trabajo en que estaba cuando un programa falla al arrancar ([[the-box#app]]). La respuesta de Super+Espacio se habla como antes; con el prompt cerrado, un turno de voz «fuera» muestra además dos avisos tranquilos (`ask.notice_heard`, `ask.notice_answer`). Esos avisos no llevan palabras de la conversación (un aviso viaja en una línea de órdenes que otras cuentas pueden leer): el primero dice «OSYR te ha oído.», el segundo «Respuesta lista: Super+A la muestra.», con como mucho el nombre propio de OSYR de la aplicación que miró la herramienta `front` (`[Mail]`, nunca un título). Durante una pantalla compartida, una grabación de pantalla o tras el bloqueo, el primero no se muestra y el segundo no lleva nombre.
+Cuando un turno es «fuera», {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.application_env}} da a cada llamada a una aplicación `FALKEN_STAY=1` en su entorno (nunca heredado del propio del chat). OSYR Browser abre entonces y cambia de pestaña sin llevar a la persona a su espacio de trabajo, salvo que la llamada diga que la persona pidió verlo (`screen=true`; [[falken-apps]]). `osyr app run` devuelve a la persona al espacio de trabajo en que estaba cuando un programa falla al arrancar ([[the-box#app]]). La respuesta de Super+Espacio se habla como antes; con el prompt cerrado, un turno de voz «fuera» muestra además dos avisos tranquilos (`ask.notice_heard`, `ask.notice_answer`). Esos avisos no llevan palabras de la conversación (un aviso viaja en una línea de órdenes que otras cuentas pueden leer): el primero dice «OSYR te ha oído.», el segundo «Respuesta lista: Super+A la muestra.», con como mucho el nombre propio de OSYR de la aplicación que miró la herramienta `front` (`[Mail]`, nunca un título). Durante una pantalla compartida, una grabación de pantalla o tras el bloqueo, el primero no se muestra y el segundo no lleva nombre.
 
 ## El prompt flotante {#prompt}
 
@@ -87,6 +93,6 @@ El texto de la pregunta, que puede llevar una orden o palabras de una página, s
 ## Lo que esto no hace {#limits}
 
 - El modelo nunca elige la ventana que lee, y lee como mucho una ventana por turno.
-- Los terminales, las ventanas de la caja, las ventanas propias de OSYR y la pantalla de bloqueo nunca se leen; una ventana privada de Firefox no tiene pestaña actual y no se lee.
+- Los terminales, las ventanas de la caja, las ventanas propias de OSYR y la pantalla de bloqueo nunca se leen; una ventana privada del navegador no tiene pestaña actual y no se lee.
 - El código al que la persona dice que sí (un script, un intérprete) se ejecuta como la persona y aun así podría escribir en el prompt o enviar señales al chat; la guardia del shell rechaza esas líneas del propio asistente y pregunta por el resto ([[guards]]).
 - Algunos comportamientos necesitan un escritorio real para comprobarse (una pregunta mientras la persona escribe en una página, una respuesta larga en el prompt); `docs/VOICE-ANYWHERE.md` los lista.

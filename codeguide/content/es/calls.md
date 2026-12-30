@@ -3,7 +3,7 @@ id: calls
 title: "Llamadas: SIP, llamadas privadas, grupos y vídeo"
 short: Llamadas
 summary: Llamadas SIP con baresip, y llamadas privadas cifradas de extremo a extremo mediante un enlace: las claves en Python, el ayudante de medios en C++, el servidor de llamadas, el repetidor y el reenviador de grupos en Go.
-commit: 8a9d9847
+commit: be28ecde
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -151,7 +151,7 @@ Todo vive en memoria y no se escribe nada en disco. Los límites de bytes y de t
 
 ## La página {#page}
 
-{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} es lo que abre un invitado: `call.html`, `call.js`, `callcrypto.js` y los workers, con las bibliotecas de criptografía noble incluidas en `vendor/` (sus hashes en `vendor/HASHES`). No se carga nada de fuera. El secreto del enlace se lee solo del fragmento de la dirección. No se podía confiar en la propia transformación de audio de WebKit en el escritorio de OSYR (la cabecera de `rtc.py` dice que WPE WebKit no tiene Encoded Transform que funcione), y por eso OSYR usa el ayudante en vez de la página para sus propias llamadas.
+{{dir:board/osyr/rootfs-overlay/usr/share/osyr/call/}} es lo que abre un invitado: `call.html`, `call.js`, `callcrypto.js` y los workers, con las bibliotecas de criptografía noble incluidas en `vendor/` (sus hashes en `vendor/HASHES`). No se carga nada de fuera. El secreto del enlace se lee solo del fragmento de la dirección. Las llamadas propias de OSYR no usan esta página: el audio pasa por el ayudante. La cabecera de `rtc.py` da la razón: WPE WebKit, el motor del navegador integrado anterior de OSYR, no tenía una Encoded Transform que funcionara.
 
 {{file:scripts/call-page-pin.py}} fija la página: escribe en `call.html` un import map con el SHA-384 de cada módulo de JavaScript que importa la página (los module workers no tienen import map, así que `transform-worker.js` y lo que importa no quedan cubiertos), y escribe `csp.txt`, la cabecera Content-Security-Policy con el SHA-256 de ese mapa en línea y sin permitir ningún otro script en línea. La prueba de la página lo ejecuta con `--check`.
 
