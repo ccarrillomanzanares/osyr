@@ -59,16 +59,14 @@ def said_text(*args):
 
 # Whatever the person says for it
 for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefox", "Mozilla",
-             "Firefox-ESR-", "Mozilla Firefox ESR", "chrome", "Google Chrome", "the browser", "el navegador", "Navegador OSYR", "  firefox  ", "the other browser", "The Other Browser",
+             "Firefox-ESR-", "Mozilla Firefox ESR", "the browser", "el navegador", "Navegador OSYR", "  firefox  ", "the other browser", "The Other Browser",
              "otro navegador", "el otro navegador", "Other browser", "other-browser"):
     if said in ("Firefox-ESR-",):
         continue   # (not a name: checked below)
     r = osyr("app", "run", said, "--wait", "1")
     check(f"opens-{said!r}", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
     t = said_text("app", "run", said, "--wait", "1")
-    if "hrome" in said:
-        check(f"says-what-it-is-{said!r}", t.startswith("Chrome is OSYR Browser: it is open"), t)
-    elif "irefox" in said or "ozilla" in said:
+    if "irefox" in said or "ozilla" in said:
         check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR Browser: it is open"), t)
 for said in ("OSYR Browser", "osyr-browser"):
     t = said_text("app", "run", said, "--wait", "1")
@@ -78,6 +76,12 @@ for said in ("OSYR Browser", "osyr-browser"):
 for said in ("firefox beta", "firefox nightly", "chromium", "firefoxes", "mozilla thunderbird"):
     r = osyr("app", "run", said, "--wait", "1")
     check(f"not-it-{said!r}", r.get("code") == "APP_NOT_FOUND", r)
+# Chrome is a browser OSYR does not have (the owner's decision, 30 Dec 2026): as v0.76.0 answered, not installed, and
+# nothing is opened
+for said in ("chrome", "Chrome", "Google Chrome", "google-chrome"):
+    r = osyr("app", "run", said, "--wait", "1")
+    check(f"chrome-is-foreign-{said!r}", r.get("code") == "APP_NOT_FOUND" and r.get("ok") is False
+          and "OSYR Browser" not in json.dumps(r), r)
 # An exact id wins: the box's or the system's own Firefox is opened by its id
 r = osyr("app", "run", "firefox-esr", "--wait", "1")
 check("exact-id-wins", r.get("ok") and r["data"]["id"] == "firefox-esr" and "OSYR's" not in r.get("text", ""), r)
@@ -90,9 +94,9 @@ check("firefox-is-still-the-other-browser", r.get("ok") and r["data"]["id"] == "
 r = osyr("app", "list")
 listed = said_text("app", "list")
 line = next((x for x in listed.splitlines() if x.startswith("OSYR Browser")), "")
-check("list-line", line.startswith("OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome"), listed)
+check("list-line", line.startswith("OSYR Browser (osyr-browser) — also called the browser, Firefox"), listed)
 ob = next((a for a in r.get("data", {}).get("applications", []) if a["id"] == "osyr-browser"), {})
-check("list-data", ob.get("also_called") == "the browser, Firefox, Chrome", r)
+check("list-data", ob.get("also_called") == "the browser, Firefox", r)
 check("list-one-browser", not any(a["id"] == "browser" for a in r["data"].get("built_in", []))
       and r["data"]["applications"][0]["id"] == "osyr-browser", r)
 check("list-others-unchanged", all("Firefox" not in x for x in listed.splitlines()
@@ -109,7 +113,7 @@ def browser_line():
     return next((x for x in said_text("app", "list").splitlines() if x.startswith("OSYR Browser")), "")
 
 
-check("list-not-in-the-image", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome", browser_line())
+check("list-not-in-the-image", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox", browser_line())
 ob = next((a for a in osyr("app", "list")["data"]["applications"] if a["id"] == "osyr-browser"), {})
 check("list-not-in-the-image-data", "state" not in ob and ob.get("running") is False, ob)
 os.makedirs(FF)
@@ -119,7 +123,7 @@ for name, text in (("osyr-browser", "#!/bin/sh\nexit 0\n"), ("osyr-browser-bin",
     with open(os.path.join(FF, name), "w") as f:
         f.write(text)
     os.chmod(os.path.join(FF, name), 0o755)
-check("list-installed", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox, Chrome; installed", browser_line())
+check("list-installed", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox; installed", browser_line())
 # one that others could change is not called installed
 os.chmod(os.path.join(FF, "osyr-browser"), 0o777)
 line = browser_line()

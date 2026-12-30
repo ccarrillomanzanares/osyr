@@ -14,7 +14,7 @@
 - The assistant works in your own tabs and asks you first, each time: before it reads a page, acts in it or sees your list of tabs, with the site's name, answered only with your keyboard. A yes counts for that request only. Every press or tick in a page is asked too.
 - Sites that ask for your personal digital certificate work in OSYR Browser: the certificate stays in your password vault, the key never leaves it, and before it is used the browser asks you and then the vault does. The vault has to be open.
 - The diagram editor (`osyr diagrams edit`) opens in a separate copy of OSYR Browser.
-- "Firefox" or "Chrome" said to the assistant means the browser, and the list of applications has one entry for it. It opens on desktop 2 and can be moved to any desktop.
+- "Firefox" said to the assistant means the browser, and the list of applications has one entry for it. It opens on desktop 2 and can be moved to any desktop.
 - Its windows and tabs of last time now come back unless you turn that off in its settings.
 - In a window of OSYR Browser, Super+Left and Super+Right show the tab before and after (round from the last to the first). Holding Super+Left or Super+Right no longer repeats, in any window.
 - Extensions you add must be signed by Mozilla again; up to v0.76.0 an unsigned one could be loaded.

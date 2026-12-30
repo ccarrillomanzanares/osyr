@@ -829,12 +829,14 @@ def tools_cases(env):
     n_tabs = len(B.fx_view()["tabs"])
     r = res(B.follow(2, new_tab=True, url="https://shop.example/cart"))
     check("tools: follow in a new tab opens it", r.get("ok") and len(B.fx_view()["tabs"]) == n_tabs + 1, r)
-    # "firefox" or "chrome" alone means the browser (FIREFOX-MAIN-PLAN.md T2)
+    # "firefox" alone means the browser, "chrome" does not (FIREFOX-MAIN-PLAN.md T2)
     shown, B.show_firefox = B.show_firefox, lambda stay=False: B.ok({"id": "osyr-browser"})
-    for name in ("Firefox", "chrome"):
+    r = res(B.open_("Firefox"))
+    check("texts: a bare 'Firefox' opens the browser, nothing searched", r.get("ok")
+          and r.get("data") == {"id": "osyr-browser"}, r)
+    for name in ("chrome", "Google Chrome"):
         r = res(B.open_(name))
-        check(f"texts: a bare {name!r} opens the browser, nothing searched", r.get("ok")
-              and r.get("data") == {"id": "osyr-browser"}, r)
+        check(f"texts: a bare {name!r} is not on OSYR: nothing opened or searched", r.get("code") == "NOT_ON_OSYR", r)
     B.show_firefox = shown
     env.look_at("firefox")
     r = res(B.open_("https://shop.example/"))
@@ -2029,9 +2031,12 @@ def routing_cases(env):
         r = res(B.open_("shop.example/cart"))
         check("routing: running, reused: no second start, this tab", r["ok"] and not launched and env.fox is fox
               and [m["tabs"] for m in fox.tabs_answers if m["tabs"] in ("create", "go")][-1] == "go", (r, launched))
-        for target in ("", "firefox", "Chrome", "the browser", "the other browser"):
+        for target in ("", "firefox", "the browser", "the other browser"):
             r = res(B.open_(target))
             check(f"routing: 'open the browser' ({target!r}) shows Firefox", r["ok"] and shows.pop() == 1, r)
+        r = res(B.open_("Chrome"))
+        check("routing: 'open Chrome' is not on OSYR, nothing shown or launched", r["code"] == "NOT_ON_OSYR"
+              and not shows and not launched, (r, shows, launched))
         for bad in ("file:///etc/passwd", "javascript:alert(1)", "data:text/html,x"):
             for who in ("assistant", "person"):
                 if who == "person":

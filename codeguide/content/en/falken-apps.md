@@ -16,7 +16,7 @@ files:
   - package/falken-browser-ext/
   - package/osyr-browser-ext/
   - board/osyr/rootfs-overlay/usr/bin/osyr-web-prompt
-commit: 981e7eb9
+commit: 87dd425a
 ---
 
 ## Why this piece exists {#why}
@@ -266,11 +266,11 @@ The host gives an application 30 seconds to answer a request, and one browser ca
 
 | Who opens, and what | What happens |
 | --- | --- |
-| anyone, no address or only a name such as "Firefox", "Chrome" or "the browser" | OSYR Browser is shown, started if needed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| anyone, no address or only a name such as "Firefox" or "the browser" | OSYR Browser is shown, started if needed ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
 | the person (Super+O, a terminal's link, `osyr browser open`, a view's button), an address | the launcher's `--open` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}): it starts the browser with the address, or gives it to the one that runs |
 | the assistant, an address | through the link; a closed browser is started first with no address ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), and a restored tab is never written over |
 
-A browser OSYR does not have (Edge, Safari, Chromium) gives `NOT_ON_OSYR`, and nothing is searched. More words ("firefox
+A browser OSYR does not have (Chrome, Chromium, Edge, Safari) gives `NOT_ON_OSYR`, and nothing is searched. More words ("firefox
 download") are a search. A command counts as the assistant's when the chat's environment variables are set, unless it comes
 from a view's button. The launcher takes no address from the assistant. If the person's open reaches a running browser that
 cannot be given the address, the result says so (`delivered: false`).

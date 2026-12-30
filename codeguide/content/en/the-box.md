@@ -31,7 +31,7 @@ files:
   - board/osyr/rootfs-overlay/etc/osyr-browser/
   - board/osyr/rootfs-overlay/usr/share/applications/osyr-browser.desktop
 commands: [box, app, update browser, update other-browser]
-commit: 981e7eb9
+commit: 87dd425a
 ---
 
 ## Why this piece exists {#why}
@@ -412,7 +412,7 @@ program moved stays there for the session, and opens on a desktop of its own at 
 
 Three decisions in `app.py` are worth knowing:
 
-- **What "the browser" means.** It is always OSYR Browser, and so are "Firefox" and "Chrome"
+- **What "the browser" means.** It is always OSYR Browser, and so is "Firefox"
   ([[the-box#other-browser-main]]): `run`, `move` and `where` all use that one meaning. Its window can be moved to any
   desktop, like any other program's.
 - **The frozen front window.** `front` and `this window` mean the window frozen when the request began, not the live
@@ -534,9 +534,9 @@ of it the copy of OSYR's extension that those versions put there
 
 ### What "the browser" means, and how links reach it {#other-browser-main}
 
-People and models say "the browser", "Firefox" or "Chrome". They all mean OSYR Browser:
+People and models say "the browser" or "Firefox". Both mean OSYR Browser:
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/app.py#said_browser}} recognises "the browser" in the seven
-languages, its own name, "other browser", Firefox, Mozilla, Firefox ESR and Chrome, in any case. A word more
+languages, its own name, "other browser", Firefox, Mozilla, and Firefox ESR, in any case. "Chrome" is not one of them: OSYR does not have that browser. A word more
 ("firefox beta") is not recognised, and the exact id or name of an installed program wins, so
 `osyr app run firefox-esr` opens the one of the box. The answer then says what it is ("Firefox is OSYR Browser: it is
 open on…"). `osyr app list` puts it before the other programs, with those names and its state, installed or not safe to

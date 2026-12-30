@@ -3,7 +3,7 @@ id: guards
 title: "Wächter: was der Assistent ausführen darf und welche Fragen er stellt"
 short: Wächter & Fragen
 summary: Der feste Code zwischen dem Modell und dem System: der Shell-Klassifizierer, die geschützten Orte, die Frage Ja/Immer/Nein, Administratorbefehle und der Weg zurück bei den Datei-Werkzeugen.
-commit: be28ecde
+commit: cce617bf
 ---
 
 ## Warum es diesen Baustein gibt {#why}

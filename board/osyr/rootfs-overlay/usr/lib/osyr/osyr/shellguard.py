@@ -479,8 +479,8 @@ def package_change(c, prog, opts, ops):
 FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?|osyr-browser(-bin)?", re.I)
 FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
                    "snap", "flatpak"}
-FIREFOX_HINT = ("The browser is not in the shell's path. Open it with the browser tool (firefox and chrome mean the "
-                "same browser). Do not install another.")
+FIREFOX_HINT = ("The browser is not in the shell's path. Open it with the browser tool (firefox means this "
+                "browser). Do not install another.")
 
 
 def firefox_words(words):

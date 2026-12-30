@@ -33,6 +33,8 @@ DELIBERATE = {"doc web browser tabs", "doc topics", "guard tab bar"}
 REMOVED = (
     ("T7, the chat's command list", "\\n- browser engine firefox on: when the user asks you to use Firefox (OSYR asks them "
      "yes or no; after a no, do not ask again) | browser engine firefox off", 6),   # (each, named, choose) x (first, later)
+    # "Chrome" is not a name of OSYR Browser (the owner's decision, 30 Dec 2026): the answer to another browser's name
+    ("Chrome, in NOT_ON_OSYR's hint", " or Chrome", 1),
 )
 PATHS = ["board/osyr/rootfs-overlay/usr", "tests", "package/falken-browser-ext"]
 

@@ -4328,7 +4328,7 @@ applist() { t0=$(date +%s); timeout -k 5 180 osyr app list --json > $OBB/apps.ou
     echo "INFO obb-app-list-call exit $arc in $(( $(date +%s) - t0 ))s err: $(tail -c 400 $OBB/apps.err | tr '\n' ' ')" >&2; python3 -c 'import json,sys; d=json.loads(sys.stdin.read().strip().splitlines()[-1]); a=[x for x in d["data"]["applications"] if x["id"]=="osyr-browser"]; print(a[0].get("state"), a[0]["running"], a[0].get("also_called")) if a else print("none")' < $OBB/apps.out 2>/dev/null \
     || echo "no answer: $(tail -c 300 $OBB/apps.out | tr '\n' ' ')"; }
 r=$(applist); echo "INFO obb-app-list-before $r"
-[ "$r" = "installed False the browser, Firefox, Chrome" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
+[ "$r" = "installed False the browser, Firefox" ] && pass obb-app-list-installed-not-running || fail obb-app-list-installed-not-running "$r"
 L0=$(lines $LINKLOG); H0=$(lines $HOSTLOG); F0=$(lines $FFLOG); T0=$(date +%s)
 /usr/lib/osyr/osyr-other-browser http://127.0.0.1:8765/form.html; echo "INFO obb-launcher exit $?"
 obb watchhost 300 > $OBB/watch1.txt 2>&1; cat $OBB/watch1.txt
@@ -4345,7 +4345,7 @@ for name, f in (("apps", app.all_apps), ("own_processes", app.own_processes), ("
                 ("other_browser_state", app.other_browser_state)):
     t = time.time(); r = f(); print(f"INFO obb-app-list-part {name} {time.time() - t:.1f}s", len(r) if hasattr(r, "__len__") else r)
 ' > $OBB/parts.txt 2>&1 < /dev/null; tail -n 6 $OBB/parts.txt
-[ "$r" = "installed True the browser, Firefox, Chrome" ] && pass obb-app-list-running || fail obb-app-list-running "$r"
+[ "$r" = "installed True the browser, Firefox" ] && pass obb-app-list-running || fail obb-app-list-running "$r"
 if obb wait-ext "$PROF" 120; then pass obb-extension-active
 else fail obb-extension-active "the extension in the browser's folder is not active in 120 s (see INFO obb-ext)"; obb ext "$PROF" not-installed; fi
 obb wait-ext "$PROF" 60 uBlock0@raymondhill.net && pass obb-ublock-still-installed || fail obb-ublock-still-installed "not active"

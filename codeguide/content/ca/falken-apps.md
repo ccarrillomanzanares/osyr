@@ -3,7 +3,7 @@ id: falken-apps
 title: Les aplicacions Falken
 short: Aplicacions Falken
 summary: Notes, Agenda, Mail, el navegador i la resta: com una aplicació declara capacitats, com es converteixen en ordres i eines, a qui es pregunta, les vistes i el desfer.
-commit: be28ecde
+commit: cce617bf
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -222,11 +222,11 @@ L'amfitrió dona a una aplicació 30 segons per respondre una petició, i una so
 
 | Qui obre, i què | Què passa |
 | --- | --- |
-| qualsevol, sense adreça o només amb un nom com «Firefox», «Chrome» o «el navegador» | es mostra OSYR Browser, engegant-lo si cal ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
+| qualsevol, sense adreça o només amb un nom com «Firefox» o «el navegador» | es mostra OSYR Browser, engegant-lo si cal ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#show_firefox}}) |
 | la persona (Súper+O, un enllaç d'un terminal, `osyr browser open`, el botó d'una vista), una adreça | el `--open` del llançador ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#person_open}}): engega el navegador amb l'adreça, o la dona al que ja funciona |
 | l'assistent, una adreça | per l'enllaç; un navegador tancat s'engega abans sense adreça ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#fx_started}}), i mai no s'escriu a sobre d'una pestanya restaurada |
 
-Un navegador que OSYR no té (Edge, Safari, Chromium) dona `NOT_ON_OSYR`, i no es busca res. Amb més paraules («firefox download») és una cerca. Una ordre compta com de l'assistent quan hi ha posades les variables d'entorn del xat, tret que vingui del botó d'una vista. El llançador no accepta cap adreça de l'assistent. Si l'obertura de la persona arriba a un navegador en marxa al qual no es pot donar l'adreça, el resultat ho diu (`delivered: false`).
+Un navegador que OSYR no té (Chrome, Chromium, Edge, Safari) dona `NOT_ON_OSYR`, i no es busca res. Amb més paraules («firefox download») és una cerca. Una ordre compta com de l'assistent quan hi ha posades les variables d'entorn del xat, tret que vingui del botó d'una vista. El llançador no accepta cap adreça de l'assistent. Si l'obertura de la persona arriba a un navegador en marxa al qual no es pot donar l'adreça, el resultat ho diu (`delivered: false`).
 
 **Quedar-se on és la persona.** Quan la persona ha parlat o escrit des d'una altra finestra ([[voice-anywhere#away]]), el xat posa `FALKEN_STAY=1` a l'entorn de l'aplicació ({{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py#quiet}} ho llegeix). Llavors `open` no posa el focus a la finestra del navegador, i un navegador que hagi d'engegar es col·loca sense moure la persona. Una crida amb `screen` cert (la persona ha demanat veure-ho) la mou com abans. OSYR no pot saber si el navegador ha mogut la pantalla ell mateix, així que la pista diu que no s'afirmi que la persona s'ha quedat (`FX_STAY_HINT`). Un canvi de pestanya que el navegador no ha fet falla amb `FIREFOX_NO_SWITCH` en lloc de dir que està fet.
 

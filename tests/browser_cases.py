@@ -271,13 +271,14 @@ def addresses(chat):
     sys.path[:0] = [os.path.join(OVERLAY, "lib", "falken"), os.path.join(OVERLAY, "lib", "falken", "apps", "browser")]
     import browser_app as BA
     for name in ("firefox", "Firefox", "FIREFOX.", "mozilla firefox", "Mozilla", "firefox esr", "the other browser",
-                 "Other browser", "otro navegador", "  Firefox  ", "\"firefox\"", "chrome", "Google Chrome"):
+                 "Other browser", "otro navegador", "  Firefox  ", "\"firefox\""):
         check(f"{name!r} alone means the browser, not a search", BA.aim(name) == (BA.START, True), BA.aim(name))
     sent = len(opened())
-    for name in ("chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
+    for name in ("chrome", "Google Chrome", "chromium", "edge", "Microsoft Edge", "safari", "Safari?"):
         r, asked, _ = run(chat, sess, "browser", "open", name)
         check(f"{name!r} alone is said not to be on OSYR", not asked and r.get("code") == "NOT_ON_OSYR"
-              and "OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"], r)
+              and "OSYR Browser" in r.get("hint", "") and "nothing was searched" in r["hint"]
+              and "Chrome" not in r["hint"], r)
     check("none of them opened or searched anything", len(opened()) == sent)
     # A search with more words, or an address, is still a search or an address
     for words, url in (("firefox download page", "https://duckduckgo.com/?q=firefox+download+page"),
