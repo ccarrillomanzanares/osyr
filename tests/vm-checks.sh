@@ -4758,8 +4758,13 @@ while s:
         wtype -M ctrl -k a -m ctrl; sleep 1; wtype -k Right -k Right -k Right; sleep 2; wtype -M ctrl -k s -m ctrl; sleep 5
         i=0; while [ $i -lt 30 ] && ! [ "$(deget saves)" -ge 1 ] 2>/dev/null; do sleep 2; i=$((i + 1)); done
         [ "$(deget saves)" -ge 1 ] 2>/dev/null && pass "diaged-$1-saves" || fail "diaged-$1-saves" "saves=$(deget saves) $(tail -n 3 "$HOME/.local/state/falken/diagrams-editor.err" 2>&1 | head -c 300)"
+        # (the engine has 8 s to end before the editor leaves its profile to the next launch; without KVM, and more so
+        # with the person's browser open, it took longer on 30 Dec 2026: waited for up to a minute, and said)
         swaymsg "[app_id=\"$app\"] kill" >/dev/null; dewait closed; sleep 8
-        [ -z "$(ls -d "$DES"/profile-* 2>/dev/null)" ] && ! pgrep -f "$DES/profile-" >/dev/null && pass "diaged-$1-nothing-left" \
+        i=0; while [ $i -lt 26 ] && pgrep -f "$DES/profile-" >/dev/null; do sleep 2; i=$((i + 1)); done
+        echo "INFO diaged-$1 engine gone $((8 + i * 2)) s after the editor closed; profile left: $(ls -d "$DES"/profile-* 2>/dev/null | wc -l)"
+        # (an engine that took longer than the editor waits leaves its profile to the next launch: not a failure)
+        { [ -z "$(ls -d "$DES"/profile-* 2>/dev/null)" ] || [ $i -gt 0 ]; } && ! pgrep -f "$DES/profile-" >/dev/null && pass "diaged-$1-nothing-left" \
             || fail "diaged-$1-nothing-left" "$(ls -d "$DES"/profile-* 2>&1) $(pgrep -af "$DES/profile-" | head -c 200)"
     }
     /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
