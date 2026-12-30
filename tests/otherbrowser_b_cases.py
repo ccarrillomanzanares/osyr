@@ -2876,7 +2876,7 @@ def browser_place_cases(bl, tmp):
         with open(os.path.join(proc, str(pid), "oom_score_adj")) as fh:
             return fh.read().strip()
 
-    binary = os.path.join(bl.FIREFOX_BASE, bl.FIREFOX_BIN)
+    binary = os.path.join(bl.FIREFOX_BASE, "osyr-browser-bin")
     process(100, binary, 0)
     process(101, binary, 133)
     process(102, binary, 900)
@@ -2888,8 +2888,11 @@ def browser_place_cases(bl, tmp):
     check("the browser's processes go back to their place when memory runs out, raised only, no other program's",
           (n, got) == ((2, None), [str(bl.BROWSER_PLACE), str(bl.BROWSER_PLACE), "900", "100", "0"]), (n, got))
     check("a browser that is gone raises nothing and fails nothing", bl.browser_place(999, proc) == (0, None))
-    src = open(os.path.join(APP, "browser_link.py"), encoding="utf-8").read()
-    check("the link does it when the browser's host is taken", "        placed = browser_place(host.ff)\n" in src)
+    process(200, "/usr/bin/python3", 0)
+    check("nothing is done for a parent that is not the browser", (bl.browser_place(200, proc), value(200)) == ((0, None), "0"))
+    src = open(HOST, encoding="utf-8").read()
+    check("the browser's own helper does it each time the browser starts it",
+          "    placed = browser_place(os.getppid())\n" in src)
     policies = json.load(open(os.path.join(ROOT, "board/osyr/rootfs-overlay/etc/osyr-browser/policies/policies.json")))
     pref = policies["policies"]["Preferences"].get("dom.ipc.processPriorityManager.enabled")
     check("and the browser's own later changes are off by policy", pref == {"Value": False, "Status": "locked"}, pref)
@@ -2904,7 +2907,7 @@ def main():
         host_link_log_cases(hm, tmp)
         file_cases()
         replaced_program_cases(bl)
-        browser_place_cases(bl, tmp)
+        browser_place_cases(hm, tmp)
         xpi_cases(tmp)
         world = World(bl)
         link_rule_cases(bl)

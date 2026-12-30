@@ -1676,14 +1676,14 @@ i=0; while [ $i -lt 60 ] && ! pgrep -x -u "$(id -u)" swaylock >/dev/null; do sle
 [ "$(moadj swaylock)" = "-200 " ] && pass memorder-swaylock || \
     fail memorder-swaylock "'$(moadj swaylock)' after ${i}s [$(moup "$(pgrep -x -u "$(id -u)" swaylock | head -1)")] sway=${SWAYSOCK:-none} [$(grep -a '"idle lock"' ~/.local/state/osyr/tools.log 2>/dev/null | tail -2 | cut -c1-200 | tr '\n' ' ')]"
 for p in $(pgrep -x -u "$(id -u)" swaylock); do kill -USR1 "$p"; done; sleep 2
-# the browser: its launcher gives it 800 (other_browser.memory_place) and the link gives it again once the browser
-# is connected (browser_link.browser_place). Its own processes inherit it: none below an ordinary program's
+# the browser: its launcher gives it 800 (other_browser.memory_place) and the extension's host gives it again once the
+# browser has started it (falken-browser-host browser_place). Its own processes inherit it: none below an ordinary program's
 /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1
 /usr/lib/osyr/osyr-other-browser >/dev/null 2>&1
 momain() { pgrep -u "$(id -u)" -o -f '^/usr/lib/osyr-browser/osyr-browser(-bin)? --no-remote --profile' 2>/dev/null; }
 i=0; while [ $i -lt 60 ] && ! swaymsg -t get_tree | grep -q '"app_id": "osyr-browser"'; do sleep 3; i=$((i+1)); done; sleep 5
-# (the browser writes 0 for itself as it starts; the link puts its processes back when the browser's host connects,
-# which without KVM may be a minute after the window: waited for)
+# (the browser writes 0 for itself as it starts; the program it starts for our extension puts its
+# processes back, which without KVM may be a minute after the window: waited for)
 mob=$(momain); i=0
 while [ $i -lt 40 ] && [ "$(cat "/proc/${mob:-0}/oom_score_adj" 2>/dev/null)" != 800 ]; do sleep 3; i=$((i+1)); done
 echo "INFO memorder: the browser at its place after $((i*3)) s more"
@@ -1692,7 +1692,7 @@ mobv=$(cat "/proc/${mob:-0}/oom_score_adj" 2>/dev/null)
 moall=$(for p in $(pgrep -u "$(id -u)" -f '^/usr/lib/osyr-browser/'); do cat "/proc/$p/oom_score_adj" 2>/dev/null; done | sort -n | uniq -c | awk '{print $2 "x" $1}' | tr '\n' ' ')
 echo "INFO memorder: the browser's processes, value x count: $moall"
 [ -n "$moall" ] && [ "${moall%%x*}" -ge 100 ] && pass memorder-browser-processes || fail memorder-browser-processes "value x count: $moall"
-[ "$mobv" = 800 ] || for f in falken/browser-link.log falken/browser-link.err osyr/other-browser.log; do
+[ "$mobv" = 800 ] || for f in falken/browser-host.log osyr/other-browser.log; do
     tail -n 12 "$HOME/.local/state/$f" 2>/dev/null | cut -c1-300 | sed "s|^|INFO memorder $f: |"
 done
 /usr/lib/osyr/osyr-other-browser --quit >/dev/null 2>&1

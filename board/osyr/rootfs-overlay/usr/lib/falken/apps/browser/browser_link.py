@@ -84,7 +84,6 @@ an answer that still cannot be written as UTF-8 is written with them replaced, n
 
 Run as a program: python3 browser_link.py
 """
-import errno
 import json
 import os
 import pwd
@@ -104,8 +103,7 @@ HELLO_WAIT = 5       # seconds the host has to say hello
 DEPTH = 8            # parents walked up from a process
 LOG_MAX = 64 * 1024  # bytes of browser-link.log (then .old)
 EVENTS = {"start", "end", "ask_failed", "engine_linked", "engine_refused",
-          "engine_gone", "engine_dropped", "open_refused", "grant", "grant_refused", "grant_ended",
-          "placed", "place_kept", "place_refused"}
+          "engine_gone", "engine_dropped", "open_refused", "grant", "grant_refused", "grant_ended"}
 
 # --- Grants (docs/FIREFOX-MAIN-PLAN.md, stage 3) ---
 GRANT_LIFE = 600           # seconds a grant may live even if its request never says it ended
@@ -133,7 +131,6 @@ FIREFOX_BASE = "/usr/lib/osyr-browser"   # (the browser in the image: osyr/other
 FIREFOX_UID = 0            # its files and every folder above them are root's
 FIREFOX_TOP = "/"          # (the folder the check starts at; only the tests set another)
 FIREFOX_PROGRAM, FIREFOX_BIN = "osyr-browser", "osyr-browser-bin"   # (the stub, and what it becomes)
-BROWSER_PLACE = 800   # (osyr/memorder.py TAB_SHOWN: a web browser's place when memory runs out; browser_place)
 FIREFOX_APP_ID = "osyr-browser"   # (the launcher's window name: osyr/other_browser.py APP_ID)
 # The one address the launcher may give Firefox (osyr/other_browser.py SITE and check_address; the tests tie them)
 FIREFOX_SITE = re.compile(r"https?://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9._-]+)(:\d{1,5})?([/?#][\x21-\x7e]*)?")   # (_: names on a home network)
@@ -422,47 +419,6 @@ def exe(pid):
         return os.readlink(f"/proc/{int(pid)}/exe")
     except (OSError, ValueError):
         return None
-
-
-def browser_place(ff, proc="/proc"):
-    """The browser's processes back at their place when memory runs out (BROWSER_PLACE): the launcher starts the
-    browser there, and the browser writes 0 for itself as it starts, before it reads any setting, so the models would
-    be ended before a tab (image 7 in the VM, 30 Dec 2026). Its main process first (what it starts from then on
-    inherits it), then every process of this person whose program is in the browser's folder. Only ever raised. Its
-    own later changes are off by policy (dom.ipc.processPriorityManager.enabled). (how many were raised, the first
-    refusal's name in small letters or None)."""
-    refused = []
-
-    def raised(pid):
-        try:
-            with open(f"{proc}/{pid}/oom_score_adj") as fh:
-                if int(fh.read().strip()) >= BROWSER_PLACE:
-                    return False
-        except (OSError, ValueError):
-            return False
-        try:
-            with open(f"{proc}/{pid}/oom_score_adj", "w") as fh:
-                fh.write(str(BROWSER_PLACE))
-            return True
-        except OSError as e:
-            refused.append((errno.errorcode.get(e.errno) or "error").lower())
-            return False
-    n = int(raised(int(ff)))
-    try:
-        names = os.listdir(proc)
-    except OSError:
-        names = []
-    for name in names:
-        if not name.isdigit() or int(name) == int(ff):
-            continue
-        try:
-            if os.stat(f"{proc}/{name}").st_uid != os.getuid() \
-                    or not os.readlink(f"{proc}/{name}/exe").startswith(FIREFOX_BASE + "/"):
-                continue
-        except OSError:
-            continue
-        n += int(raised(int(name)))
-    return n, (refused[0] if refused else None)
 
 
 def proc_uid(pid):
@@ -1205,8 +1161,6 @@ class Link:
         with self.lock:
             self.said.clear()
         note("engine_linked")
-        placed = browser_place(host.ff)
-        note("place_refused", placed[1]) if placed[1] else note("placed" if placed[0] else "place_kept")
         try:   # (the host's log says "linked" when the link takes it, not when it goes: HOST_LINKED)
             with host.wlock:
                 conn.sendall(HOST_LINKED)

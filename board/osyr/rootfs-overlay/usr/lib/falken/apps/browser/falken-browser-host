@@ -30,6 +30,7 @@ A lone UTF-16 surrogate in what the extension says (a page's title or text) is r
 It logs fixed words only (browser-host.log in Falken's state folder), never an address, a title or what a page
 answered; a password the vault fills travels through it in memory only (no core file is written).
 """
+import errno
 import json
 import os
 import re
@@ -80,7 +81,8 @@ TAB_OPS = {"list", "switch", "close", "create", "go", "back", "forward", "reload
 TAB_NEEDS_TAB = {"switch", "close", "go", "discard"}
 TAB_MAY_TAKE_TAB = {"back", "forward", "reload"}
 TAB_NEEDS_URL = {"create", "go"}
-EVENTS = {"start", "end", "refused", "linked", "unlinked", "dropped", "busy", "too_big", "bad_frame"}
+EVENTS = {"start", "end", "refused", "linked", "unlinked", "dropped", "busy", "too_big", "bad_frame",
+          "placed", "place_kept", "place_refused"}
 
 
 def link_word(line):
@@ -102,6 +104,58 @@ def link_word(line):
 
 def web_address(url):
     return isinstance(url, str) and 0 < len(url) <= URL_MAX and WEB.fullmatch(url) is not None
+
+
+FIREFOX_BASE = "/usr/lib/osyr-browser"   # (the browser in the image: osyr/other_browser.py BROWSER_DIR)
+BROWSER_PLACE = 800   # (osyr/memorder.py TAB_SHOWN: a web browser's place when memory runs out; browser_place)
+
+
+def browser_place(ff, proc="/proc"):
+    """The browser's processes back at their place when memory runs out (BROWSER_PLACE): the launcher starts the
+    browser there, and the browser writes 0 for itself as it starts, before it reads any setting, so the models would
+    be ended before a tab (image 7 in the VM, 30 Dec 2026). Done here, by the program the browser starts for our
+    extension each time it starts, because the link only runs once something asks for the browser. ff: this
+    program's parent; nothing is done unless its program is in the browser's folder. That process first (what it
+    starts from then on inherits it), then every process of this person whose program is in that folder. Only ever
+    raised. The browser's own later changes are off by policy (dom.ipc.processPriorityManager.enabled). (how many
+    were raised, the first refusal's name in small letters or None)."""
+    refused = []
+
+    def raised(pid):
+        try:
+            with open(f"{proc}/{pid}/oom_score_adj") as fh:
+                if int(fh.read().strip()) >= BROWSER_PLACE:
+                    return False
+        except (OSError, ValueError):
+            return False
+        try:
+            with open(f"{proc}/{pid}/oom_score_adj", "w") as fh:
+                fh.write(str(BROWSER_PLACE))
+            return True
+        except OSError as e:
+            refused.append((errno.errorcode.get(e.errno) or "error").lower())
+            return False
+    try:
+        if not os.readlink(f"{proc}/{int(ff)}/exe").startswith(FIREFOX_BASE + "/"):
+            return 0, None
+    except OSError:
+        return 0, None
+    n = int(raised(int(ff)))
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        names = []
+    for name in names:
+        if not name.isdigit() or int(name) == int(ff):
+            continue
+        try:
+            if os.stat(f"{proc}/{name}").st_uid != os.getuid() \
+                    or not os.readlink(f"{proc}/{name}/exe").startswith(FIREFOX_BASE + "/"):
+                continue
+        except OSError:
+            continue
+        n += int(raised(int(name)))
+    return n, (refused[0] if refused else None)
 
 
 def is_int(v, lo, hi):
@@ -670,6 +724,8 @@ def main(argv):
         note("refused", "bad_hello")
         return 2
     note("start")
+    placed = browser_place(os.getppid())
+    note("place_refused", placed[1]) if placed[1] else note("placed" if placed[0] else "place_kept")
     host = Host(version)
     threading.Thread(target=host.link_loop, daemon=True).start()
     why = host.read_extension(0)
