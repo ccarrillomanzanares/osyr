@@ -29,7 +29,7 @@ files:
   - scripts/weekly/
   - browser-build/
   - scripts/check-osyr-browser.py
-commit: 5207964c
+commit: 380e6cf3
 ---
 
 ## Why this piece exists {#why}
@@ -88,7 +88,7 @@ A **defconfig** is the short form of a Buildroot configuration: only the options
 - **One folder per package** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot builds several packages at the same time,
   each in its own copy of its dependencies. This is fast and it causes the one problem that the build has to guard
   against: see [[build-and-image#stale|Stale copies]].
-- **Kernel 6.18.10**, with our configuration (next section), **GRUB** for BIOS and UEFI, and the **ext4 root** of
+- **Kernel 6.18.71**, with our configuration (next section), **GRUB** for BIOS and UEFI, and the **ext4 root** of
   7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) labelled `osyr-root`.
 - **Where our own files come in:** `BR2_ROOTFS_OVERLAY` (the overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
   `BR2_ROOTFS_DEVICE_TABLE` (Buildroot's table and {{file:board/osyr/permissions.txt}}), and the two scripts
