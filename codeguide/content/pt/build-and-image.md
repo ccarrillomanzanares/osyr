@@ -3,7 +3,7 @@ id: build-and-image
 title: A construção: deste repositório até uma imagem
 short: Construção e imagem
 summary: Como o Buildroot, o defconfig, os nossos pacotes e os scripts de pós-construção transformam este repositório em osyr.img, e que verificações travam uma construção errada.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Porque existe esta peça {#why}
@@ -64,7 +64,7 @@ Um **defconfig** é a forma curta de uma configuração do Buildroot: apenas as 
 - **Uma pasta por pacote** (`BR2_PER_PACKAGE_DIRECTORIES`): o Buildroot constrói vários pacotes ao mesmo tempo, cada um
   na sua própria cópia das suas dependências. É rápido e causa o único problema contra o qual a construção tem de se
   proteger: veja [[build-and-image#stale|Cópias antigas]].
-- **Kernel 6.18.10**, com a nossa configuração (próxima secção), **GRUB** para BIOS e UEFI, e a **raiz ext4** de
+- **Kernel 6.18.71**, com a nossa configuração (próxima secção), **GRUB** para BIOS e UEFI, e a **raiz ext4** de
   7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) com a etiqueta `osyr-root`.
 - **Por onde entram os nossos ficheiros:** `BR2_ROOTFS_OVERLAY` (a sobreposição), `BR2_ROOTFS_USERS_TABLES`
   ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (a tabela do Buildroot e

@@ -3,7 +3,7 @@ id: build-and-image
 title: La construction : de ce dépôt à une image
 short: Construction et image
 summary: Comment Buildroot, le defconfig, nos paquets et les scripts de post-construction transforment ce dépôt en osyr.img, et quelles vérifications arrêtent une mauvaise construction.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -46,7 +46,7 @@ Un **defconfig** est la forme courte d'une configuration Buildroot : seulement l
 - **systemd** comme système d'initialisation (`BR2_INIT_SYSTEMD`), le programme qui démarre chaque service.
 - **Durcissement de la construction :** programmes indépendants de la position, RELRO complet, [[glossary#protector|protection de pile]] forte et fortify niveau 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Les valeurs par défaut de Buildroot en donnaient déjà la plupart ; elles sont écrites pour qu'une nouvelle valeur par défaut ne puisse pas en retirer une sans changement visible.
 - **Un dossier par paquet** (`BR2_PER_PACKAGE_DIRECTORIES`) : Buildroot construit plusieurs paquets en même temps, chacun dans sa propre copie de ses dépendances. C'est rapide, et cela cause le seul problème dont la construction doit se garder : voir [[build-and-image#stale|Copies périmées]].
-- **Noyau 6.18.10**, avec notre configuration (section suivante), **GRUB** pour BIOS et UEFI, et la **racine ext4** de 7168 Mo (`BR2_TARGET_ROOTFS_EXT2_SIZE`) étiquetée `osyr-root`.
+- **Noyau 6.18.71**, avec notre configuration (section suivante), **GRUB** pour BIOS et UEFI, et la **racine ext4** de 7168 Mo (`BR2_TARGET_ROOTFS_EXT2_SIZE`) étiquetée `osyr-root`.
 - **Où entrent nos propres fichiers :** `BR2_ROOTFS_OVERLAY` (la surcouche), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la table de Buildroot et {{file:board/osyr/permissions.txt}}), et les deux scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` et `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Collage encadré** (bracketed paste) dans [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), pour qu'un saut de ligne collé n'exécute pas de commande ([[desktop#editkeys]]).
 - **Langues locales :** sept langues sont générées (`BR2_GENERATE_LOCALE`), les mêmes sept que dans le reste d'OSYR.

@@ -3,7 +3,7 @@ id: build-and-image
 title: "Der Build: von diesem Repository zu einem Image"
 short: Build & Image
 summary: Wie Buildroot, die Defconfig, unsere Pakete und die Post-Build-Skripte dieses Repository zu osyr.img machen und welche Prüfungen einen fehlerhaften Build stoppen.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -46,7 +46,7 @@ Eine **Defconfig** ist die Kurzform einer Buildroot-Konfiguration: nur die Optio
 - **systemd** als Init-System (`BR2_INIT_SYSTEMD`), das Programm, das jeden Dienst startet.
 - **Härtung des Builds:** positionsunabhängige Programme, volles RELRO, starker Stack-[[glossary#protector|Schutz]] und Fortify-Stufe 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Die Standardwerte von Buildroot brachten das meiste schon mit; es ist aufgeschrieben, damit ein neuer Standardwert keines davon ohne sichtbare Änderung entfernen kann.
 - **Ein Ordner pro Paket** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot baut mehrere Pakete gleichzeitig, jedes in seiner eigenen Kopie seiner Abhängigkeiten. Das ist schnell und verursacht das eine Problem, vor dem der Build sich schützen muss: siehe [[build-and-image#stale|Veraltete Kopien]].
-- **Kernel 6.18.10** mit unserer Konfiguration (nächster Abschnitt), **GRUB** für BIOS und UEFI und die **ext4-Wurzel** von 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) mit dem Label `osyr-root`.
+- **Kernel 6.18.71** mit unserer Konfiguration (nächster Abschnitt), **GRUB** für BIOS und UEFI und die **ext4-Wurzel** von 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) mit dem Label `osyr-root`.
 - **Wo unsere eigenen Dateien hineinkommen:** `BR2_ROOTFS_OVERLAY` (das Overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (Buildroots Tabelle und {{file:board/osyr/permissions.txt}}) und die beiden Skripte `BR2_ROOTFS_POST_BUILD_SCRIPT` und `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Bracketed paste** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), damit ein eingefügter
   Zeilenumbruch keinen Befehl ausführt ([[desktop#editkeys]]).

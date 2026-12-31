@@ -3,7 +3,7 @@ id: build-and-image
 title: La compilació: d'aquest repositori a una imatge
 short: Compilació i imatge
 summary: Com Buildroot, el defconfig, els nostres paquets i els scripts posteriors converteixen aquest repositori en osyr.img, i quines comprovacions aturen una compilació defectuosa.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -62,7 +62,7 @@ defecte. {{file:configs/osyr_x86_64_defconfig}} es llegeix de dalt a baix com la
 - **Una carpeta per paquet** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot compila diversos paquets alhora, cadascun amb
   la seva còpia de les dependències. És ràpid i causa l'únic problema del qual la compilació s'ha de guardar: vegeu
   [[build-and-image#stale|Còpies velles]].
-- **Kernel 6.18.10**, amb la nostra configuració (secció següent), **GRUB** per a BIOS i UEFI, i l'**arrel ext4** de
+- **Kernel 6.18.71**, amb la nostra configuració (secció següent), **GRUB** per a BIOS i UEFI, i l'**arrel ext4** de
   7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) amb l'etiqueta `osyr-root`.
 - **Per on entren els nostres fitxers:** `BR2_ROOTFS_OVERLAY` (la superposició), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}),
   `BR2_ROOTFS_DEVICE_TABLE` (la taula de Buildroot i {{file:board/osyr/permissions.txt}}), i els dos scripts

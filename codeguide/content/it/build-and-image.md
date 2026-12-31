@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -46,7 +46,7 @@ Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzi
 - **systemd** come sistema di init (`BR2_INIT_SYSTEMD`), il programma che avvia ogni servizio.
 - **Rafforzamento della build:** programmi indipendenti dalla posizione, RELRO completo, [[glossary#protector|protettore]] dello stack forte e fortify di livello 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). I valori predefiniti di Buildroot ne davano già la maggior parte; sono scritti esplicitamente perché un nuovo valore predefinito non possa toglierne uno senza una modifica visibile.
 - **Una cartella per pacchetto** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot costruisce più pacchetti nello stesso tempo, ciascuno nella propria copia delle sue dipendenze. È veloce e causa l'unico problema da cui la build deve difendersi: vedi [[build-and-image#stale|Copie vecchie]].
-- **Kernel 6.18.10**, con la nostra configurazione (prossima sezione), **GRUB** per BIOS e UEFI, e la **radice ext4** di 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con etichetta `osyr-root`.
+- **Kernel 6.18.71**, con la nostra configurazione (prossima sezione), **GRUB** per BIOS e UEFI, e la **radice ext4** di 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con etichetta `osyr-root`.
 - **Dove entrano i nostri file:** `BR2_ROOTFS_OVERLAY` (l'overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la tabella di Buildroot e {{file:board/osyr/permissions.txt}}), e i due script `BR2_ROOTFS_POST_BUILD_SCRIPT` e `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Incolla delimitato** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), così che
   un'interruzione di riga incollata non esegua un comando ([[desktop#editkeys]]).

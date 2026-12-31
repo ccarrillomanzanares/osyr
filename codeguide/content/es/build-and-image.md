@@ -3,7 +3,7 @@ id: build-and-image
 title: "La construcción: de este repositorio a una imagen"
 short: Construcción e imagen
 summary: Cómo Buildroot, el defconfig, nuestros paquetes y los scripts posteriores convierten este repositorio en osyr.img, y qué comprobaciones detienen una construcción defectuosa.
-commit: c938481d
+commit: 420e701b
 ---
 
 ## Por qué existe esta pieza {#why}
@@ -46,7 +46,7 @@ Un **defconfig** es la forma corta de una configuración de Buildroot: solo las 
 - **systemd** como sistema de inicio (`BR2_INIT_SYSTEMD`), el programa que arranca cada servicio.
 - **Endurecimiento de la construcción:** programas independientes de la posición, RELRO completo, [[glossary#protector|protector]] de pila fuerte y fortify de nivel 2 (`BR2_PIC_PIE`, `BR2_RELRO_FULL`, `BR2_SSP_STRONG`, `BR2_FORTIFY_SOURCE_2`). Los valores predeterminados de Buildroot ya daban casi todos; se dejan escritos para que un valor predeterminado nuevo no pueda quitar uno sin un cambio visible.
 - **Una carpeta por paquete** (`BR2_PER_PACKAGE_DIRECTORIES`): Buildroot construye varios paquetes a la vez, cada uno en su propia copia de sus dependencias. Es rápido y causa el único problema del que la construcción tiene que protegerse: mira [[build-and-image#stale|Copias viejas]].
-- **Kernel 6.18.10**, con nuestra configuración (siguiente sección), **GRUB** para BIOS y UEFI, y la **raíz ext4** de 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con la etiqueta `osyr-root`.
+- **Kernel 6.18.71**, con nuestra configuración (siguiente sección), **GRUB** para BIOS y UEFI, y la **raíz ext4** de 7168 MB (`BR2_TARGET_ROOTFS_EXT2_SIZE`) con la etiqueta `osyr-root`.
 - **Por dónde entran nuestros propios archivos:** `BR2_ROOTFS_OVERLAY` (el overlay), `BR2_ROOTFS_USERS_TABLES` ({{file:board/osyr/users.txt}}), `BR2_ROOTFS_DEVICE_TABLE` (la tabla de Buildroot y {{file:board/osyr/permissions.txt}}), y los dos scripts `BR2_ROOTFS_POST_BUILD_SCRIPT` y `BR2_ROOTFS_POST_IMAGE_SCRIPT`.
 - **Pegado entre corchetes** en [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), para que un
   salto de línea pegado no ejecute una orden ([[desktop#editkeys]]).
