@@ -1,7 +1,7 @@
 # OSYR: what each version brought
 
 
-## v0.77.0 — DATE-AT-RELEASE
+## v0.77.0 — 2026-12-31
 ### breaking
 - The built-in browser is gone. OSYR has one browser, OSYR Browser: "open the browser", Super+O, Super+T and links all go to it.
 - The pages that were open or pinned in the built-in browser are not carried over: open them again. Its sign-ins are made again in OSYR Browser.
@@ -22,6 +22,7 @@
 - Less protection in one point: this build has no Google key, so it does not warn about known phishing or malware sites or downloads (Google Safe Browsing), and web pages cannot find your location over the network.
 - Reading a web page aloud (Super+R) is now slow: this computer's vision model reads a picture of the window, not the page's text; without that model the page is not read.
 ### fixes
+- When memory runs out, a page of OSYR Browser is closed before the assistant's model, as the order has always said. The browser was moving itself up that order as it started, so the model could be ended first; the same for the diagram editor's window.
 - Security: reading a window aloud takes no picture of the screen while it must not be pictured (a password on show, a page of a site the vault filled).
 - Privacy, installing with your files encrypted: in earlier versions something private could be written to the part of the disk that is not encrypted. It took a folder that did not exist yet when the copy began and was created during it: for example the cache of this computer's model, on a new USB stick, if you opened the chat while it was installing. All the private folders are now made and hidden from the copy before it starts.
 - Installing from the USB stick could stop with "copy failed … No such file or directory" when a running service removed a temporary folder during the copy. This start's temporary files and system log are no longer copied; what running services keep changing (wifi, Bluetooth, scheduled tasks, the model's cache, OSYR's own state) is copied apart, again if a file changes meanwhile. The model's saved prompts are not copied: it makes them again.
