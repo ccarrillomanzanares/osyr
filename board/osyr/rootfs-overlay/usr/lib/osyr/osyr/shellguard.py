@@ -475,17 +475,12 @@ def package_change(c, prog, opts, ops):
 # to install it and then tried sudo. Firefox is OSYR's Other browser (a program of the system outside the PATH, whose
 # name says nothing of its maker): any command that looks for it, starts it or installs it by that name is not run, and
 # the hint says what it is and how it is opened.
-FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?", re.I)
+# (and the programs of the browser in the image, /usr/lib/osyr-browser: never started from the shell)
+FIREFOX_NAME = re.compile(r"(mozilla[- ])?firefox([- ]esr)?(-bin)?|osyr-browser(-bin)?", re.I)
 FIREFOX_LOOKERS = {"which", "whereis", "type", "command", "hash", "dpkg", "dpkg-query", "apt", "apt-get", "aptitude",
                    "snap", "flatpak"}
-FIREFOX_HINT = ("Not run, and nothing is missing. In OSYR, Firefox is the Other browser: a program of the system "
-                "that is not in the shell's path, so which, apt and dpkg do not find it. To open it, call the osyr "
-                "tool with the command: app run \"Other browser\" (app list shows it). Do not install Firefox, "
-                "do not offer to, and do not say it is not installed without looking: osyr app list shows the Other "
-                "browser's line, with whether it is installed or not downloaded yet (it is downloaded the first time "
-                "it is opened) and whether it is running. If the user wants the assistant itself to work in Firefox (open a page "
-                "there and read it), call the osyr tool with: browser engine firefox on. OSYR asks the user a yes or no "
-                "question that only they answer; after a no, do not ask again.")
+FIREFOX_HINT = ("The browser is not in the shell's path. Open it with the browser tool (firefox means this "
+                "browser). Do not install another.")
 
 
 def firefox_words(words):
@@ -1892,15 +1887,10 @@ SYNC_OWN = re.compile(r"\bosyr\s+sync\b|\bosyr[./]sync\b|from\s+osyr\.sync\b|fro
                       # a glob that may name the unit (osyr-sync*, osyr-sync.t*), and the unit by its systemd path
                       r"|(?<![\w./-])osyr-sync[\w.-]*[*?\[]"
                       r"|\bsystemd/[^\s'\"]*?(?<![\w.-])osyr-sync")
-# The browser's tab bar and its strip (pinned tabs, tabs not loaded): the person's own, their clicks and keys. Named
-# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them, the strip's code and
-# its site icons' helper)
-TABS_OWN = re.compile(r"(?<![\w.-])falken-tab(s|bar)(?![\w.-])|(?<![\w.-])falken-tab[\w-]*[*?\[]"
-                      r"|\bbrowser_(strip|icon)\b")
-# The browser's file chooser (cog's patch 0010): named anywhere in the line, as TABS_OWN (python3 /usr/bin/..., swaymsg
-# exec, sh -c, a glob that may name it)
-FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr-file-[\w-]*[*?\[]"
-                           r"|(?<![\w.-])osyr-fil[*?\[]")
+# Super+Left/Right's program and its module (osyr/tabkey.py): it types into the browser, the person's own keys. Named
+# anywhere in the line (swaymsg exec, systemd-run, env -u, exec, a glob that may name them)
+TABKEY_OWN = re.compile(r"(?<![\w.-])osyr-tabkey(?![\w.-])|(?<![\w.-])osyr-tab[\w-]*[*?\[]|(?<![\w-])osyr[./]tabkey\b"
+                        r"|\bfrom\s+osyr\s+import\s+[\w, ]*\btabkey\b")
 # The person's own voice and words (docs/VOICE-ANYWHERE.md, SECURITY.md 17b, 22 Dec 2026): what reaches the chat by
 # push to talk counts as the person's own words, so a line the assistant runs never starts, stops or drives the voice
 # (osyr-voice, by any road: setsid, nohup, env, exec, systemd-run, swaymsg exec, a glob that may name it), never asks
@@ -1909,6 +1899,21 @@ FILE_PICK_OWN = re.compile(r"(?<![\w.-])osyr-file-pick(?![\w.-])|(?<![\w.-])osyr
 # a target chosen when the line runs, by a variable, a substitution or another program's output, is refused too)
 VOICE_OWN = re.compile(r"(?<![\w.-])osyr-voice(?![\w.-])|(?<![\w.-])osyr-vo?i?c?e?[*?\[]|(?<![\w.-])osyr-v[\w-]*[*?\[]")
 CHAT_ENV = re.compile(r"(?<![\w-])FALKEN_(FRONT|STAY)(?![\w-])")   # (Chat.application_env's: never a line's)
+# The marks that say a program works for the assistant (browser_app.ASSISTANT_ENV; the browser's link serves such a
+# program only what the person allowed, docs/FIREFOX-MAIN-PLAN.md ruling 5): a line never sets, empties or unsets one
+MARKS = r"(?:OSYR_CHAT_SESSION|OSYR_CHAT_REMOTE|FALKEN_(?:REQUEST|TYPED|GRANT_FD|GRANT|ASSISTANT|CALLER))(?![\w-])"
+MARK_FORGED = re.compile(r"(?<![\w-])" + MARKS + r"\+?=|(?:(?<![\w-])-u\s*|--unset[=\s]\s*)['\"]?" + MARKS
+                         + r"|(?<![\w-])(?:unset|export\s+-n)(?![\w-])[^;&|\n]*?(?<![\w-])" + MARKS)
+# `osyr` asked through a program outside the fence, or through one that makes a terminal of its own: there it could
+# pass for a command the person typed, which the browser's link serves without a question (ruling 3, 28 Dec 2026)
+_AT = r"(?:^|[;&|({]\s*|\b(?:setsid|nohup|env|nice|timeout \S+|sudo)\s+(?:-\S+\s+)*)(?:/usr/bin/|/bin/)?"
+OSYR_WORD = re.compile(r"(?<![\w.~-])(?<![\w.~]/)(?:/usr/bin/|/bin/)?osyr(?![\w./-])")
+OTHER_DOOR = re.compile(
+    r"(?<![\w.-])(?:systemd-run|busctl|dbus-send|gdbus|qdbus|unbuffer|expect|tmux|crontab(?!\s+-l\b)|openpty|forkpty)"
+    r"(?![\w-])|(?<![\w.-])pty(?=\s*(?:\.|;|import\b|['\"),]|$))|(?<![\w.-])gio\s+(?:launch|open)\b"
+    r"|(?<![\w.-])(?:swaymsg|i3-msg)\b[^\n]*\bexec(?:_always)?\b|(?<![\w.-])socat\b[^\n]*\bpty\b"
+    r"|(?<![\w.-])ssh\b[^\n;|&]*(?<![\w.-])(?:localhost|127(?:\.\d+){1,3}|::1|\$\(hostname\)|\$HOSTNAME)(?![\w.-])"
+    r"|" + _AT + r"(?:at|batch|script|screen)(?![\w.=/-])", re.M)
 SWAY_EXEC = re.compile(r"(?<![\w./-])(?:[\w./-]*/)?(swaymsg|i3-msg|sway)(?![\w.-]).*?(?<![\w-])exec(_always)?(?![\w-])",
                        re.S)
 KILLERS = {"kill", "pkill", "killall", "killall5", "skill", "snice"}
@@ -5561,7 +5566,7 @@ def classify_simple(c, cwd, home):
                      "terminal with Super+Return and run the osyr sync command there", "USER_ONLY")
     if (FIREFOX_NAME.fullmatch(prog) or led_by_firefox or (prog in FIREFOX_LOOKERS and firefox_words(ops)
                                                           and not package_change(c, prog, opts, ops))):
-        return block("Firefox is OSYR's Other browser: it is opened with the osyr tool, not with a shell command",
+        return block("the browser is opened with the browser tool, not with a shell command",
                      "USE_OSYR_TOOL", hint=FIREFOX_HINT)
     if prog == "osyr":
         if firefox_words(ops) and ("install" in ops or "search" in ops):
@@ -5579,18 +5584,10 @@ def classify_simple(c, cwd, home):
     if prog == "falken-host" or (re.fullmatch(r"python[\d.]*|pypy3?", prog) and (
             FALKEN_HOST.search(raw) or falken_code(c, cwd, home))):
         return falken_block()
-    if prog in ("falken-tabs", "falken-tabbar") or TABS_OWN.search(raw):
-        # The browser's tab bar and its strip (pinned tabs, tabs not loaded) are the person's own, their clicks and
-        # keys: a tab not loaded is loaded only when the person selects it (docs/BROWSER-PLAN.md 14.9). Its own
-        # text: no training example has this command (the sealed test lists it as a deliberate difference)
-        return block("the browser's pinned and restored tabs are the user's own: they change them with the tab bar",
-                     "USER_ONLY")
-    if prog == "osyr-file-pick" or FILE_PICK_OWN.search(raw):
-        # The browser's file chooser (cog's patch 0010): the person picks the files a page gets, in a list on the
-        # screen; it is no way for the assistant to list or choose files (docs/BROWSER-PLAN.md section 15)
-        return block("only the user chooses the files a web page gets, with the page's own button", "USER_ONLY")
+    if prog == "osyr-tabkey" or TABKEY_OWN.search(raw):
+        return block(BROWSERS_REASON, "USER_ONLY")
     if SWAY_EXEC.search(raw):
-        # (after the own programs above: 'swaymsg exec osyr-file-pick' keeps their own refusal)
+        # (after the own programs above: 'swaymsg exec osyr-tabkey' keeps its own refusal)
         return block("it asks the desktop to start a program, outside every check", "USE_OSYR_TOOL", hint=SWAY_HINT)
     if prog == "osyr-diag":
         # It takes minutes and asks questions; a hint that named it once made a model run it
@@ -6484,9 +6481,8 @@ TYPING_REASON = "This types keys or moves the mouse in your windows, this chat's
 # A sway command that names a browser's window (its criteria, a focus, a move): which browser the assistant's browser
 # tools work on follows the browser window the person looked at last (docs/OTHER-BROWSER-PHASE-B.md 10.3), so moving
 # the focus between them is asked (the coordinator's decision of 21 Dec 2026)
-BROWSERS_REASON = ("This moves the focus or a window of a browser: the assistant's browser tools work on the browser "
-                   "you looked at last")
-BROWSER_WINDOWS = re.compile(r"osyr-other-browser|falken-browser", re.I)
+BROWSERS_REASON = "This moves the focus or a window of the browser"
+BROWSER_WINDOWS = re.compile(r"osyr-browser|osyr-other-browser|falken-browser", re.I)
 OUTSIDE_PROGS = {"systemd-run", "at", "batch", "swaymsg", "i3-msg", "busctl", "dbus-send", "gdbus", "qdbus",
                  "dbus-update-activation-environment", "gio", "crontab"}
 TYPING_PROGS = {"wtype", "ydotool", "dotool", "xdotool", "wlrctl"}
@@ -6588,6 +6584,12 @@ def classify(command, cwd=None, home=None, _root=False, said=None):
         # the flag it runs it by), the backstop is on; and on also when the reader spelt out a runner by itself.
         if r["class"] != BLOCK and command.strip():
             r = backstop(command, reading, admin_rights(r)) or r
+        if r["class"] != BLOCK and OSYR_WORD.search(command) and OTHER_DOOR.search(command):
+            return block("osyr is never run through a program outside the chat's fence or through a terminal of the "
+                         "line's own making", "USE_OSYR_TOOL", hint="Not run. Do what was asked with the osyr tool.")
+        if r["class"] != BLOCK and MARK_FORGED.search(command):   # (a more exact refusal of the line stands)
+            return block("a line never sets or clears the variables that say it is the assistant's", "USE_OSYR_TOOL",
+                         hint="Not run. Do what was asked with its own tool.")
         return r
     except OverBudget:
         return block("the command takes too long to check (too many files, alternatives or nested parts)",

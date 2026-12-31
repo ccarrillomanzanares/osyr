@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """OSYR — acting without moving the person (docs/VOICE-ANYWHERE.md section 7, "voice anywhere"): the quiet mode of the
-Falken browser (env FALKEN_STAY=1, the `screen` parameter), `osyr app run` coming back to the workspace the person was
-on when the program fails, and the system's sway rule for cog.
+browser (env FALKEN_STAY=1, the `screen` parameter), `osyr app run` coming back to the workspace the person was
+on when the program fails, and the system's sway window rules.
 
 Usage: tests/stay_cases.py     prints the cases that fail; exit code 1 if any.
-No browser, no sway: the browser's engine layer and sway are replaced by recorders. Without FALKEN_STAY the browser
+No browser, no sway: the link's side of the browser and sway are replaced by recorders. Without FALKEN_STAY the browser
 does what it always did (the older suites prove it: browser_cases, browser_sealed_cases, otherbrowser_*).
 """
 import json
@@ -27,7 +27,7 @@ for var in list(os.environ):
 os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=HOME, XDG_DATA_HOME=os.path.join(HOME, ".local", "share"),
                   XDG_CACHE_HOME=os.path.join(HOME, "cache"), FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"),
                   FALKEN_STATE=os.path.join(HOME, "state"), FALKEN_RUNTIME=os.path.join(HOME, "run"),
-                  FALKEN_VIEW_CMD="none", WAYLAND_DISPLAY="wayland-test")
+                  FALKEN_VIEW_CMD="none", WAYLAND_DISPLAY="wayland-test", OSYR_CHAT_SESSION="chat.json")
 sys.dont_write_bytecode = True
 sys.path[:0] = [os.path.join(OVERLAY, "lib", "falken"), APP, LIB]
 
@@ -43,55 +43,43 @@ def check(name, ok, detail=""):
         print(f"FAIL {name}: {str(detail)[:700]}")
 
 
-STAY_HINT = "It is open on workspace 2 (Super+2 shows it); the user stayed where they were."
-FX_HINT = ("It is open in Firefox. Whether Firefox moved the user's screen to it cannot be known from here: do not tell "
+FX_HINT = ("It is open in the browser. Whether the browser moved the user's screen to it cannot be known from here: do not tell "
            "the user they stayed where they were.")
 
-# --- the browser's engine layer, replaced -------------------------------------------------------------------------
-CALLS = []        # what the browser asked of the engine layer, in order
-STATE = {"tabs": ["t1"], "current": "t1", "firefox": False, "fx_front": True, "fx_active": True}
+# --- the link's side of the browser, and sway, replaced -----------------------------------------------------------
+CALLS = []        # what the browser was asked, in order
+VIEW = {"pid": 4242, "current": "f1", "limited": False, "count": 2, "tabs": [
+    {"tab": "f1", "title": "A", "url": "https://a.example/"}, {"tab": "f2", "title": "B", "url": "https://b.example/"}]}
+STATE = {"tabs": True, "front": True, "active": True}
 
 
-def fake_state():
-    return {"tabs": [{"id": t, "pid": 1000 + int(t[1:])} for t in STATE["tabs"]], "current": STATE["current"],
-            "next": len(STATE["tabs"]) + 1}
+def view(need_page=True):
+    return dict(VIEW) if STATE["tabs"] else dict(VIEW, tabs=[], current=None, count=0)
 
 
-def fake_start_tab(url, switch=True):
-    CALLS.append(("start_tab", url, switch))
-    tab = f"t{len(STATE['tabs']) + 1}"
-    STATE["tabs"].append(tab)
-    STATE["current"] = tab
-    return tab
-
-
-class Page(dict):
-    pass
-
-
-B.live_tabs = fake_state
-B.load_tabs = lambda: dict(fake_state(), read=None)
-B.save_tabs = lambda st: None
-B.start_tab = fake_start_tab
+B.load_state = lambda: {"listed": ["f1", "f2"]}   # (the numbers of the list last shown)
+B.save_state = lambda st: None
+B.keep_listed = lambda tabs: None
 B.settled = lambda tab, *a, **k: None
 B.read_page = lambda tab=None, **k: {"title": "T", "url": "https://example.org/", "text": "x", "items": []}
 B.navigate = lambda tab, action, url=None: CALLS.append(("navigate", tab, url))
-B.show_tab = lambda tab, switch=True: CALLS.append(("show_tab", tab, switch))
-B.focus = lambda tab: CALLS.append(("focus", tab))
-B.firefox_on = lambda: STATE["firefox"]
-B.in_use = lambda need_page=True: ("firefox", {"tabs": [{"tab": "fx1", "title": "A", "url": "https://a.example/"},
-                                                        {"tab": "fx2", "title": "B", "url": "https://b.example/"}],
-                                              "current": "fx1"}, None)
-B.fx_view = lambda: {"tabs": [{"tab": "fx1", "title": "A", "url": "https://a.example/"},
-                              {"tab": "fx2", "title": "B", "url": "https://b.example/"}], "current": "fx1"}
-B.fx_create = lambda url: (CALLS.append(("fx_create", url)) or "fx3", STATE["fx_front"])
-B.fx_control = lambda op, **k: (CALLS.append(("fx_control", op)) or {"active": STATE["fx_active"]})
-B.is_fx = lambda t: isinstance(t, str) and t.startswith("fx")
+B.firefox_on = lambda: True
+B.fx_view = B.in_use = view
+B.fx_started = lambda stay=False: (view(), False)
+B.fx_create = lambda url: (CALLS.append(("create", url)) or "f3", STATE["front"])
+B.fx_control = lambda op, **k: (CALLS.append((op, k.get("tab"))) or {"active": STATE["active"]})
+B.sway_ready = lambda: True
+B.sway_run = lambda cmd: CALLS.append(("sway", cmd))
+B.sway_get = lambda kind: {} if kind == "get_tree" else []
+FOCUS = ("sway", "[pid=4242] focus")
+
+
+B.may = lambda tab, kind: True   # (the person's yes: tests/grant_cases.py)
 
 
 def reset(**state):
     CALLS.clear()
-    STATE.update(tabs=["t1"], current="t1", firefox=False, fx_front=True, fx_active=True)
+    STATE.update(tabs=True, front=True, active=True)
     STATE.update(state)
 
 
@@ -111,88 +99,51 @@ def hint_of(r):
     return getattr(r, "hint", None) or ""
 
 
-def caps():
-    """The browser's capabilities by name (the functions the chat calls)."""
-    return {"open": B.open_, "tabs": B.tabs}
-
-
-def cog_cases():
-    # --- browser.open, a new tab, cog ---
-    for env, screen, expect_switch, hint in ((None, False, True, False), ("1", False, False, True),
-                                             ("1", True, True, False), ("0", False, True, False),
-                                             ("", False, True, False), (None, True, True, False)):
+def open_cases():
+    # --- browser.open in a new tab: with the flag nothing moves the person, and what cannot be known is not claimed ---
+    for env, screen, quiet in ((None, False, False), ("1", False, True), ("1", True, False), ("0", False, False),
+                               ("", False, False), (None, True, False)):
         reset()
         r = call(B.open_, env, target="example.org", new_tab=True, screen=screen)
-        started = [c for c in CALLS if c[0] == "start_tab"]
-        check(f"open new tab env={env!r} screen={screen}: the engine starts with switch={expect_switch}",
-              started == [("start_tab", "https://example.org/", expect_switch)] or
-              (len(started) == 1 and started[0][2] is expect_switch), CALLS)
-        check(f"open new tab env={env!r} screen={screen}: the hint {'says' if hint else 'does not say'} the person stayed",
-              (STAY_HINT in hint_of(r)) is hint, hint_of(r))
-    # the first tab (nothing open): the same
-    reset(tabs=[], current=None)
+        what = f"open new tab env={env!r} screen={screen}"
+        check(f"{what}: one new tab, the person {'not moved' if quiet else 'taken to the browser'}",
+              [c for c in CALLS if c[0] == "create"] == [("create", "https://example.org")]
+              and (FOCUS in CALLS) is not quiet and (quiet or CALLS[-1] == FOCUS), CALLS)
+        check(f"{what}: the note about the screen {'is' if quiet else 'is not'} given", (FX_HINT in hint_of(r)) is quiet,
+              hint_of(r))
+    # no tab yet: the same
+    reset(tabs=False)
     r = call(B.open_, "1", target="example.org")
-    check("open, no tab yet, quiet: started without switching, hint", [c[2] for c in CALLS if c[0] == "start_tab"]
-          == [False] and STAY_HINT in hint_of(r), (CALLS, hint_of(r)))
-    # navigating the tab on show: no mover at all, and no claim about where the tab is
+    check("open, no tab yet, quiet: a new tab, nothing moved, the note", ("create", "https://example.org") in CALLS
+          and FOCUS not in CALLS and FX_HINT in hint_of(r), (CALLS, hint_of(r)))
+    # the tab on show: no mover at all, and no claim about the screen
     reset()
     r = call(B.open_, "1", target="example.org")
-    check("open in the tab on show, quiet: nothing started, nothing shown, no hint",
-          not [c for c in CALLS if c[0] in ("start_tab", "show_tab", "focus")] and STAY_HINT not in hint_of(r), CALLS)
-    # --- browser.tabs switch ---
-    reset(tabs=["t1", "t2"], current="t2")
-    r = call(B.tabs, None, switch=1)
-    check("tabs switch, no flag: as always (the person goes there)", ("show_tab", "t1", True) in CALLS
-          and STAY_HINT not in hint_of(r), CALLS)
-    reset(tabs=["t1", "t2"], current="t2")
-    r = call(B.tabs, "1", switch=1)
-    check("tabs switch, quiet: shown without moving the person, hint", ("show_tab", "t1", False) in CALLS
-          and not [c for c in CALLS if c[0] == "focus"] and STAY_HINT in hint_of(r), (CALLS, hint_of(r)))
-    reset(tabs=["t1", "t2"], current="t2")
-    r = call(B.tabs, "1", switch=1, screen=True)
-    check("tabs switch, quiet but screen=true: the person goes there, no hint", ("show_tab", "t1", True) in CALLS
-          and STAY_HINT not in hint_of(r), (CALLS, hint_of(r)))
-    reset(tabs=["t1", "t2"], current="t2")
-    r = call(B.tabs, "1")
-    check("tabs list, quiet: nothing shown, no hint", not [c for c in CALLS if c[0] in ("show_tab", "focus")]
-          and not hint_of(r), (CALLS, hint_of(r)))
-
-
-def firefox_cases():
-    # The new tab of Firefox: what is certain is said, what is not is not claimed
-    reset(firefox=True)
+    check("open in the tab on show, quiet: it goes there, nothing moved, no note",
+          CALLS == [("navigate", "f1", "https://example.org")] and FX_HINT not in hint_of(r), (CALLS, hint_of(r)))
+    reset(front=False)
     r = call(B.open_, "1", target="example.org", new_tab=True)
-    check("firefox new tab, quiet: the hint does not claim the person stayed (it cannot be known)",
-          FX_HINT in hint_of(r) and STAY_HINT not in hint_of(r), hint_of(r))
-    reset(firefox=True)
-    r = call(B.open_, None, target="example.org", new_tab=True)
-    check("firefox new tab, no flag: no stay hint at all", FX_HINT not in hint_of(r) and STAY_HINT not in hint_of(r),
-          hint_of(r))
-    reset(firefox=True)
-    r = call(B.open_, "1", target="example.org", new_tab=True, screen=True)
-    check("firefox new tab, quiet with screen=true: no stay hint", FX_HINT not in hint_of(r), hint_of(r))
-    reset(firefox=True)
-    r = call(B.open_, "1", target="example.org")
-    check("firefox, same tab, quiet: no claim either way", FX_HINT not in hint_of(r) and STAY_HINT not in hint_of(r),
-          hint_of(r))
-    reset(firefox=True, fx_front=False)
-    r = call(B.open_, "1", target="example.org", new_tab=True)
-    check("firefox new tab behind, quiet: both the behind note and the unsure note are said",
+    check("a new tab that stays behind, quiet: both the behind note and the unsure note are said",
           B.FX_BEHIND in hint_of(r) and FX_HINT in hint_of(r), hint_of(r))
-    reset(firefox=True)
+
+
+def tabs_cases():
+    reset()
     r = call(B.tabs, "1", switch=2)
-    check("firefox tabs switch, quiet: unsure note, never the stay hint", FX_HINT in hint_of(r)
-          and STAY_HINT not in hint_of(r) and ("fx_control", "switch") in CALLS, (CALLS, hint_of(r)))
-    reset(firefox=True)
-    r = call(B.tabs, None, switch=2)
-    check("firefox tabs switch, no flag: no hint", not hint_of(r), hint_of(r))
-    reset(firefox=True)
+    check("tabs switch, quiet: switched, the unsure note", ("switch", "f2") in CALLS and FOCUS not in CALLS
+          and FX_HINT in hint_of(r), (CALLS, hint_of(r)))
+    for env, screen in ((None, False), ("1", True)):
+        reset()
+        r = call(B.tabs, env, switch=2, screen=screen)
+        check(f"tabs switch, env={env!r} screen={screen}: no note", ("switch", "f2") in CALLS and not hint_of(r),
+              (CALLS, hint_of(r)))
+    reset()
     r = call(B.tabs, "1")
-    check("firefox tabs list, quiet: no hint", not hint_of(r), hint_of(r))
-    reset(firefox=True, fx_active=False)
+    check("tabs list, quiet: nothing done, no note", not CALLS and not hint_of(r), (CALLS, hint_of(r)))
+    reset(active=False)
     r = call(B.tabs, "1", switch=2)
-    check("firefox tabs switch that Firefox did not do: the failure as before, no stay hint",
-          getattr(r, "code", "") == "FIREFOX_NO_SWITCH" and STAY_HINT not in hint_of(r), r)
+    check("tabs switch that the browser did not do: the failure, no note",
+          getattr(r, "code", "") == "FIREFOX_NO_SWITCH" and FX_HINT not in hint_of(r), r)
 
 
 def follow_cases():
@@ -200,26 +151,19 @@ def follow_cases():
     import types
     real = (B.preview_follow, B.current_tab, B.fx_new_tab)
     B.preview_follow = lambda n, new_tab=False: types.SimpleNamespace(data={"url": "https://example.org/next"})
-    B.current_tab = lambda: STATE["current"]
-    B.fx_new_tab = lambda url: CALLS.append(("fx_new_tab", url)) or "fx3"
+    B.current_tab = lambda: "f1"
+    B.fx_new_tab = lambda url: CALLS.append(("fx_new_tab", url)) or "f3"
     try:
-        for env, switch, hint in ((None, True, False), ("1", False, True), ("0", True, False)):
+        for env, quiet in ((None, False), ("1", True), ("0", False)):
             reset()
             r = call(B.follow, env, n=3, new_tab=True)
-            check(f"follow --new-tab env={env!r}: the engine starts with switch={switch}",
-                  [c for c in CALLS if c[0] == "start_tab"] == [("start_tab", "https://example.org/next", switch)],
-                  CALLS)
-            check(f"follow --new-tab env={env!r}: the hint {'says' if hint else 'does not say'} the person stayed",
-                  (STAY_HINT in hint_of(r)) is hint, hint_of(r))
+            check(f"follow --new-tab env={env!r}: a new tab, the note {'is' if quiet else 'is not'} given",
+                  ("fx_new_tab", "https://example.org/next") in CALLS and FOCUS not in CALLS
+                  and (FX_HINT in hint_of(r)) is quiet, (CALLS, hint_of(r)))
         reset()
         r = call(B.follow, "1", n=3)
-        check("follow in the same tab, quiet: nothing started or shown, no hint",
-              not [c for c in CALLS if c[0] in ("start_tab", "show_tab", "focus")] and not hint_of(r), (CALLS, hint_of(r)))
-        reset(firefox=True)
-        r = call(B.follow, "1", n=3, new_tab=True)
-        check("follow --new-tab in Firefox, quiet: the unsure note, never the stay hint",
-              ("fx_new_tab", "https://example.org/next") in CALLS and FX_HINT in hint_of(r)
-              and STAY_HINT not in hint_of(r), (CALLS, hint_of(r)))
+        check("follow in the same tab, quiet: it goes there, nothing else, no note",
+              CALLS == [("navigate", "f1", "https://example.org/next")] and not hint_of(r), (CALLS, hint_of(r)))
     finally:
         B.preview_follow, B.current_tab, B.fx_new_tab = real
     # every parameter of a capability is one its preview takes (open's preview without `screen`: INTERNAL for every
@@ -236,55 +180,6 @@ def follow_cases():
         missing = set(cap.params) - takes - ({"url"} if cap.name == "follow" else set())
         check(f"preview of {cap.name} takes every parameter", not missing, missing)
     check("open's preview takes screen", "screen" in inspect.signature(B.preview_open).parameters)
-
-
-def placing_cases():
-    # place_new_tab: the person goes with the new tab only without the quiet mode (real show_command on a made-up tree)
-    said = []
-    def make_tree():
-        win = {"id": 101, "type": "con", "app_id": "falken-browser.t1", "name": "t1", "nodes": [], "floating_nodes": [],
-               "focus": [], "pid": 1001}
-        return {"id": 1, "type": "root", "nodes": [{"id": 2, "type": "output", "name": "o", "nodes": [
-            {"id": 11, "type": "workspace", "name": "1", "nodes": [{"id": 50, "app_id": "foot", "nodes": [],
-                                                                     "focus": []}], "floating_nodes": [], "focus": [50]},
-            {"id": 12, "type": "workspace", "name": "2", "nodes": [], "floating_nodes": [], "focus": [],
-             "rect": {"width": 1280, "height": 752}},
-            {"id": 13, "type": "workspace", "name": "3", "nodes": [win], "floating_nodes": [], "focus": [101]}],
-            "focus": [11, 13, 12]}], "focus": [2]}
-    tree = make_tree()
-    workspaces = [{"name": "1", "focused": True, "visible": True}, {"name": "2", "focused": False, "visible": False},
-                  {"name": "3", "focused": False, "visible": True}]
-
-    def fake_run(cmd):
-        said.append(cmd)
-        if "move container to workspace number 2" in cmd:   # (sway moves it: the tree after)
-            ws = tree["nodes"][0]["nodes"]
-            ws[1]["nodes"].append(ws[2]["nodes"].pop())
-    saved = {k: getattr(B, k) for k in ("sway_get", "sway_ready", "sway_run", "show_tab")}
-    B.sway_ready = lambda: True
-    B.sway_get = lambda kind: tree if kind == "get_tree" else workspaces
-    B.sway_run = fake_run
-
-    def real_show_tab(tab, switch=True):
-        cmd = B.show_command(tree, workspaces, tab, switch)
-        if cmd:
-            said.append(cmd)
-    B.show_tab = real_show_tab
-    try:
-        ok = B.place_new_tab("t1", 1001, switch=False)
-        text = " ; ".join(said)
-        check("place_new_tab quiet: moved to workspace 2, never a workspace switch nor a focus",
-              ok and "move container to workspace number 2" in text and "workspace number 2;" not in text
-              and "focus" not in text, said)
-        said.clear()
-        tree.update(make_tree())
-        ok = B.place_new_tab("t1", 1001)
-        text = " ; ".join(said)
-        check("place_new_tab as always: the person goes to workspace 2 and the tab has the focus",
-              ok and "workspace number 2" in text and "[con_id=101] focus" in text, said)
-    finally:
-        for k, v in saved.items():
-            setattr(B, k, v)
 
 
 def app_run_cases():
@@ -341,17 +236,15 @@ if a[:2] == ["-t", "get_workspaces"]:
 
 def config_cases():
     cfg = open(os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "etc", "sway", "config")).read()
-    rules = [line for line in cfg.splitlines() if "(?i)cog" in line and not line.lstrip().startswith("#")]
-    check("sway's cog rule exists and no longer switches the person's workspace (WP2's change in etc/sway/config)",
-          bool(rules) and all("move container to workspace number 2" in r and ", workspace number 2" not in r
-                              for r in rules), rules)
+    rules = [line for line in cfg.splitlines() if line.startswith("for_window")]
+    check("no sway window rule switches the person's workspace", bool(rules)
+          and all(", workspace number" not in r for r in rules), rules)
 
 
 def main():
-    cog_cases()
-    firefox_cases()
+    open_cases()
+    tabs_cases()
     follow_cases()
-    placing_cases()
     app_run_cases()
     config_cases()
     print(f"{TOTAL[0] - len(FAILED)}/{TOTAL[0]} stay cases pass")

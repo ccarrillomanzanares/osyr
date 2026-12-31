@@ -1,0 +1,25 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_open",
+   "args": {
+    "target": "{u}"
+   }
+  },
+  {
+   "say": {
+    "en": "I opened the page in the browser.",
+    "es": "He abierto la página en el navegador.",
+    "fr": "J'ai ouvert la page dans le navigateur.",
+    "ca": "He obert la pàgina al navegador.",
+    "de": "Ich habe die Seite im Browser geöffnet.",
+    "it": "Ho aperto la pagina nel browser.",
+    "pt": "Abri a página no navegador."
+   }
+  }
+ ]
+]

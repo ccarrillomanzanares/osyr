@@ -57,14 +57,35 @@ li.sub:before{content:"– ";color:var(--dim)}
     <div class="changelog">
 
 <div class="ver-block">
-<h2>v0.76.1 — 2026-12-27</h2>
+<h2>v0.77.0 — 2026-12-31</h2>
 <p class="dl"><a href="/osyr/releases/">download</a> · system update: <code>osyr update image</code>, or a new install from the image</p>
+<h3>breaking</h3>
+<ul><li><b>The built-in browser is gone.</b> OSYR has one browser, <b>OSYR Browser</b>: "open the browser", Super+O, Super+T and links all go to it.</li>
+<li>The pages that were open or pinned in the built-in browser are <b>not carried over</b>: open them again. Its sign-ins are made again in OSYR Browser.</li>
+<li>Its tab bar is gone, with pinned and sleeping tabs; the browser has its own tabs. The keys <b>Super+Shift+O</b> and <b>Super+Shift+P</b> are gone.</li>
+<li><code>osyr browser engine</code> is gone, with its <code>firefox on|off</code> setting: the assistant now asks each time (below).</li>
+<li><code>osyr update other-browser now</code> and <code>rollback</code> are gone (the old words answer with where to look now): the browser is no longer downloaded from its maker. Its version is in <code>osyr update browser status</code>.</li>
+<li>The browser comes only with a system image update (<code>osyr update image</code>, or a new install), not with <code>osyr update code</code>: after a code-only update there is no browser until the image is updated.</li></ul>
+<h3>changes</h3>
+<ul><li>"Other browser" is now <b>OSYR Browser</b> ("Navegador OSYR"): OSYR's own build of Mozilla's Firefox ESR source (153.9.0), not associated with or endorsed by Mozilla. It is part of the system, there from the first start with no network, the same for every person, and it is updated with OSYR (<code>/update</code> in the chat). It opens the profile "Other browser" had (bookmarks, history, sign-ins, tabs, your extensions).</li>
+<li>The assistant works in your own tabs and <b>asks you first, each time</b>: before it reads a page, acts in it or sees your list of tabs, with the site's name, answered only with your keyboard. A yes counts for that request only. Every press or tick in a page is asked too.</li>
+<li>Sites that ask for your <b>personal digital certificate</b> work in OSYR Browser: the certificate stays in your password vault, the key never leaves it, and before it is used the browser asks you and then the vault does. The vault has to be open.</li>
+<li>The diagram editor (<code>osyr diagrams edit</code>) opens in a separate copy of OSYR Browser.</li>
+<li>"Firefox" said to the assistant means the browser, and the list of applications has one entry for it. It opens on desktop 2 and can be moved to any desktop.</li>
+<li>Its windows and tabs of last time now come back unless you turn that off in its settings.</li>
+<li>In a window of OSYR Browser, <b>Super+Left</b> and <b>Super+Right</b> show the tab before and after (round from the last to the first). Holding Super+Left or Super+Right no longer repeats, in any window.</li>
+<li>Extensions you add must be signed by Mozilla again; up to v0.76.0 an unsigned one could be loaded.</li>
+<li>When its version is more than 35 days old (before: 56), you are told at login, when you open it and in <code>osyr sys status</code>.</li>
+<li>Less protection in one point: this build has no Google key, so it does not warn about known phishing or malware sites or downloads (Google Safe Browsing), and web pages cannot find your location over the network.</li>
+<li>Reading a web page aloud (Super+R) is now slow: this computer's vision model reads a picture of the window, not the page's text; without that model the page is not read.</li></ul>
 <h3>fixes</h3>
-<ul><li>Privacy, installing with your files encrypted: in earlier versions something private could be written to the part of the disk that is not encrypted. It took a folder that did not exist yet when the copy began and was created during it: for example the cache of this computer's model, on a new USB stick, if you opened the chat while it was installing. All the private folders are now made and hidden from the copy before it starts.</li>
+<ul><li>When memory runs out, a page of OSYR Browser is closed before the assistant's model, as the order has always said. The browser was moving itself up that order as it started, so the model could be ended first; the same for the diagram editor's window.</li>
+<li>Security: reading a window aloud takes no picture of the screen while it must not be pictured (a password on show, a page of a site the vault filled).</li>
+<li>Privacy, installing with your files encrypted: in earlier versions something private could be written to the part of the disk that is not encrypted. It took a folder that did not exist yet when the copy began and was created during it: for example the cache of this computer's model, on a new USB stick, if you opened the chat while it was installing. All the private folders are now made and hidden from the copy before it starts.</li>
 <li>Installing from the USB stick could stop with "copy failed … No such file or directory" when a running service removed a temporary folder during the copy. This start's temporary files and system log are no longer copied; what running services keep changing (wifi, Bluetooth, scheduled tasks, the model's cache, OSYR's own state) is copied apart, again if a file changes meanwhile. The model's saved prompts are not copied: it makes them again.</li>
 <li>Private calls: when a call ends, after the 4 pictures have appeared, before the other side has proven its call card, the notice now says "The call with Ana ended before it was verified." Before, it could end like any other call, so someone showing a contact's name could hang up first and leave no warning. A lost connection says both things, and a proof that arrives damaged gives the warning that the other side could not prove who it is. No voice, video or keys were given in these cases, before or now. If you hang up yourself, the notice is the usual one.</li>
 <li>Questions: a key pressed just before a yes-or-no question and still held down (Enter above all) could answer it. The question now waits a little longer than the keyboard takes to start repeating a held key (0.35 seconds) before it takes keys. The questions of <code>osyr-diag</code> do the same.</li>
-<li>The browser, on a slow computer: opening or changing a page could take more than the 30 seconds the assistant waits, and it got no answer at all. The waits are now shorter: it says when the page has not come yet, and an action that could not finish in time is not started, and it says it was not done. A few rare waits (starting the second browser, the password vault filling a form) are not covered.</li></ul>
+<li>The browser, on a slow computer: opening or changing a page could take more than the 30 seconds the assistant waits, and it got no answer at all. The waits are now shorter: it says when the page has not come yet, and an action that could not finish in time is not started, and it says it was not done. A few rare waits (starting OSYR Browser, the password vault filling a form) are not covered.</li></ul>
 <h3>known issue</h3>
 <ul><li>A private call invitation received by mail and answered from the ring (<code>osyr call mailring on</code>) does not connect; this has been so since v0.62.0. Open the link in the mail in a browser instead. It will be fixed in a later version.</li></ul>
 </div>

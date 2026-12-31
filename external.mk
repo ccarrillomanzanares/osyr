@@ -44,23 +44,6 @@ define LLAMA_CPP_OSYR_CHECKPOINTS
 endef
 LLAMA_CPP_POST_PATCH_HOOKS += LLAMA_CPP_OSYR_CHECKPOINTS
 
-# cog for the Falken browser (docs/BROWSER-PLAN.md): --sandbox-ro-path shows the web process, always in
-# bubblewrap with the WPE 2.0 API, the folder of the browser's link, read-only ($XDG_RUNTIME_DIR/falken/
-# browser-link, one socket that the web extension connects to). 0002 and 0003 (19 Dec 2026): the window's title and
-# address; a window a page's script opens (a sign-in popup) is a view of its own, related to its opener, on top in
-# the same window, instead of loading in place (docs/BROWSER-PLAN.md). 0004: --client-certificate-helper asks OSYR's
-# vault when a site asks for a TLS client certificate (docs/PASSWORDS-PLAN.md, section 6). 0005: the tab bar's file and
-# the tab keys, and what keeps a tab awake; 0006: Ctrl+T, the address prompt for a new tab; 0007: the launcher says when a
-# tab holds a certificate yes (docs/BROWSER-PLAN.md section 14). 0008 to 0010 (20 Dec 2026, docs/BROWSER-PLAN.md section
-# 15): text selected with the mouse (the held buttons in pointer events), the desktop's clipboard (paste, copy, a
-# picture), a page's file chooser (osyr-file-pick). The patches live with the extension's package, applied in order. (A cog built before a patch was added needs 'make cog-dirclean'.)
-define COG_FALKEN_SANDBOX_PATH
-	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/package/falken-browser-ext/cog \*.patch
-endef
-ifeq ($(BR2_PACKAGE_FALKEN_BROWSER_EXT),y)
-COG_POST_PATCH_HOOKS += COG_FALKEN_SANDBOX_PATH
-endif
-
 # wmenu (osyr-menu: Super+D, Super+O, the browser's Ctrl+L): ignore keys until a keymap comes instead of crashing
 # when the keyboard that started it is gone (board/osyr/patches/wmenu, 19 Dec 2026); and the editing keys of every window
 # (0002, 25 Dec 2026: an image built before it needs 'make wmenu-dirclean').
@@ -85,15 +68,6 @@ define FOOT_OSYR_URL_LABELS
 	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/foot \*.patch
 endef
 FOOT_POST_PATCH_HOOKS += FOOT_OSYR_URL_LABELS
-
-# WPEBackend-fdo (the browser engine's display, inside cog): create the object Mesa asks for with
-# get_surface_feedback; without it a web process used again after a cross-site navigation was cut from the display
-# and the tab showed no new page (board/osyr/patches/wpebackend-fdo, docs/BROWSER-PLAN.md section 12, 20 Dec 2026).
-# (An image built before this needs 'make wpebackend-fdo-dirclean'.)
-define WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK
-	$(APPLY_PATCHES) $(@D) $(BR2_EXTERNAL_OSYR_PATH)/board/osyr/patches/wpebackend-fdo \*.patch
-endef
-WPEBACKEND_FDO_POST_PATCH_HOOKS += WPEBACKEND_FDO_OSYR_SURFACE_FEEDBACK
 
 # SQLite with full-text search (FTS5) for osyr files search (docs/DOCSEARCH-PLAN.md): Buildroot only
 # offers FTS3. About 200 KB more in libsqlite3. (An image built before this needs 'make sqlite-dirclean'.)

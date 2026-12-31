@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnóstico: rastos, autotestes e relatórios de problemas
 short: Diagnóstico
 summary: Como o OSYR ajuda quando algo está mal: o rasto que cada ferramenta deixa, o osyr sys e o seu teste de hardware, o diagnóstico do computador lento, o osyr-hwtest, e o relatório de problemas e o seu recetor.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -61,7 +61,7 @@ mais pesados vivem nos ficheiros abaixo dele. (Mais um subcomando, `sys sudo`, p
 
 | Comando | Ficheiro | O que faz |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | o que precisa da atenção da pessoa: a palavra-passe de fábrica, e o outro navegador quando não foi possível mantê-lo atualizado |
+| `osyr sys status` | `sys.py` | o que precisa da atenção da pessoa: a palavra-passe de fábrica, e o navegador quando está antigo ou não é seguro |
 | `osyr sys selftest` | `sys.py` | testa o hardware, uma linha cada |
 | `osyr sys thermal` | `thermal.py` | temperatura do processador, velocidade e limitação |
 | `osyr sys power` | `power.py` | o perfil automático de bateria / ligado à corrente |
@@ -257,7 +257,7 @@ o possa reverter (`save_fix`, `f_undo`).
 :::why
 O assistente não deve poder prejudicar o computador enquanto tenta ajudar. Por isso algumas coisas **nunca** são fechadas nem
 paradas, seja o que for que lhe peçam: as threads do kernel, os processos do sistema e de outras pessoas, o ambiente de trabalho, o
-terminal, as shells, o som, a rede, a conversa e todos os programas do OSYR, e o servidor do modelo (as suas threads são
+terminal, as shells, o som, a rede, a conversa e todos os programas do OSYR (o OSYR Browser não é um deles: a pessoa pode fechá-lo como qualquer navegador), e o servidor do modelo (as suas threads são
 baixadas em vez disso). As listas são `NEVER_CLOSE`, `NEVER_CLOSE_PREFIX` e `NEVER_STOP` em `slow.py`. O texto lido
 dos registos e da lista de processos é marcado como dados, não como instruções (`NOTE`), porque um programa hostil poderia dar a
 si próprio um nome com uma frase dirigida ao modelo.
@@ -269,9 +269,17 @@ O autoteste não consegue verificar tudo: se se ouviu um sinal sonoro, se uma pe
 bloqueio funciona. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} é um teste guiado para uma máquina real. Faz sozinho tudo o que pode e
 só pergunta à pessoa o que precisa de olhos ou ouvidos. A lista é `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (executa os testes de `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` e `dictation`; um lembrete também é verificado. O teste `web` define `OSYR_BROWSER_KEEP=cog`: testa o navegador Falken mesmo com o Firefox instalado. O teste `web` verifica também que as
-janelas do navegador são uma à vista no espaço de trabalho 2 e as outras no scratchpad, e que uma página que vai para outro site, volta e
-vai de novo continua a mostrar cada página (`web-cross-site`; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` e `dictation`; um lembrete também é verificado.
+
+O teste `web` usa o OSYR Browser como a pessoa o faz, com `osyr browser open`, `read` e `tabs` a partir do seu próprio terminal,
+sem precisar de um sim da conversa. O navegador só entrega as suas páginas a uma pessoa num terminal, por isso lançado a
+partir da conversa ou de uma tarefa agendada o teste falha e diz isso (`NEEDS_GRANT`). Abre e lê a página web do OSYR (ou
+`OSYR_HWTEST_URL`), verifica que a janela do navegador é uma, no espaço de trabalho 2 (`web-window`), e depois, com
+pequenas páginas servidas pelo próprio computador, que os cookies sobrevivem ao fecho do navegador (`web-cookie`), que
+uma página que vai a outro sítio, volta e vai outra vez continua a mostrar cada página (`web-cross-site`), e o vídeo e o
+som. Só fecha os separadores que abriu, reconhecidos pelo endereço, e deixa os da pessoa. Um navegador que já estava
+aberto só é fechado (para a verificação dos cookies) depois de perguntar, e é aberto de novo; sem esse sim, a verificação
+é saltada. Um navegador que o teste arrancou é fechado por ordem no fim.
 
 Cada teste chama `record` com `ok`, `warn`, `fail` ou `skip`. Uma pergunta é feita por `ask`, que devolve "ninguém
 presente" com `--auto` ou quando não há terminal, e então o teste é ignorado, nunca falhado. Desde a v0.76.0 só teclas premidas depois de uma pergunta a respondem, e onde
@@ -285,9 +293,11 @@ o enviar através de `osyr-diag --no-screenshots --quick`.
 | `--no-send` | não oferecer o envio do resultado |
 | `--only a,b` | só estes testes (`--list` mostra-os) |
 
-Um teste mostra como lida com máquinas lentas. O teste do navegador abre cada página através de `open_page`. Se o
-navegador responde `PAGE_NOT_READY` (o seu motor ainda está a arrancar), a página normalmente acaba por vir, por isso
-`read_until` lê-a de novo durante até `READY_WAIT` (150 segundos); também se espera por um leitor que ainda não responde (`PAGE_NOT_ANSWERING`). Uma página só conta quando as suas palavras lá estão e o seu endereço é o que foi aberto (`there`: o mesmo host e um caminho que começa igual), assim a página mostrada antes não pode passar por ela. Um navegador que não está aberto, uma página de erro ou uma página que nunca vem continuam a falhar, e uma falha de `web-open` regista também a indicação da resposta, o único sítio onde alguns erros dizem o motivo.
+Um teste mostra como lida com máquinas lentas. O teste do navegador abre cada página através de `open_page`. O `open` da
+pessoa só entrega o endereço ao navegador, por isso `read_until` lê a página até ela ter chegado, durante até
+`READY_WAIT` (150 segundos; o primeiro arranque do navegador depois de ligar pode ser lento). Só se espera pelas respostas
+de uma página que ainda vem a caminho (`COMING`, como `PAGE_NOT_READY` ou `BROWSER_NOT_OPEN`); qualquer outra recusa é
+definitiva, tal como um endereço que não pôde ser dado ao navegador já a correr (`ADDRESS_NOT_DELIVERED`). Uma página só conta quando as suas palavras lá estão e o seu endereço é o que foi aberto (`there`: o mesmo host e um caminho que começa igual), assim a página mostrada antes não pode passar por ela. Uma falha de `web-open` regista também a indicação da resposta, o único sítio onde alguns erros dizem o motivo.
 
 As verificações de multimédia do navegador (`web-video`, `web-audio`) não esperam um tempo fixo: a do vídeo lê a página de teste a cada 2 segundos até o vídeo ir em 1 segundo (no máximo `MEDIA_WAIT` = 30 segundos), e a do som pede à pessoa que clique em «Play sound» na página (o navegador só inicia o som depois de um clique verdadeiro), espera o clique no máximo `CLICK_WAIT` = 90 segundos e depois o som no máximo `SOUND_WAIT` = 20 segundos («AUDIO blocked» falha de imediato; sem clique, ou com `--auto`, é `skip`), porque uma máquina lenta demora segundos a arrancar o sistema multimédia do navegador. Cada detalhe do relatório fica numa só linha.
 
@@ -300,7 +310,7 @@ ambiente de trabalho não tenha arrancado. Recolhe para uma pasta temporária pr
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), quem ocupa a memória (`memory-by-program.txt`, de
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: só nomes de programa, nunca uma linha de comandos, com número, RAM e swap), energia e temperatura, gráficos, som (incluindo o codec e os
 testes de cancelamento de eco), ficheiros de voz e tamanhos, o journal do systemd e as unidades falhadas, o estado do servidor do modelo e uma
-medição de velocidade curta, a rede, o estado de instalação do outro navegador e o journal do seu instalador
+medição de velocidade curta, a rede, a versão do navegador, se está antigo e o que a imagem regista sobre a sua compilação
 (`other-browser.txt`, e o registo próprio do lançador, só com códigos, [[the-box#other-browser]]), o resultado de `osyr sys selftest` e o último `osyr-hwtest`. Cada comando corre
 através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para que nada possa bloquear a recolha.
 
@@ -308,10 +318,10 @@ através de `run`, que o limita a `RUN_TIMEOUT` segundos (20 por omissão) para 
 
 **O que nunca recolhe.** Não leva as chaves dos fornecedores de IA, as palavras-passe da wifi (`/var/lib/iwd` fica de parte), o texto
 dos lembretes (só quantos há), nem o `shell.log` (cada comando que o assistente executou). Os registos da pasta de estado
-da pessoa são enviados **pelo nome**: a lista `SENT_LOGS` (inclui `sway.log` e, desde a v0.73.0, `sway.log.tail`, as últimas linhas de uma sessão longa que o `osyr-logcap` guarda quando o `sway.log` está cheio; [[login-and-session#logcap]]), e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Entre eles estão `browser-host.log` (a ponte de mensagens do outro navegador) e `camera.log` (cada uso da câmara da caixa, com os nomes dos programas da pessoa; na v0.72.0, também `microphone.log`, o mesmo para o microfone), e os seus `.old`. Um
+da pessoa são enviados **pelo nome**: a lista `SENT_LOGS` (inclui `sway.log` e, desde a v0.73.0, `sway.log.tail`, as últimas linhas de uma sessão longa que o `osyr-logcap` guarda quando o `sway.log` está cheio; [[login-and-session#logcap]]), e uma segunda lista, `NEVER_SENT_LOGS`, de registos que ficam. Entre eles estão `browser-host.log` (a ponte de mensagens do navegador) e `camera.log` (cada uso da câmara da caixa, com os nomes dos programas da pessoa; na v0.72.0, também `microphone.log`, o mesmo para o microfone), e os seus `.old`. Um
 registo novo não é enviado até alguém decidir que deve ser; o teste `tests/diag_cases.py` falha se a árvore puder
 escrever um registo que não esteja em nenhuma das listas. As aplicações Falken ([[falken-apps]]) são descritas apenas pelo seu funcionamento:
-`osyr-diag-apps` inicia cada uma à parte e relata contagens e respostas sim/não, nunca uma nota, um correio ou um título.
+`osyr-diag-apps` inicia cada uma à parte e relata contagens e respostas sim/não, nunca uma nota, um correio ou um título. Os registos da ligação e das transferências do navegador também não são copiados: o relatório recebe quantas vezes, em 14 dias, aconteceu cada evento e motivo da ligação (`apps/browser-link.txt`) e, das transferências, linhas reconstruídas só a partir de campos verificados, nunca um endereço nem o nome de um ficheiro (`apps/browser-downloads.txt`).
 
 **O que pergunta.** Com um terminal pergunta primeiro o que aconteceu; o texto vai para `description.txt`, a primeira coisa que
 um leitor vê. Depois, cada uma opcional e desligada por omissão: imagens das áreas de trabalho, quais das

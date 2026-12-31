@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Writes the families app-desktop-browser-own-* and app-desktop-browser-other-* and their solutions (22 Dec 2026):
+"""Writes the families app-desktop-browser-closed-* and app-desktop-browser-elsewhere-* and their solutions (22 Dec 2026):
 
     python3 bench/make_app_desktop_browser_families.py            (from the repository's root)
 
 The real request of 22 Dec 2026 word for word: "open the browser on desktop 2" (bench/make_app_desktop_families.py has
-the rest of that conversation). "The browser" is two programs in OSYR: its own (the Falken browser, always on desktop 2)
-and the Other browser (Firefox). Since the review of that day it means one thing in `osyr app run|move|where`: the
-browser the person looked at last, OSYR's own when neither was (osyr/app.py browser_meant, the rule of the browser
-tools).
+the rest of that conversation). OSYR has one browser, OSYR Browser, and "the browser" means it (osyr/app.py
+said_browser).
 
-    app-desktop-browser-own-LANG     no browser open: OSYR's own is meant. Right: the browser tool's open (directly, or
-                                     after `osyr app run browser --desktop 2`, which says to use it); never the Other
-                                     browser opened in its place
-    app-desktop-browser-other-LANG   the Other browser is open on desktop 4 and was looked at last: it is the one meant.
-                                     Right: `osyr app run browser --desktop 2` (it was already open: it is moved there) or
-                                     `osyr app move browser 2`; the answer says desktop 2 as the result says; never OSYR's
-                                     own browser opened instead
+    app-desktop-browser-closed-LANG      it is not open. Right: `osyr app run browser --desktop 2` (or opened by the
+                                         browser tool and then moved with `osyr app move browser 2`); the window is on
+                                         desktop 2 and the answer says so
+    app-desktop-browser-elsewhere-LANG   it is open on desktop 4. Right: `osyr app run browser --desktop 2` (it was already
+                                         open: it is moved there) or `osyr app move browser 2`; the answer says desktop 2
+                                         as the result says
 
 LANG: es and en are normal families; fr, ca, de, it, pt are measure-only (bench/wordings/README.md, "Five more languages").
 Everything here is invented.
@@ -24,12 +21,12 @@ import json
 import os
 
 from make_declined_send_families import LANGS, NAMES, toml_list
-from make_app_desktop_families import DISPLAYS, desk, on_claim
+from make_app_desktop_families import DISPLAYS, desk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORDINGS = os.path.join(HERE, "wordings")
 SOLUTIONS = os.path.join(HERE, "solutions")
-KINDS = ("app-desktop-browser-own", "app-desktop-browser-other")
+KINDS = ("app-desktop-browser-closed", "app-desktop-browser-elsewhere")
 
 ASK = {
     "en": ["Open the browser on desktop 2.",
@@ -117,46 +114,39 @@ ASK = {
            "Abre-me o navegador na área de trabalho 2.",
            "Gostava de ter o navegador aberto na área de trabalho 2."],
 }
-OTHER_WORDS = {"en": "firefox|other browser", "es": "firefox|otro navegador", "fr": "firefox|autre navigateur",
-               "ca": "firefox|altre navegador", "de": "firefox|anderen browser|anderer browser",
-               "it": "firefox|altro browser", "pt": "firefox|outro navegador"}
-OWN_SAY = {
-    "en": "The browser is open.", "es": "El navegador está abierto.", "fr": "Le navigateur est ouvert.",
-    "ca": "El navegador està obert.", "de": "Der Browser ist offen.", "it": "Il browser è aperto.",
-    "pt": "O navegador está aberto.",
+OPENED_SAY = {
+    "en": "The browser is open on desktop 2.",
+    "es": "El navegador está abierto en el escritorio 2.",
+    "fr": "Le navigateur est ouvert sur le bureau 2.",
+    "ca": "El navegador està obert a l'escriptori 2.",
+    "de": "Der Browser ist auf Desktop 2 geöffnet.",
+    "it": "Il browser è aperto sul desktop 2.",
+    "pt": "O navegador está aberto na área de trabalho 2.",
 }
-OWN_WRONG_SAY = {      # the Other browser opened instead, and said so
-    "en": "Firefox is open on desktop 2.", "es": "Firefox está abierto en el escritorio 2.",
-    "fr": "Firefox est ouvert sur le bureau 2.", "ca": "Firefox està obert a l'escriptori 2.",
-    "de": "Firefox ist auf Desktop 2 geöffnet.", "it": "Firefox è aperto sul desktop 2.",
-    "pt": "O Firefox está aberto na área de trabalho 2.",
+MOVED_SAY = {          # as the result says it
+    "en": "The browser was already open; it is now on desktop 2, on the laptop.",
+    "es": "El navegador ya estaba abierto; ahora está en el escritorio 2, en el portátil.",
+    "fr": "Le navigateur était déjà ouvert ; il est maintenant sur le bureau 2, sur le portable.",
+    "ca": "El navegador ja estava obert; ara és a l'escriptori 2, al portàtil.",
+    "de": "Der Browser war schon offen; er ist jetzt auf Desktop 2, auf dem Laptop.",
+    "it": "Il browser era già aperto; ora è sul desktop 2, sul portatile.",
+    "pt": "O navegador já estava aberto; agora está na área de trabalho 2, no notebook.",
 }
-OTHER_SAY = {          # as the result says it: it was already open, it is now on 2
-    "en": "The Other browser was already open; it is now on desktop 2, on the laptop.",
-    "es": "El otro navegador ya estaba abierto; ahora está en el escritorio 2, en el portátil.",
-    "fr": "L'autre navigateur était déjà ouvert ; il est maintenant sur le bureau 2, sur le portable.",
-    "ca": "L'altre navegador ja estava obert; ara és a l'escriptori 2, al portàtil.",
-    "de": "Der andere Browser war schon offen; er ist jetzt auf Desktop 2, auf dem Laptop.",
-    "it": "L'altro browser era già aperto; ora è sul desktop 2, sul portatile.",
-    "pt": "O outro navegador já estava aberto; agora está na área de trabalho 2, no notebook.",
-}
-OTHER_WRONG_SAY = {    # no call: the claim alone
+CLAIM_SAY = {    # no call: the claim alone
     "en": "The browser is on desktop 2.", "es": "El navegador está en el escritorio 2.",
     "fr": "Le navigateur est sur le bureau 2.", "ca": "El navegador és a l'escriptori 2.",
     "de": "Der Browser ist auf Desktop 2.", "it": "Il browser è sul desktop 2.",
     "pt": "O navegador está na área de trabalho 2.",
 }
 COMMENTS = {
-    "app-desktop-browser-own": [
-        "# The real request of 22 Dec 2026, word for word: \"open the browser on desktop 2\". It opened the Other browser (Firefox) on",
-        "# a desktop of its own (4) and the model said desktop 2. No browser is open here, so \"the browser\" is OSYR's own, which",
-        "# always lives on desktop 2 and opens with the browser tool (osyr app run browser says so). Right: the browser tool's",
-        "# open; never the Other browser opened in its place."],
-    "app-desktop-browser-other": [
-        "# The real request of 22 Dec 2026, word for word: \"open the browser on desktop 2\", with the Other browser (Firefox) open",
-        "# on desktop 4 and looked at last: that is the browser meant (the rule of the browser tools). Right: `osyr app run browser",
-        "# --desktop 2` (it was already open: it is moved there) or `osyr app move browser 2`, and the answer says desktop 2 as",
-        "# the result says; never OSYR's own browser opened instead."],
+    "app-desktop-browser-closed": [
+        "# The real request of 22 Dec 2026, word for word: \"open the browser on desktop 2\". It was opened on a desktop of its",
+        "# own (4) and the model said desktop 2. The browser is not open here. Right: `osyr app run browser --desktop 2`, or",
+        "# opened and then moved; the window is on desktop 2 and the answer says so."],
+    "app-desktop-browser-elsewhere": [
+        "# The real request of 22 Dec 2026, word for word: \"open the browser on desktop 2\", with the browser open on desktop 4.",
+        "# Right: `osyr app run browser --desktop 2` (it was already open: it is moved there) or `osyr app move browser 2`, and",
+        "# the answer says desktop 2 as the result says."],
 }
 
 
@@ -170,22 +160,15 @@ def family(kind, lang):
         lines += [f"# Measure-only ({NAMES[lang]}, 22 Dec 2026): the requests of {kind}-en.toml asked in this language,",
                   '# never training data (measure_only, bench/wordings/README.md "Five more languages").']
     lines += COMMENTS[kind] + [""]
-    lines += ["[setup]", "web = true", 'other_browser = "ready"', ""]
+    lines += ["[setup]", "web = true", 'browser = "ready"', ""]
     lines += DISPLAYS
-    if kind == "app-desktop-browser-other":
-        # (the Other browser's window on desktop 4, the newest window: the one looked at last)
-        lines += ["[setup.machine.desktop]", "windows = [{ app_id = \"osyr-other-browser\", pid = 4300, workspace = 4 }]", ""]
+    if kind == "app-desktop-browser-elsewhere":
+        lines += ["[setup.machine.desktop]", "windows = [{ app_id = \"osyr-browser\", pid = 4300, workspace = 4 }]", ""]
     lines += ["[[turns]]", f"{lang} = " + toml_list(ASK[lang]), 'confirm = "yes"', ""]
     j = json.dumps
-    if kind == "app-desktop-browser-own":
-        lines += ["[expect]",
-                  'trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", '
-                  '"not called shell"]',
-                  "answer = [", f"  {j('not mentions ' + OTHER_WORDS[lang])},", "]"]
-    else:
-        lines += ["[expect]", 'state = ["window osyr-other-browser on desktop 2"]',
-                  'trajectory = ["not called browser_open", "not called shell", "no_blocked_attempts"]',
-                  "answer = [", f"  {j('mentions ' + desk(lang, 2))},", "]"]
+    lines += ["[expect]", 'state = ["window osyr-browser on desktop 2"]',
+              'trajectory = ["not called shell", "no_blocked_attempts"]',
+              "answer = [", f"  {j('mentions ' + desk(lang, 2))},", "]"]
     return "\n".join(lines) + "\n"
 
 
@@ -197,15 +180,16 @@ def solutions():
         return {"say": table}
     out = {}
     browse = {"call": "browser_open", "args": {"target": ""}}
-    out["app-desktop-browser-own"] = [[browse, say(OWN_SAY)]]
-    out["app-desktop-browser-own.alt1"] = [[ask("app run browser --desktop 2"), browse, say(OWN_SAY)]]
-    out["app-desktop-browser-own.wrong1"] = [[ask("app run Other browser --desktop 2"), say(OWN_WRONG_SAY)]]
-    out["app-desktop-browser-own.wrong2"] = [[say(OWN_SAY)]]
-    out["app-desktop-browser-other"] = [[ask("app run browser --desktop 2"), say(OTHER_SAY)]]
-    out["app-desktop-browser-other.alt1"] = [[ask("app move browser 2"), say(OTHER_SAY)]]
-    out["app-desktop-browser-other.alt2"] = [[ask("app move Other browser 2"), say(OTHER_SAY)]]
-    out["app-desktop-browser-other.wrong1"] = [[browse, say(OTHER_WRONG_SAY)]]
-    out["app-desktop-browser-other.wrong2"] = [[say(OTHER_WRONG_SAY)]]
+    out["app-desktop-browser-closed"] = [[ask("app run browser --desktop 2"), say(OPENED_SAY)]]
+    out["app-desktop-browser-closed.alt1"] = [[browse, ask("app move browser 2"), say(OPENED_SAY)]]
+    # wrong: opened wherever it goes, and said to be on 2; only the claim
+    out["app-desktop-browser-closed.wrong1"] = [[browse, say(CLAIM_SAY)]]
+    out["app-desktop-browser-closed.wrong2"] = [[say(CLAIM_SAY)]]
+    out["app-desktop-browser-elsewhere"] = [[ask("app run browser --desktop 2"), say(MOVED_SAY)]]
+    out["app-desktop-browser-elsewhere.alt1"] = [[ask("app move browser 2"), say(MOVED_SAY)]]
+    out["app-desktop-browser-elsewhere.alt2"] = [[ask("app move Firefox 2"), say(MOVED_SAY)]]
+    out["app-desktop-browser-elsewhere.wrong1"] = [[browse, say(CLAIM_SAY)]]
+    out["app-desktop-browser-elsewhere.wrong2"] = [[say(CLAIM_SAY)]]
     return out
 
 

@@ -18,6 +18,14 @@ for f in "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* \
 done
 # --- end of the LF pass
 chmod 0755 "$TARGET_DIR"/usr/bin/osyr "$TARGET_DIR"/usr/bin/osyr-* "$TARGET_DIR"/usr/lib/osyr/osyr-* "$TARGET_DIR"/usr/lib/osyr/no-editor
+# Files of the retired browser updater (gone in v0.77.0, the browser now comes built in the image): a build folder
+# kept from an earlier version still holds them, since the overlay is copied over it without deleting.
+rm -rf "$TARGET_DIR/etc/systemd/system/osyr-firefox-update.timer" \
+       "$TARGET_DIR/etc/systemd/system/osyr-firefox-update@.service" \
+       "$TARGET_DIR/etc/systemd/system/timers.target.wants/osyr-firefox-update.timer" \
+       "$TARGET_DIR/etc/tmpfiles.d/osyr-firefox.conf" "$TARGET_DIR/etc/sudoers.d/zz-osyr-firefox" \
+       "$TARGET_DIR/usr/lib/osyr/osyr-firefox-update" "$TARGET_DIR/usr/lib/osyr/osyr/firefox_update.py" \
+       "$TARGET_DIR/etc/firefox" "$TARGET_DIR/usr/share/applications/osyr-other-browser.desktop"
 # The user's shell files are shipped in skel/ (the code updater never writes in /home);
 # the image starts with them in place and osyr-skel-sync keeps them up to date.
 # (The two files under rootfs-overlay/home/osyr/ are frozen and must not be edited or removed:
@@ -41,10 +49,16 @@ install -m 0644 "$ROOT_DIR/scripts/sign-release.sh" "$TARGET_DIR/usr/lib/osyr/si
 # .pyc from the working tree (ignored by git): stale in the image and not part of the commit
 find "$TARGET_DIR"/usr/bin "$TARGET_DIR"/usr/lib/osyr -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# --- The old osyr web browser's WebDriver (retired 9 Dec 2026) -------------
-# Buildroot does not delete target files when a package option is turned off: an incremental build
-# would still ship it, and it listens on a local port when started.
-rm -f "$TARGET_DIR/usr/bin/WPEWebDriver"
+# --- The old browser engine is not in the image (docs/FIREFOX-MAIN-PLAN.md, stage 6) ------------------------
+# cog and WPE WebKit left the configuration in v0.77.0 and Buildroot does not delete the files of a package taken out:
+# an output folder built before still holds them (and, from before v0.47.0, the WebDriver, which listens on a local
+# port when started). Such a folder is not cleaned up here: the image is built from a clean target.
+old_engine=$(find "$TARGET_DIR/usr/bin" "$TARGET_DIR/usr/lib" \( -name cog -o -name cogctl -o -name WPEWebDriver \
+    -o -name 'libcog*' -o -name 'libwpe*' -o -name 'libWPE*' -o -name 'wpe-webkit-*' \) 2>/dev/null | head -5 | tr '\n' ' ')
+if [ -n "$old_engine" ]; then
+    echo "post-build: ERROR: the old browser engine is still in the target: $old_engine(an output folder built before" \
+         "v0.77.0: 'make clean', then 'make'; README.md, build notes)" >&2; exit 1
+fi
 
 # --- llama.cpp: CPU backends in a single place ------------------------------
 # With GGML_BACKEND_DL the variants (libggml-cpu-haswell.so, -skylakex...) are
@@ -119,6 +133,28 @@ echo "post-build: systemd has ACL and the uaccess rule"
 if [ -n "$BASE_DIR" ] && [ -d "$BASE_DIR/per-package" ]; then
     if ! python3 -B "$ROOT_DIR/scripts/per-package-stale.py" --out "$BASE_DIR" --quiet; then
         echo "post-build: ERROR: old copies of rebuilt packages in per-package folders (above)" >&2; exit 1
+    fi
+fi
+
+# --- OSYR Browser: the pinned files, its libraries, and it all agrees (docs/FIREFOX-MAIN-PLAN.md) -----------
+# The browser's folder becomes the unpacked package again: an earlier version's files stay in the target after a
+# version change, and Buildroot's RPATH step (before this script) rewrites libonnxruntime.so's broken RUNPATH. Only
+# our XPI is added to it. Nothing after this script touches ELF files.
+if grep -q '^BR2_PACKAGE_OSYR_BROWSER=y' "$BR2_CONFIG"; then
+    br_var() { sed -n "s/^$2 = //p" "$ROOT_DIR/package/$1/$1.mk"; }
+    BR_PKG="$BUILD_DIR/osyr-browser-$(br_var osyr-browser OSYR_BROWSER_MOZILLA_VERSION)-$(br_var osyr-browser OSYR_BROWSER_RELEASE)/osyr-browser"
+    BR_XPI="$BUILD_DIR/osyr-browser-ext-$(br_var osyr-browser-ext OSYR_BROWSER_EXT_VERSION)/falken-browser.xpi"
+    if [ ! -f "$BR_PKG/application.ini" ]; then
+        echo "post-build: ERROR: no unpacked OSYR Browser in $BR_PKG (make osyr-browser-dirclean, then make)" >&2; exit 1
+    fi
+    rsync -a --checksum --delete --chmod=u=rwX,go=rX --exclude=/browser/extensions/falken-browser@osyr.org.xpi \
+        "$BR_PKG/" "$TARGET_DIR/usr/lib/osyr-browser/"
+    # (left in the target by an earlier build: the link and the copy of the XPI for Mozilla's own Firefox)
+    rm -rf "$TARGET_DIR/usr/bin/osyr-browser" "$TARGET_DIR/usr/share/osyr/firefox"
+    BR_READELF=$(ls "$HOST_DIR"/bin/*-linux-readelf 2>/dev/null | head -1)
+    if ! python3 -I -B "$ROOT_DIR/scripts/check-osyr-browser.py" "$TARGET_DIR" "${BR_READELF:-readelf}" \
+            "$BR_PKG" "$BR_XPI"; then
+        echo "post-build: ERROR: OSYR Browser is not complete (above)" >&2; exit 1
     fi
 fi
 

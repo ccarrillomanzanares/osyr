@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-private-state
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr-getty
 pieces: [boot-and-slots, install-and-first-start, login-and-session, model-server]
-commit: 1bdfbf54
+commit: 981e7eb9
 ---
 
 This journey follows one start of the computer, from the power button to the login screen. There are two cases, and the

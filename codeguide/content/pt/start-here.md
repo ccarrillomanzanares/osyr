@@ -2,7 +2,7 @@
 id: start-here
 title: Comece aqui: o OSYR numa página
 summary: De que é feito o OSYR, como as peças assentam umas nas outras, onde está cada uma no repositório e como ler o resto deste guia.
-commit: af94d714
+commit: c938481d
 ---
 
 ## O que é o OSYR {#what}
@@ -50,7 +50,7 @@ Por palavras, a partir de baixo:
   código fixo decide se isso pode correr ou se tem de lhe perguntar primeiro, e o resultado volta ao modelo
   ([[assistant]], [[guards]]). O próprio modelo corre num servidor separado, atrás de uma guarda ([[model-server]]).
 - **O que usa** fica por cima: o ambiente de trabalho [[glossary#sway|sway]], as aplicações Falken (Notas, Agenda,
-  Correio, o navegador...), a voz
+  Correio...), o navegador web (OSYR Browser, a compilação própria do OSYR do código do Firefox), a voz
   (também a partir de qualquer janela, [[voice-anywhere]]), as chamadas, a sincronização e os muitos comandos do dia a dia. Os programas que o
   OSYR não inclui vão para um contentor, a caixa ([[the-box]]).
 - **Entre versões**, uma tarefa agendada no servidor de construção revê todos os pacotes da imagem e, nas noites de domingo,
@@ -79,6 +79,7 @@ Vêm de `docs/ARCHITECTURE.md`. Quando um código parece estranho, costuma haver
 | --- | --- |
 | `configs/osyr_x86_64_defconfig` | a lista do Buildroot do que entra na imagem |
 | `package/` | os nossos pacotes do Buildroot: programas que o Buildroot não tem (greetd, llama-cpp-asr, os auxiliares de chamadas...) |
+| `browser-build/` | a receita que compila o OSYR Browser a partir do código do Firefox, à parte do Buildroot |
 | `board/osyr/` | as definições do kernel, o GRUB, a disposição do disco e os scripts executados depois da construção |
 | `board/osyr/rootfs-overlay/` | **tudo o que o OSYR acrescenta ao sistema**: o comando `osyr`, o assistente, os serviços, as definições |
 | `board/osyr/rootfs-overlay/usr/lib/osyr/osyr/` | o pacote Python por trás do comando `osyr`; a maior parte da lógica está aqui |

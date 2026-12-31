@@ -585,7 +585,7 @@ def view_item(pid):
 
 
 def browser_pid():
-    """The process of the other browser that runs for this person, as its launcher looks for it, or None."""
+    """The process of the browser that runs for this person, as its launcher looks for it, or None."""
     try:
         from . import other_browser
         return other_browser.running_pid(front.PROC)
@@ -1546,7 +1546,7 @@ def turn(on, paused, said, drop=False):
 
 
 def on(args=None):
-    return turn(True, False, "On: at login, your terminals (in their folders), the assistant's windows and Firefox open "
+    return turn(True, False, "On: at login, your terminals (in their folders), the assistant's windows and the browser open "
                              "again where they were.", drop=True)
 
 
@@ -1596,7 +1596,7 @@ def status(args=None):
         lines.append("(Its settings file cannot be used, so it is off: osyr ui restore on, or off, writes it again.)")
     if code in (None, "MISSING"):
         lines.append(f"Kept: {kinds['terminal']} terminals, {kinds['view']} windows of the assistant's applications and "
-                     f"{kinds['browser']} of Firefox.")
+                     f"{kinds['browser']} of the browser.")
     else:
         lines.append(WHY_NOT_USED.get(code, "What is kept cannot be used; the next change is recorded again."))
     if left:

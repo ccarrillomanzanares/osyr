@@ -3,7 +3,7 @@ id: diagnostics
 title: Diagnose: Spuren, Selbsttests und Problemberichte
 short: Diagnose
 summary: Wie OSYR hilft, wenn etwas nicht stimmt: die Spur, die jedes Werkzeug hinterlässt, osyr sys und sein Hardware-Test, die Diagnose für einen langsamen Computer, osyr-hwtest sowie der Problembericht und sein Empfänger.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -61,7 +61,7 @@ schwereren liegen in den Dateien darunter. (Ein weiterer Unterbefehl, `sys sudo`
 
 | Befehl | Datei | Was er tut |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | was die Aufmerksamkeit der Person braucht: das Werkspasswort und der andere Browser, wenn er nicht aktuell gehalten werden konnte |
+| `osyr sys status` | `sys.py` | was die Aufmerksamkeit der Person braucht: das Werkspasswort und der Browser, wenn er veraltet oder nicht sicher ist |
 | `osyr sys selftest` | `sys.py` | testet die Hardware, eine Zeile pro Test |
 | `osyr sys thermal` | `thermal.py` | CPU-Temperatur, Geschwindigkeit und Drosselung |
 | `osyr sys power` | `power.py` | das automatische Profil Akku / am Netz |
@@ -263,7 +263,7 @@ es umkehren kann (`save_fix`, `f_undo`).
 :::why
 Der Assistent darf dem Computer nicht schaden können, während er zu helfen versucht. Deshalb werden manche Dinge **nie** geschlossen oder
 gestoppt, was auch verlangt wird: die Threads des Kernels, die Prozesse des Systems und anderer Personen, der Desktop, das
-Terminal, die Shells, der Ton, das Netzwerk, der Chat und jedes OSYR-Programm sowie der Modellserver (seine Threads werden
+Terminal, die Shells, der Ton, das Netzwerk, der Chat und jedes OSYR-Programm (OSYR Browser gehört nicht dazu: Die Person darf ihn schließen wie jeden Browser) sowie der Modellserver (seine Threads werden
 stattdessen gesenkt). Die Listen sind `NEVER_CLOSE`, `NEVER_CLOSE_PREFIX` und `NEVER_STOP` in `slow.py`. Aus Logs und
 aus der Prozessliste gelesener Text wird als Daten markiert, nicht als Anweisung (`NOTE`), weil ein feindliches Programm sich
 mit einem auf das Modell gerichteten Satz benennen könnte.
@@ -275,7 +275,9 @@ Der Selbsttest kann nicht alles prüfen: ob ein Piepton gehört wurde, ob ein US
 bildschirm funktioniert. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} ist ein geführter Test für eine echte Maschine. Er macht von selbst alles, was er kann, und
 fragt die Person nur, was Augen oder Ohren braucht. Die Liste ist `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (er führt die Tests von `sys.py` aus), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` und `dictation`; eine Erinnerung wird auch geprüft. Der Test `web` setzt `OSYR_BROWSER_KEEP=cog`: Er testet den Falken-Browser auch dann, wenn Firefox installiert ist. Der Test `web` prüft außerdem, dass von den Fenstern des Browsers eines auf Arbeitsbereich 2 zu sehen ist und die anderen im Scratchpad liegen, und dass eine Seite, die zu einer anderen Site geht, zurück und wieder hin, jede Seite noch zeigt (`web-cross-site`; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` und `dictation`; eine Erinnerung wird auch geprüft.
+
+Der Test `web` benutzt OSYR Browser so, wie die Person es tut, mit `osyr browser open`, `read` und `tabs` aus ihrem eigenen Terminal, ohne ein Ja aus dem Chat zu brauchen. Der Browser gibt seine Seiten nur an eine Person vor einem Terminal heraus; aus dem Chat oder einer geplanten Aufgabe gestartet, schlägt der Test deshalb fehl und sagt das (`NEEDS_GRANT`). Er öffnet und liest die OSYR-Webseite (oder `OSYR_HWTEST_URL`), prüft, dass der Browser ein Fenster hat, auf Arbeitsbereich 2 (`web-window`), und dann mit kleinen, vom Computer selbst ausgelieferten Seiten, dass Cookies das Schließen des Browsers überleben (`web-cookie`), dass eine Seite, die zu einer anderen Site geht, zurück und wieder hin, jede Seite noch zeigt (`web-cross-site`), sowie Video und Ton. Er schließt nur die Tabs, die er geöffnet hat, erkennbar an ihrer Adresse, und lässt die der Person. Ein Browser, der schon offen war, wird (für die Cookie-Prüfung) erst nach Rückfrage geschlossen und wieder geöffnet; ohne dieses Ja wird die Prüfung übersprungen. Ein Browser, den der Test gestartet hat, wird am Ende ordentlich geschlossen.
 
 Jeder Test ruft `record` mit `ok`, `warn`, `fail` oder `skip` auf. Eine Frage stellt `ask`, das unter `--auto` oder ohne Terminal „niemand
 da“ zurückgibt, und dann wird der Test übersprungen, nie als durchgefallen gewertet. Seit v0.76.0 beantworten eine Frage nur Tasten, die nach ihr gedrückt werden, und wo
@@ -289,9 +291,7 @@ es über `osyr-diag --no-screenshots --quick` zu senden.
 | `--no-send` | nicht anbieten, das Ergebnis zu senden |
 | `--only a,b` | nur diese Tests (`--list` zeigt sie) |
 
-Ein Test zeigt, wie mit langsamen Maschinen umgegangen wird. Der Browser-Test öffnet jede Seite über `open_page`. Antwortet der
-Browser mit `PAGE_NOT_READY` (seine Engine startet noch), kommt die Seite meist trotzdem, deshalb
-liest `read_until` sie bis zu `READY_WAIT` (150 Sekunden) erneut; auch auf einen Leser, der noch nicht antwortet (`PAGE_NOT_ANSWERING`), wird gewartet. Eine Seite zählt nur, wenn ihre Wörter da sind und ihre Adresse die geöffnete ist (`there`: derselbe Host und ein Pfad, der gleich beginnt), die vorher gezeigte Seite kann also nicht als sie durchgehen. Ein Browser, der nicht geöffnet ist, eine Fehlerseite oder eine Seite, die nie kommt, fallen weiterhin durch, und ein Fehlschlag von `web-open` hält auch den Hinweis der Antwort fest, die einzige Stelle, an der manche Fehler ihren Grund nennen.
+Ein Test zeigt, wie mit langsamen Maschinen umgegangen wird. Der Browser-Test öffnet jede Seite über `open_page`. Das `open` der Person übergibt dem Browser nur die Adresse, deshalb liest `read_until` die Seite, bis sie da ist, höchstens `READY_WAIT` (150 Sekunden) lang; der erste Start des Browsers nach dem Hochfahren kann langsam sein. Nur auf die Antworten einer Seite, die noch unterwegs ist, wird gewartet (`COMING`, etwa `PAGE_NOT_READY` oder `BROWSER_NOT_OPEN`); jede andere Ablehnung ist endgültig, ebenso eine Adresse, die dem schon laufenden Browser nicht übergeben werden konnte (`ADDRESS_NOT_DELIVERED`). Eine Seite zählt nur, wenn ihre Wörter da sind und ihre Adresse die geöffnete ist (`there`: derselbe Host und ein Pfad, der gleich beginnt), die vorher gezeigte Seite kann also nicht als sie durchgehen. Ein Fehlschlag von `web-open` hält auch den Hinweis der Antwort fest, die einzige Stelle, an der manche Fehler ihren Grund nennen.
 
 Die Medienprüfungen des Browsers (`web-video`, `web-audio`) warten nicht eine feste Zeit: die Videoprüfung liest die Testseite alle 2 Sekunden, bis das Video 1 Sekunde läuft (höchstens `MEDIA_WAIT` = 30 Sekunden), die Tonprüfung bittet die Person, auf der Seite „Play sound“ anzuklicken (der Browser startet Ton nur nach einem echten Klick), wartet höchstens `CLICK_WAIT` = 90 Sekunden auf den Klick und dann höchstens `SOUND_WAIT` = 20 Sekunden auf den Ton („AUDIO blocked“ scheitert sofort; ohne Klick oder mit `--auto` ist es `skip`), weil ein langsamer Rechner Sekunden braucht, um das Mediensystem des Browsers zu starten. Jedes Detail des Berichts steht in einer einzigen Zeile.
 
@@ -304,7 +304,7 @@ Desktop nicht gestartet ist. Es sammelt in einem privaten temporären Ordner (`u
 `memory.txt`, `pci.txt`, `usb.txt`, `dmi.txt`), wer den Speicher belegt (`memory-by-program.txt`, aus
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/diagmem.py}}: nur Programmnamen, nie eine Befehlszeile, mit Anzahl, RAM und Swap), Strom und Temperatur, Grafik, Ton (einschließlich der Codec- und
 Echo-Cancel-Tests), Sprachdateien und Größen, das systemd-Journal und ausgefallene Einheiten, den Zustand des Modellservers und eine
-kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des anderen Browsers und das Journal seines Installers
+kurze Geschwindigkeitsmessung, das Netzwerk, die Version des Browsers, ob er veraltet ist und was das Image über seinen Bau festhält
 (`other-browser.txt`, und das eigene Protokoll des Starters, nur mit Codes, [[the-box#other-browser]]), das Ergebnis von `osyr sys selftest` und den letzten `osyr-hwtest`. Jeder Befehl läuft
 über `run`, das ihn auf `RUN_TIMEOUT` Sekunden begrenzt (standardmäßig 20), sodass nichts das Sammeln aufhalten kann.
 
@@ -312,10 +312,10 @@ kurze Geschwindigkeitsmessung, das Netzwerk, den Installationszustand des andere
 
 **Was es nie sammelt.** Es nimmt keine Schlüssel von KI-Anbietern, keine WLAN-Passwörter (`/var/lib/iwd` bleibt unberührt), nicht den Text
 von Erinnerungen (nur, wie viele es sind) und nicht `shell.log` (jeder Befehl, den der Assistent ausgeführt hat). Die Logs aus dem
-Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS` (sie enthält `sway.log` und seit v0.73.0 `sway.log.tail`, die letzten Zeilen einer langen Sitzung, die `osyr-logcap` aufbewahrt, wenn `sway.log` voll ist; [[login-and-session#logcap]]), und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des anderen Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in v0.72.0, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
+Zustandsordner der Person werden **namentlich** gesendet: die Liste `SENT_LOGS` (sie enthält `sway.log` und seit v0.73.0 `sway.log.tail`, die letzten Zeilen einer langen Sitzung, die `osyr-logcap` aufbewahrt, wenn `sway.log` voll ist; [[login-and-session#logcap]]), und eine zweite Liste, `NEVER_SENT_LOGS`, mit Logs, die bleiben. Darunter sind `browser-host.log` (der Nachrichtenvermittler des Browsers) und `camera.log` (jede Nutzung der Kamera der Box, mit den Programmnamen der Person; in v0.72.0, auch `microphone.log`, dasselbe für das Mikrofon) samt ihren `.old`. Ein
 neues Log wird nicht gesendet, bis jemand entscheidet, dass es soll; der Test `tests/diag_cases.py` schlägt fehl, wenn der Baum ein Log
 schreiben kann, das in keiner der beiden Listen steht. Die Falken-Anwendungen ([[falken-apps]]) werden nur dadurch beschrieben, wie sie arbeiten:
-`osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel.
+`osyr-diag-apps` startet jede einzeln und meldet Anzahlen und Ja/Nein-Antworten, nie eine Notiz, eine Mail oder einen Titel. Auch die Protokolle der Verbindung und der Downloads des Browsers werden nicht kopiert: Der Bericht erhält, wie oft jedes Ereignis der Verbindung samt Grund in 14 Tagen vorkam (`apps/browser-link.txt`), und zu den Downloads Zeilen, die nur aus geprüften Feldern neu aufgebaut sind, nie eine Adresse oder einen Dateinamen (`apps/browser-downloads.txt`).
 
 **Was es fragt.** Mit einem Terminal fragt es zuerst, was passiert ist; der Text geht in `description.txt`, das Erste,
 was ein Leser sieht. Dann, jeweils optional und standardmäßig aus: Bilder der Arbeitsflächen, welche der

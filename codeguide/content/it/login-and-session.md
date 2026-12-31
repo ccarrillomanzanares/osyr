@@ -3,7 +3,7 @@ id: login-and-session
 title: La schermata di accesso, la sessione e la schermata di blocco
 short: Accesso e sessione
 summary: Chi accede e come: osyr-getty su tty1, la schermata di accesso di greetd disegnata in un terminale, gli stack PAM, osyr-session che avvia sway, i servizi propri della persona una volta aperta la sua cartella personale, la disconnessione e la schermata di blocco.
-commit: acdc79aa
+commit: c938481d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -348,7 +348,7 @@ perché `enable` funzioni, e restano spenti per tutti grazie a {{file:board/osyr
 può anche digitare nel lanciatore (Super+D). Prima chiede, nella lingua della persona, con il menu del lanciatore
 (`osyr-menu`): "Cancel" è la prima riga, poi "Log out", poi i titoli delle finestre aperte (`windows()` legge l'albero
 di sway; al massimo `MAX_LISTED` = 8, poi "and N more"), perché il lavoro non salvato in esse va perso. Escape o
-"Cancel" non cambiano nulla. Su "Log out", prima `close_browser()` fa chiudere all'altro browser (Firefox) le sue finestre in ordine mentre hanno ancora uno schermo, così che possano tornare la volta dopo ([[the-box#other-browser-quit]]): aspetta al massimo 15 secondi, per niente quando quel browser non è in esecuzione, e un errore viene scritto nel log (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) ma non ferma mai la disconnessione. Dalla v0.76.0 il file segno nominato di seguito è già scritto prima (`mark()`), così ciò che si chiude non viene registrato come chiuso. Poi `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
+"Cancel" non cambiano nulla. Su "Log out", prima `close_browser()` fa chiudere a OSYR Browser le sue finestre in ordine mentre hanno ancora uno schermo, così che possano tornare la volta dopo ([[the-box#other-browser-quit]]): aspetta al massimo 15 secondi, per niente quando quel browser non è in esecuzione, e un errore viene scritto nel log (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) ma non ferma mai la disconnessione. Dalla v0.76.0 il file segno nominato di seguito è già scritto prima (`mark()`), così ciò che si chiude non viene registrato come chiuso. Poi `leave()` scrive un file segno, `$XDG_RUNTIME_DIR/osyr/logout` (modalità
 0600, mai attraverso un link), ed esegue `swaymsg exit`; se sway non lo accetta, il segno viene rimosso di nuovo e un
 avviso dice che la sessione è ancora aperta. Un `exit` fallito conta comunque come accettato se sway non risponde più subito dopo (`sway_answers()` chiede `swaymsg -t get_version` fino a tre volte): sway spesso termina prima di inviare la risposta a `exit`, e senza questo il segno verrebbe rimosso anche se la sessione si stava chiudendo. `osyr-logout --now` salta la domanda. Fuori dal desktop si rifiuta (uscita
 2, `NOT_IN_DESKTOP`).
@@ -363,7 +363,7 @@ misura per quanto tempo sway è rimasto in esecuzione:
 | su un computer installato (`/etc/osyr/install.conf` c'è): sway è rimasto in esecuzione almeno 10 secondi e poi è fallito (un crash) | dice "the desktop stopped" con il percorso del log, scrive una traccia (`session crash-end`), aspetta 5 secondi ed esce: la sessione termina, la cartella personale si blocca e torna la schermata di accesso |
 | sway non è riuscito ad avviarsi o è terminato entro 10 secondi, o qualsiasi fallimento sulla chiavetta USB | una shell su tty1 con il percorso del log e "Type 'exec osyr-session' to retry" (digita 'exec osyr-session' per riprovare), l'unico modo per riparare, mai un ciclo di accessi |
 
-Un desktop terminato senza `osyr-logout` (la seconda e la terza riga) non ha chiuso prima l'altro browser. Quel browser
+Un desktop terminato senza `osyr-logout` (la seconda e la terza riga) non ha chiuso prima il browser. Quel browser
 si sta allora chiudendo da sé e annota le sue finestre aperte, quindi `osyr-session` lo aspetta (`browser_quit`, al
 massimo gli stessi 15 secondi) prima di uscire, perché la fine della sessione ferma tutti i programmi in una volta. Dopo
 `osyr-logout` non aspetta una seconda volta. Quando il computer viene spento o riavviato, un'unità di sistema fa questo
@@ -453,10 +453,12 @@ portatile al 3 % non deve morire da sveglio.
 Quando un portatile resta senza memoria, il kernel termina il programma con il punteggio più alto: la sua dimensione
 più il suo `oom_score_adj`. Su un portatile da 7 GB con sette schede del browser una volta ha terminato l'audio e il bus
 dei messaggi della sessione prima della grande pagina web che occupava la memoria, perché systemd dà 200 a tutti i
-servizi dell'utente. Ora ogni tipo di programma ha il suo posto, scritto in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: prima le schede del browser (900 per
-una scheda non in vista, 800 per quella in vista, [[falken-apps#tabbar]]), poi la scatola (700), i modelli (600 e
+servizi dell'utente. Ora ogni tipo di programma ha il suo posto, scritto in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: prima OSYR Browser (800, lo imposta il suo programma di avvio, come il motore dell'editor di diagrammi e il modello di embedding), poi la scatola (700), i modelli (600 e
 500), i servizi normali dell'utente e ciò che avviano la persona o l'assistente (100), i servizi di sistema (0) e per ultimi la sessione (-100) e il blocco dello
-schermo (-200).
+schermo (-200). All'avvio il browser scrive 0 per il proprio processo principale, perciò il suo 800 gli viene dato una
+seconda volta quando è in funzione: al browser della persona dall'host nativo dell'estensione
+([[falken-apps#firefox]]), alla copia dell'editor di Diagrammi da un piccolo programma dell'editor
+([[falken-apps#drawio]]). Le modifiche successive fatte dal browser stesso sono disattivate dalla policy.
 
 Un programma può alzare il suo valore, e abbassarlo solo fino a un pavimento che root ha dato a uno dei suoi genitori.
 Per questo i pavimenti si fissano dal lato del sistema: l'accesso su tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), il gestore utente della
@@ -466,9 +468,10 @@ swaylock viene terminato comunque, sway tiene lo schermo bloccato, e `osyr-idle`
 
 Tutto ciò che sway avvia ne eredita il -100, quindi i programmi che avviano la persona o l'assistente salgono a 100 all'avvio (`memorder.at_least`): il terminale (`osyr-term`, tranne quello in cui gira la chat), il lanciatore (`osyr-menu`), ogni comando `osyr`, le righe di comando dell'assistente e le applicazioni Falken. Così un programma fuori controllo viene terminato prima dei modelli e della sessione, mai dopo.
 
-Prima che il kernel debba scegliere, **systemd-oomd** agisce solo sulle schede del browser: ogni scheda gira in un suo
-ambito in {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, e quando la memoria scarseggia da 15 secondi ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termina una scheda intera. Il file `oom.txt`
-del rapporto dei problemi ([[diagnostics#diag]]) dice cosa è stato terminato, per nome e dimensione.
+**systemd-oomd**, che può agire prima che il kernel debba scegliere, mantiene i suoi limiti in {{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}
+(swap pieno al 90 %, o fermo in attesa di memoria il 40 % del tempo per 15 secondi) per le unità che chiedono di essere
+sorvegliate. Nessuna unità di OSYR lo chiede, quindi a scegliere è il kernel. Il file `oom.txt` del rapporto dei problemi
+([[diagnostics#diag]]) dice che cosa ha terminato l'uno o l'altro.
 
 ## Cosa protegge e cosa no {#limits}
 

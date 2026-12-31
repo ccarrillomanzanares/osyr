@@ -3,7 +3,7 @@ id: updates
 title: Les mises à jour : code signé et nouvelles images système
 short: Mises à jour
 summary: Comment une nouvelle version arrive sur un ordinateur : des tags git signés pour le code, un manifeste signé pour l'image, la copie fichier par fichier dans l'autre emplacement, le démarrage à l'essai et le retour en arrière.
-commit: 6316145f
+commit: be28ecde
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -41,7 +41,7 @@ root ; dans la conversation de l'assistant, la personne tape `/update`.
 | `osyr update code check\|apply\|rollback\|notify` | la mise à jour du code, par étapes |
 | `osyr update image check\|apply\|rollback\|status\|keep` | la mise à jour de l'image, par étapes ; `keep` garde une nouvelle version qui n'a pas été gardée à son premier démarrage |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | pas pour les personnes : lancées par des unités systemd et le bureau (ci-dessous) |
-| `osyr update other-browser status\|now\|notice\|rollback` | l'autre navigateur, qui est mis à jour à part du système : [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | la version du navigateur et si elle est vieille ; le navigateur lui-même arrive avec l'image : [[the-box#other-browser]] |
 
 `apply` et `rollback` demandent d'abord : « y/N » dans un terminal. Appelées avec `--json` (comme le fait l'assistant), elles répondent
 `CONFIRM_REQUIRED` avec un court jeton, et la commande est relancée avec `--confirm TOKEN`. Le jeton est une empreinte de ce qui
@@ -210,7 +210,8 @@ dit : quelqu'un s'est connecté sur [[glossary#tty1|tty1]], sway répond sur sa 
 d'affilée (`STABLE`), dans les 300 secondes (`HEALTH_WAIT`) qui suivent la connexion. Jusqu'à la connexion, il attend aussi longtemps qu'il le faut,
 parce qu'un disque sans chiffrement demande le mot de passe sur tty1 ; une déconnexion pendant la vérification le fait attendre de nouveau une connexion. Atteindre la cible multi-utilisateur ne suffit pas : avec une pile
 graphique cassée, elle est atteinte quand même, sur une console texte. Si le nouveau système n'est pas sain, confirm enregistre
-`unkept` avec la raison, prévient un administrateur à l'écran et laisse grubenv tel quel : le redémarrage suivant revient en arrière.
+`unkept` avec la raison, prévient un administrateur à l'écran et laisse grubenv tel quel : le redémarrage suivant revient en arrière. Quand la vérification est finie, l'unité démarre `osyr-old-firefox.service`. Si cette version est celle qui est gardée, ce service supprime la
+copie du navigateur que les versions v0.69.0 à v0.76.0 avaient téléchargée ([[the-box#other-browser]]).
 
 **Un arrêt ordonné pendant la vérification.** Une personne peut éteindre l'ordinateur alors que la nouvelle version est encore en cours de vérification,
 et ce n'est pas une vérification ratée. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} ne fait rien quand il démarre, mais son `ExecStop`
@@ -327,7 +328,9 @@ Cette partie s'exécute sur le serveur de compilation et sur l'ordinateur du pro
    si la construction hebdomadaire tient le dossier de construction, et s'arrêtent si c'est le cas : [[build-and-image#weekly]] ; un script du projet, pas dans l'image.) Elle pousse `main` et le tag, vérifie la signature du manifeste et que le tag
    nomme le sha256 de cette image, puis publie l'image de mise à jour, l'image, la liste et les objets, et le manifeste
    **en dernier** (celui qui le lit trouve déjà ce qu'il nomme), en vérifiant de l'extérieur que le site web sert les mêmes
-   octets. Une fois la signature bonne, elle retire `build/pending-release`. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip.
+   octets. Une fois la signature bonne, elle retire `build/pending-release`. `scripts/publish.sh vbox` fabrique ensuite le `.ova` de VirtualBox. `scripts/publish.sh hyperv` fabrique de la même façon `osyr.vhdx.zip` (expérimental, non essayé sur Hyper-V) : un VHDX dynamique de 32 GiB, vérifié avec `qemu-img` et démarré dans QEMU en BIOS et en UEFI, puis mis dans un zip. Avant les images, elle publie le paquet du navigateur (`browser_publish`, dans `releases/browser/`), pour que
+   le code publié puisse être construit ; les deux exécutions vérifient d'abord que le paquet est là et que c'est celui que fixe le commit de
+   l'image (`browser_check`).
 5. **Pas de nouvelle version en 90 jours ?** {{file:scripts/renew-manifest.sh}} fait le même manifeste avec un `EXPIRES` plus tardif,
    signé de la même façon (`sign-release.sh renew`).
 

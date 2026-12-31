@@ -2,7 +2,7 @@
 id: when-you-ask
 title: Què passa quan demanes a l'assistent que faci alguna cosa
 summary: Una petició del teclat al resultat: osyr-chat, el model, una crida a una eina, les guardes, l'ordre osyr i la resposta que torna.
-commit: 6316145f
+commit: cce617bf
 ---
 
 Aquest recorregut segueix una petició: escrius **«fes la pantalla més fosca, un 30 per cent»** a la finestra de l'assistent. L'
@@ -48,7 +48,7 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
 ## S'executa una crida a una eina {#tool}
 
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) passa la
-   crida a `Agent.checked_tool` i després anota el que ha llegit al Firefox de la persona
+   crida a `Agent.checked_tool` i després anota el que ha llegit al navegador
    ([[assistant#after-firefox]]). `checked_tool` primer
    comprova la crida contra el torn: si ja has dit que no exactament a aquesta crida en aquest torn, torna a l'acte com a
    `USER_DECLINED` («no ho tornis a preguntar»). Després que la crida s'executa, si la mateixa crida ha donat abans el mateix resultat, el model
@@ -56,14 +56,14 @@ passos pregunten abans que s'enviï res del que es guarda en aquest ordinador: v
    mateix resultat que abans en la conversa també rep un «igual que abans» curt
    ([[assistant#same-as-before]]), i obrir una aplicació més mentre una altra oberta per a aquest missatge encara no s'ha
    usat és rebutjat amb `APP_NOT_OPENED` ([[assistant#hops]]). Així és com el codi fix impedeix que un model petit doni voltes en
-   cercle. Un cop s'ha llegit una pàgina al Firefox, una crida amb una adreça web que se la podria endur es pregunta abans (`Agent.other_addresses`).
+   cercle. Una crida que necessita una pàgina del navegador et pregunta primer. Un cop s'hi ha llegit una pàgina, una crida amb una adreça web que se la podria endur es pregunta abans (`Agent.other_addresses`).
 7. `Agent._run_tool` troba el gestor per al nom de l'eina. Per a `osyr` és `tool_osyr` a `osyr-chat`, que crida
    `run_osyr` i després `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
 8. Abans que s'executi res, `_run_osyr_args` aplica refusos en un ordre fix. Els que importen aquí:
    - una opció que vol dir «la persona ha acceptat» (`--confirm`, `--elevated`) escrita pel model es refusa
      (`rules.gives_consent`); només les afegeix el xat, després del teu sí;
    - les ordres que són només teves (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) responen
-     `USER_ONLY` i diuen al model que et digui quina ordre has d'escriure en un terminal (`osyr browser engine`, amb qualsevol paraula al darrere, n'és una: només tu decideixes si l'assistent pot fer servir l'altre navegador, [[falken-apps#firefox]]);
+     `USER_ONLY` i diuen al model que et digui quina ordre has d'escriure en un terminal;
    - una ordre que l'analitzador no coneix es retorna amb la seva ajuda (`osyr_cli.validate`, `osyr_cli.help_for`),
      sense molestar-te. Vegeu [[osyr-cli]].
 

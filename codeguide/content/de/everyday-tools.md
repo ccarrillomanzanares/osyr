@@ -3,7 +3,7 @@ id: everyday-tools
 title: Alltagswerkzeuge: Dateien, Sicherungen, Geräte und Routinen
 short: Alltagswerkzeuge
 summary: Der Rest des Befehls osyr: Dateien und Dokumentensuche, Sicherungen, der Passwort-Tresor, Archive und PDF-Formulare, Netzwerk und Bluetooth, Datenträger, Drucken, Scannen, die Kamera, Besprechungen, Routinen, Zeitpläne, Erinnerungen, die Übersicht und Übersetzung.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -110,7 +110,7 @@ Der Tresor ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) ist 
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | Import und Export (KeePass `.kdbx`, Browser-CSV); ein schlechter Eintrag hält nie einen Import an: Ein Eintrag ohne Titel oder Adresse heißt „no name 1“, „no name 2“..., und das Ergebnis zählt jede Art (`import_text` in `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | sagt Screenshot-Werkzeugen, ob jetzt ein Passwort auf dem Bildschirm sein darf |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | liest die Datei `.p12` / `.pfx` eines persönlichen Zertifikats (OpenSSL über `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | der Zertifikatshelfer des Browsers, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | das PKCS#11-Modul, das OSYR Browser lädt, um sich mit einem Zertifikat auszuweisen |
 
 Der Tresor ist eine gewöhnliche **age**-Datei: Auf jedem Computer öffnet `age -d vault.age` sie mit dem Master-Passwort, sodass die
 Person nie an OSYR gebunden ist. `osyr passwords unlock` (in einem Terminal getippt) öffnet ihn und startet
@@ -137,31 +137,40 @@ das Terminal, in dem die Person getippt hat, und wird dem Assistenten deshalb mi
 
 Ein Export, der mittendrin abgebrochen wird, kann seine vorläufige Datei zurücklassen, die alle Passwörter im Klartext enthalten kann; darum läuft in diesem Ordner zuerst `clear_stale_temps`: Es entfernt nur Namen, die zu `TEMP_NAME` passen, reguläre Dateien dieser Person sind und deren Prozess nicht mehr existiert, und folgt nie einem Link. Liegt die Datei an ihrem Platz und lässt sich nur ihr vorläufiger Name nicht entfernen, ist das kein Fehler. Scheitert ein Export und lässt sich die vorläufige Datei nicht entfernen, fügt `cannot_write` hinzu, dass eine versteckte Datei im Ordner übrig sein kann. Die Datei ist nur für die Person lesbar (0600), aber ein FAT-, exFAT- oder NTFS-Datenträger kennt keinen Besitzer pro Datei, sodass jeder, der den Stick hält, sie lesen kann (die Hilfe sagt das und rät für einen Stick zum kdbx- oder age-Export).
 
-**Automatisches Ausfüllen** verbindet das mit dem Browser ([[falken-apps]]). `osyr passwords fill` bittet den Tresor, ein Anmeldeformular auszufüllen.
-Der Tresor fragt die Web-Erweiterung der Seite nach dem Formular und öffnet dann sein eigenes Fenster
-({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}), das die Seite und die Benutzernamen zeigt, jeweils mit einem zufälligen Buchstaben. Nur wenn die
-Person einen Buchstaben drückt, wird ausgefüllt; das Passwort geht direkt an die Erweiterung, und nur auf einer Seite, deren Origin
-genau der des Eintrags entspricht, und nur im Hauptframe. `onscreen.py` lässt Screenshot-Werkzeuge dann ablehnen, solange eine ausgefüllte Seite
-das Passwort noch zeigen könnte. Jedes Ausfüllen (das Super+P der Person, `osyr passwords fill` und das automatische Ausfüllen des Assistenten) geht zuerst durch `browser_in_front` in `daemon.py`, das den Browser entscheidet: den Falken-Browser oder den anderen Browser (Firefox) nur, solange die Person dem Assistenten erlaubt hat, dort zu arbeiten, der Link Firefox als zuletzt angesehenen Browser nennt und das Fenster vorn genau dieses Firefox ist. Lässt es sich nicht sagen, lehnt es mit `OTHER_BROWSER` ab, mit Worten für den Fall (Einstellung aus, Firefox noch nicht verbunden, ein privates Fenster oder keine Seite, unsicher), sodass ein Passwort nie in eine Seite gefüllt werden kann, die die Person nicht ansieht ([[falken-apps#firefox]]). Ein Firefox-Fenster vorn lässt nie ein Ausfüllen zum Falken-Browser gehen. In Firefox füllt der Tresor nur das oberste Dokument des aktiven Tabs, nur einen Eintrag genau der Herkunft dieses Tabs, und die Herkunft wird von der Erweiterung und vom Skript der Seite noch einmal geprüft; lässt sich das Ergebnis nicht wissen, wird der Person gesagt, die Seite könne ausgefüllt worden sein (`MAYBE_FILLED`), und eine Seite, die einen Wert wegwirft, den sie nicht getippt sah, wird unterschieden (`NOT_KEPT`). Nach einem Ausfüllen in Firefox verweigert `onscreen.py` Screenshots nur, solange ein gezeigter Firefox-Tab auf einer ausgefüllten Seite ist (`filled-fx`). Jede Ablehnung der Taste der Person zeigt eine Meldung mit dem Grund (`fill_notice` in `passwords/cli.py`); ihr eigenes Nein zeigt nichts.
+**Das automatische Ausfüllen** verbindet das mit dem Browser ([[falken-apps]]). `osyr passwords fill` bittet den
+Tresor, ein Anmeldeformular in OSYR Browser auszufüllen. Der Tresor fragt die Web-Erweiterung der Seite nach dem
+Formular und öffnet dann sein eigenes Fenster ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) mit Seite und Benutzernamen, jeder mit einem zufälligen
+Buchstaben. Ausgefüllt wird nur, wenn die Person einen Buchstaben drückt; das Passwort geht direkt an die Erweiterung,
+und nur in das oberste Dokument des aktiven Tabs, auf einer Seite, deren Herkunft genau die des Eintrags ist. Die
+Erweiterung und das Skript der Seite prüfen die Herkunft noch einmal. Lässt sich das Ergebnis nicht feststellen, wird
+der Person gesagt, dass die Seite vielleicht ausgefüllt wurde (`MAYBE_FILLED`), und eine Seite, die einen Wert
+verwirft, den sie nicht tippen sah, wird eigens gemeldet (`NOT_KEPT`). Jede Ablehnung der Taste der Person zeigt einen
+Hinweis mit dem Grund (`fill_notice` in `passwords/cli.py`); ihr eigenes Nein zeigt nichts.
 
-*Neu in v0.72.0.* Drei Dinge haben sich beim Ausfüllen für den anderen Browser geändert.
-Erstens: Ist das eigene Fenster des Tresors vorn (Super+P bei gesperrtem Tresor: Das Hauptpasswort wird darin getippt, und das Ausfüllen
-folgt), nimmt `front_for_fill` in `daemon.py` das Fenster, das sway kurz davor im Fokus hatte, gefunden über
-`focus_order`; die eigenen Fenster des Tresors sind die mit der App-ID `VAULT_APP_ID` (`falken-passwords`). Jedes andere Fenster
-vorn wird genommen, wie es ist. Zweitens: Gibt es keinen Link, aber ein Firefox-Fenster ist offen und nicht das vordere, lautet die
-Ablehnung `OTHER_BROWSER` (unsicher), nie „der Browser ist nicht offen“, was die Person in die falsche Richtung schickte
-(`firefox_window_open`). Drittens trägt jedes `Refused` ein kurzes Wort `at`, das sagt, welche Prüfung abgelehnt hat; `note` schreibt es
-neben den Code in `passwords.log`, sodass zwei Ablehnungen mit demselben Code unterschieden werden können (weiterhin nur feste Wörter). Auf der
-Seite des Browsers verzeichnet {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} einen Link, der sofort und ohne ein Wort schließt, als ein einziges
-`unlinked` mit dem Grund `refused` (der Schalter der Person ist aus) und schweigt dann, bis ein Link den Host behält,
-statt alle zwei Sekunden `linked` und `unlinked` zu schreiben. Eine spätere Prüfung brachte drei weitere Regeln (ebenfalls v0.72.0). Das Fenster unter dem des Tresors wird nur genommen, wenn es auf dem eigenen Arbeitsbereich des Tresorfensters liegt (`workspace_of`, ein Fenster, das nicht zu sehen ist, ist also nie das richtige) und nur, wenn das Tresorfenster wirklich das des Tresors ist (`vault_window_ours`): Jedes Programm kann die App-ID behaupten, also muss sein Prozess der eigene dieses Tresors sein oder einer, den er selbst geöffnet hat (`PROMPTS`). Ist das Programm am Browser-Ende des Links nicht OSYRs eigenes (`link_ok` sagt nein), lautet die Verweigerung `LINK_NOT_OURS`, eine Sicherheitsverweigerung, die nie „der Browser ist nicht offen“ und nie „drücke die Taste noch einmal“ heißt: Der Tresor schickt ihm nichts, und `fill_notice` sagt der Person, den Computer neu zu starten und es zu melden, wenn es wiederkommt (`browser_in_front` lässt sie durch, welches Fenster auch vorn ist).
+Jedes Ausfüllen (Super+P der Person, `osyr passwords fill` und das Ausfüllen durch den Assistenten) geht zuerst durch
+`browser_in_front` in `daemon.py`: Es geht in den aktuellen Tab des OSYR-Browser-Fensters, das die Person zuletzt
+angesehen hat ([[falken-apps#firefox]]), und liegt ein Browserfenster vorn, muss es genau dieses sein. Lässt sich das
+nicht feststellen, lehnt es mit `OTHER_BROWSER` und passenden Worten ab (unsicher, noch nicht verbunden, ein privates
+Fenster oder keine Seite), sodass ein Passwort nur in den Tab geht, der im zuletzt angesehenen Browserfenster der Person
+gezeigt wird, nie in einen anderen Tab oder ein anderes Fenster. Dieses Fenster muss nicht das vordere sein (vorn kann
+der Chat sein), deshalb nennt das eigene Fenster des Tresors die Website. Nach
+einem Ausfüllen lässt `onscreen.py` die Bildschirmfoto-Werkzeuge ablehnen, solange der Browser läuft und ein aktiver
+Tab eine ausgefüllte Seite oder keine Webseite zeigt, oder wenn der Browser nicht gefragt werden kann und das Ausfüllen
+in ihn ging, bis er geschlossen wird, die Person sich abmeldet oder `osyr passwords forget-fills` ausführt.
 
-Der Tresor füllt Firefox nur aus, solange die Nutzung von Firefox durch den Assistenten (`browser.engine.firefox`) an ist: Es gibt keinen zweiten
-Schalter. Darum wird die Person in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}} erinnert: `remind_at_launch` zeigt `VAULT_REMINDER` einmal als
-Desktop-Hinweis, wenn der andere Browser zum ersten Mal öffnet, während ein Tresor existiert und der Schalter aus ist (eine Markierungsdatei
-merkt es sich), und `vault_made` zeigt ihn, wenn ein Tresor angelegt oder importiert wird, während der andere Browser installiert ist.
-`osyr passwords status` fügt dieselbe Zeile hinzu, solange der andere Browser installiert und der Schalter aus ist
-(`firefox_line`; `firefox_switch_off` in den Daten). Neu in v0.72.0: Der Hinweis kommt nur einmal, was von beidem zuerst eintritt: `show_vault_reminder` tut nichts, wenn `reminded` sagt, dass er schon gezeigt wurde, und schreibt die Markierung (`~/.local/state/osyr/vault-firefox-reminded`), bevor es etwas zeigt. Lässt sich die Markierung nicht schreiben (voller oder schreibgeschützter Datenträger), begrenzt ein Flag in `$XDG_RUNTIME_DIR` ihn auf einmal pro Anmeldesitzung; mit keinem von beiden wird er nicht gezeigt, kommt also nie bei jedem Start. `status` sieht zuerst auf den Schalter und erst dann, billig, ob der Browser da ist (`vault_reminder_line`, `looks_installed`), weil eine volle Prüfung der Browserdateien für jedes status zu langsam ist.
+Einige Einzelheiten dieser Prüfung (seit v0.72.0). Liegt das Fenster des Tresors selbst vorn (Super+P bei gesperrtem
+Tresor: Das Hauptpasswort wird dort getippt, dann folgt das Ausfüllen), nimmt `front_for_fill` in `daemon.py` das
+Fenster, das sway unmittelbar davor im Fokus hatte, gefunden über `focus_order`; die Fenster des Tresors sind die mit
+der App-ID `VAULT_APP_ID` (`falken-passwords`). Dieses frühere Fenster wird nur genommen, wenn es auf demselben
+Arbeitsbereich wie das Tresorfenster liegt (`workspace_of`) und das Tresorfenster wirklich dem Tresor gehört
+(`vault_window_ours`): Jedes Programm kann die App-ID beanspruchen, darum muss sein Prozess der dieses Tresors oder
+einer sein, den er selbst geöffnet hat (`PROMPTS`). Jedes andere Fenster vorn wird so genommen, wie es ist. Gibt es
+keine Verbindung, aber ein offenes Browserfenster, das nicht vorn liegt, lautet die Ablehnung `OTHER_BROWSER`
+(unsicher), nie „der Browser ist nicht geöffnet“ (`firefox_window_open`). Jedes `Refused` trägt ein kurzes Wort `at`,
+das sagt, welche Prüfung abgelehnt hat; `note` schreibt es neben den Code in `passwords.log` (weiterhin nur feste
+Wörter). Ist das Programm am Browser-Ende der Verbindung nicht das eigene von OSYR (`link_ok` sagt Nein), lautet die
+Ablehnung `LINK_NOT_OURS`, egal welches Fenster vorn liegt: Der Tresor schickt ihm nichts, und `fill_notice` bittet die
+Person, den Computer neu zu starten und es zu melden, wenn es wieder auftritt.
 
 **Nach einem Ausfüllen** könnte eine Seite das Passwort in einer Form zurückschreiben, die der Browser nicht verbergen
 kann; deshalb bekommt ein entferntes Modell, was der Browser antwortet, erst nach dem Ja der Person
@@ -177,11 +186,35 @@ offenen Tresors (seine pid und Startzeit, solange er die Sperre von `vault.pid` 
 diese Seite“ damit auf, also endet das Ja, wenn der Tresor sperrt und dieser Prozess endet.
 Die Fenster des Tresors bitten das Terminal, Eingefügtes zu markieren, und markiert Eingefügtes zählt nie als die Taste.
 
-**Persönliche Zertifikate.** Manche Seiten (meist Behörden) erkennen eine Person beim TLS-Handshake an einem Zertifikat statt an einem Passwort. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den Passwörtern in derselben verschlüsselten Datei, und der Browser fragt nur über das Fenster des Tresors nach einem:
+**Persönliche Zertifikate.** Manche Seiten (vor allem Behörden) erkennen eine Person nicht an einem Passwort, sondern
+an einem Zertifikat beim TLS-Handshake. Der Tresor bewahrt auch diese auf, in einer Liste `certificates` neben den
+Passwörtern, in derselben verschlüsselten Datei. OSYR Browser bekommt den Schlüssel nie: Er holt sich Signaturen vom
+Tresor über ein **PKCS#11**-Modul ([[glossary#pkcs11]], der Standardweg, auf dem ein Programm einen Schlüssel benutzt,
+den ein anderes hält):
 
-1. `osyr passwords certificate import DATEI` (das der Person selbst: `USER_ONLY` für den Assistenten, wie jeder Befehl von passwords, den er nicht ausführen darf) liest die Datei mit `pkcs12.py`. Das Passwort der Datei wird im Terminal getippt (`secure.read_secret`) und nie gespeichert: Gespeichert werden das Zertifikat, die Stellen, die es ausgestellt haben (der Reihe nach), und der Schlüssel als unverschlüsseltes PKCS#8-PEM, innerhalb der age-Datei. Ein abgelaufenes Zertifikat, ein falsches Passwort oder eine Datei ohne ihren Schlüssel wird in klaren Worten abgelehnt. Alte Windows-Exporte (RC2-40) brauchen den Provider `legacy` von OpenSSL, den `pkcs12.py` lädt. `vault.py` hält neben dem Tresor eine leere Markierung `certificates.on`, solange er eines enthält, damit der Browser weiß, ob er bei gesperrtem Tresor überhaupt fragen soll.
-2. Verlangt eine Seite ein Zertifikat, startet die Engine des Tabs (cog, mit dem Patch von OSYR; siehe [[falken-apps]]) `osyr-vault-cert` und schreibt Host, Port und Seite auf dessen Standardeingabe. `certhelper.py` antwortet sofort `NONE`, wenn der Tresor kein Zertifikat enthält oder der Host über 100 Buchstaben hat. Dann prüft er den Server selbst mit einer eigenen TLS-Verbindung (`probe_server`, nach bestem Bemühen, höchstens 8 Sekunden, hinter einem Proxy übersprungen): In TLS 1.3 wird die Engine gefragt, bevor sie den Server geprüft hat, sodass ein Server, dem das System nicht traut, `NONE` ohne Fenster bekommt. Er öffnet das Fenster, das nach dem Master-Passwort fragt, wenn der Tresor gesperrt ist, und sendet dann `{"op": "certificate"}` an den Tresor.
-3. `daemon.py` beantwortet diese Anfrage nur, wenn der fragende Prozess das Python des Systems ist, dessen Elternprozess die Engine eines der Tabs des Browsers ist (`cert_helper_tab`: seine pid und Startzeit in `tabs.json`, sein Programm cog). Dann sagt er `{"asking": true}`, und der Helfer macht sich nicht auslesbar, bevor etwas Geheimes kommt. Er fragt die Person in seinem Fenster (`show_certificate` aus `prompt.py`: die Seite, die fragt, dann die Seite der Seite, wenn sie eine andere ist, mit einer Warnung, jeder Name vollständig; ein zufälliger Buchstabe pro Zertifikat; Esc sendet nichts; abgelaufene werden gezeigt, aber nicht angeboten; eine Sperre des Tresors beendet die Frage). Nach einem Buchstaben, und nur dann, antwortet er das PEM, das der Helfer mit dem Pfad des Tresor-Sockets an die Engine schreibt: Die Engine behält das Ja nur, solange dieser Socket derselbe ist. `passwords.log` bekommt nur feste Worte.
+1. `osyr passwords certificate import FILE` (nur für die Person: `USER_ONLY` für den Assistenten, wie jeder
+   Passwortbefehl, den er nicht ausführen darf) liest die Datei mit `pkcs12.py`. Das Passwort der Datei wird im
+   Terminal getippt (`secure.read_secret`) und nie aufbewahrt: Aufbewahrt werden das Zertifikat, die ausstellenden
+   Stellen (in Reihenfolge) und der Schlüssel als unverschlüsseltes PKCS#8-PEM, innerhalb der age-Datei. Ein
+   abgelaufenes Zertifikat, ein falsches Passwort oder eine Datei ohne Schlüssel werden in klaren Worten abgelehnt. Alte
+   Windows-Exporte (RC2-40) brauchen den `legacy`-Provider von OpenSSL, den `pkcs12.py` lädt.
+2. Der Browser lädt `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) per Richtlinie (`SecurityDevices` in
+   `/etc/osyr-browser/policies/policies.json`). Es ist ein schreibgeschütztes Token ohne PIN, das weder Schlüssel noch
+   Geheimnis hält: Es fragt den Tresor nach den öffentlichen Teilen der Zertifikate (`certificate-tokens`) und nach
+   jeder Signatur (`certificate-sign`), je eine Verbindung und eine Anfrage. Ist der Tresor gesperrt, gibt es kein
+   Zertifikat: entsperren und die Seite neu laden. Welches Zertifikat eine Seite bekommt, fragt das eigene Fenster des
+   Browsers, und standardmäßig merkt er sich die Wahl nicht.
+3. `daemon.py` beantwortet diese beiden Anfragen nur dem OSYR Browser der Person, seinem Hauptprozess, nach derselben
+   Regel wie die Browser-Verbindung (`browser_process` in `browser_link.py`: das Programm im System, so gestartet, wie
+   sein Starter es startet, mit dem Profil der Person und mit dieser Umgebung). Der Prozess bekommt zuerst eine
+   Einmalzahl, und jedes Stück, das er sendet, muss von genau diesem Prozess geschrieben sein
+   (`certificate_connection`).
+4. Vor der ersten Signatur mit einem Zertifikat fragt der Tresor die Person in seinem eigenen Fenster
+   (`show_certificate_sign` in `prompt.py`: Name, Aussteller und Datum des Zertifikats sowie die Seite des vorderen
+   Tabs, nur als Hinweis). Der Buchstabe erlaubt es, bis der Tresor sperrt, dieser Browser schließt oder 8 Stunden
+   vergehen; Esc lehnt ab, und das Nein gilt eine Minute. Höchstens 30 Signaturen pro Minute werden erzeugt (RSA oder
+   elliptische Kurve, in `ossl.py`). Dem Browser werden nur heute gültige Zertifikate gezeigt, und `passwords.log`
+   erhält nur feste Wörter und die Kennung des Zertifikats.
 
 **Für eine andere Adresse gespeichert.** Ein Ausfüllen braucht genau den Ursprung der Seite. Gibt es keinen
 Eintrag, sagt die Ablehnung `NO_ENTRY_FOR_SITE` jetzt auch, ob Einträge für eine nahe Adresse gespeichert sind (*neu in

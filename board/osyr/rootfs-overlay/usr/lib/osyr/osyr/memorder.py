@@ -6,8 +6,7 @@ systemd's user manager gives its services by default), before the 659 MB web pag
 then each kind of program has its place (a higher oom_score_adj is ended first; the kernel adds it, in thousandths of
 the memory, to the program's size):
 
-    900 browser tabs not on show (cog and its WebKit processes: the browser sets it, apps/browser)
-    800 the tab on show, the diagrams editor's engine, the embedding model (osyr-embed.service)
+    800 the browser, the diagrams editor's engine, the embedding model (osyr-embed.service)
     700 the Debian box's programs (podman --oom-score-adj)
     600 the vision model; 500 the language model and the speech recogniser (they load again when asked)
     100 ordinary user services (DefaultOOMScoreAdjust, /etc/systemd/user.conf.d/osyr-memorder.conf)
@@ -22,14 +21,12 @@ the memory, to the program's size):
 
 A program may raise its own value, and lower it again down to the lowest value root gave one of its parents (the
 session's -200: getty@tty1.service; the user services' -100: user@.service). own() is how an OSYR program takes its
-place; diag_text() is the problem report's oom.txt. The pressure killer (systemd-oomd) acts before the kernel, on the
-browser's tabs only (osyr-web.slice): docs/ARCHITECTURE.md.
+place; diag_text() is the problem report's oom.txt, with what the kernel and systemd-oomd ended (docs/ARCHITECTURE.md).
 """
 import os
 import re
 import subprocess
 
-TAB_HIDDEN = 900
 TAB_SHOWN = 800
 ENGINE = 800        # an embedded web engine the person works in (the diagrams editor)
 BOX = 700
@@ -74,7 +71,6 @@ OOMD = re.compile(r"Killed (?P<cg>/\S{0,512}) due to (?P<why>memory pressure|mem
                   r"(?: for \S+ being (?P<now>[\d.]+)% > (?P<limit>[\d.]+)%)?")
 WHEN = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 NAME_OK = re.compile(r"[^A-Za-z0-9._:+-]")
-TAB_SCOPE = re.compile(r"osyr-web-(t[1-9][0-9]{0,8})-[0-9a-f]{1,16}\.scope")
 
 
 def clean_name(name):
@@ -83,10 +79,8 @@ def clean_name(name):
 
 
 def unit_kind(cgroup):
-    """What oomd ended, from its control group's last part: a browser tab by its number, else the unit's own name."""
-    last = cgroup.rstrip("/").rsplit("/", 1)[-1]
-    m = TAB_SCOPE.fullmatch(last)
-    return f"a browser tab ({m.group(1)})" if m else clean_name(last)
+    """What oomd ended, from its control group's last part: the unit's own name."""
+    return clean_name(cgroup.rstrip("/").rsplit("/", 1)[-1])
 
 
 def parse(lines):
@@ -132,8 +126,8 @@ def render(boots):
 
 # The programs whose place the report shows (their kernel names: a fixed list, never what else the person runs)
 WATCHED = ("sway", "swaylock", "swayidle", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "pipewire-pulse",
-           "wireplumber", "mako", "foot", "falken-tabbar", "osyr-chat", "osyr-vault", "osyr-tabbar", "osyr-status",
-           "cog", "WPEWebProcess", "WPENetworkProcess", "llama-server", "conmon", "ssh", "sshd", "greetd",
+           "wireplumber", "mako", "foot", "osyr-chat", "osyr-vault", "osyr-status",
+           "osyr-browser", "osyr-browser-bi", "llama-server", "conmon", "ssh", "sshd", "greetd",
            "systemd-oomd")
 
 

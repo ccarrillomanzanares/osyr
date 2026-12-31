@@ -47,8 +47,7 @@ files:
   - board/osyr/rootfs-overlay/etc/systemd/user.conf.d/
   - board/osyr/rootfs-overlay/etc/systemd/user/
   - board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/
-  - board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice
-commit: da29697d
+commit: 5207964c
 ---
 
 ## Why this piece exists {#why}
@@ -367,7 +366,7 @@ manager.
 also be typed in the launcher (Super+D). It asks first, in the person's language, with the launcher's menu
 (`osyr-menu`): "Cancel" is the first line, then "Log out", then the titles of the open windows (`windows()` reads
 sway's tree; at most `MAX_LISTED` = 8, then "and N more"), because their unsaved work is lost. Escape or "Cancel"
-changes nothing. On "Log out", `close_browser()` first has the other browser (Firefox) close its windows in order while
+changes nothing. On "Log out", `close_browser()` first has OSYR Browser close its windows in order while
 they still have a screen, so that they can come back next time ([[the-box#other-browser-quit]]): it waits at most 15
 seconds, not at all when that browser is not running, and a failure is written in the log (`BROWSER_STILL_RUNNING`,
 `BROWSER_QUIT_FAILED`) but never stops the log-out. Since v0.76.0 the marker file named next is already written before that (`mark()`), so what closes is not recorded as closed. Then `leave()` writes a marker file, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, never
@@ -385,7 +384,7 @@ long sway ran:
 | on an installed computer (`/etc/osyr/install.conf` is there): sway ran at least 10 seconds and then failed (a crash) | it says "the desktop stopped" with the log's path, writes a trace (`session crash-end`), waits 5 seconds and exits: the session ends, the home locks and the login screen comes back |
 | sway failed to start or ended within 10 seconds, or any failure on the USB stick | a shell on tty1 with the log's path and "Type 'exec osyr-session' to retry", the only way to repair, never a login loop |
 
-A desktop that ended without `osyr-logout` (the second and third rows) did not close the other browser first. That
+A desktop that ended without `osyr-logout` (the second and third rows) did not close the browser first. That
 browser is then ending by itself and writing down its open windows, so `osyr-session` waits for it (`browser_quit`,
 the same 15 seconds at most) before it exits, since the end of the session stops every program at once. After
 `osyr-logout` it does not wait a second time. When the computer is turned off or restarted, a system unit does this
@@ -465,10 +464,13 @@ sleeps anyway, and the journal says "screen NOT locked": a laptop at 3 % must no
 When a laptop runs out of memory, the kernel ends the program with the highest score: its size plus its
 `oom_score_adj`. On a 7 GB laptop with seven browser tabs it once ended the sound and the session's message bus before
 the large web page that held the memory, because systemd gives every user service 200. Now each kind of program has
-its place, written in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: browser tabs first (900 for a
-tab not on show, 800 for the one on show, [[falken-apps#tabbar]]), then the box (700), the models (600 and 500),
+its place, written in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: OSYR Browser first (800, set
+by its launcher, like the diagrams editor's engine and the embedding model), then the box (700), the models (600 and 500),
 ordinary user services and what the person or the assistant runs (100), system services (0), and last the session
-(-100) and the screen locker (-200).
+(-100) and the screen locker (-200). The browser writes 0 for its own main process as it starts, so its 800 is given a
+second time once it runs: to the person's browser by the extension's native host ([[falken-apps#firefox]]), to the
+Diagrams editor's copy by a small program of the editor ([[falken-apps#drawio]]). The browser's own later changes are
+off by policy.
 
 A program may raise its value, and lower it only down to a floor that root gave one of its parents. So the floors are
 set from the system side: the login on tty1 at -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}),
@@ -482,10 +484,10 @@ assistant runs raise themselves to 100 at their start (`memorder.at_least`): the
 that runs the chat), the launcher (`osyr-menu`), every `osyr` command, the assistant's command lines and the Falken
 applications. One runaway program is then ended before the models and the session, never after them.
 
-Before the kernel has to choose, **systemd-oomd** acts on the browser's tabs alone: each tab runs in its own scope in
-{{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, and when memory has been short for 15 seconds
-({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd ends one whole tab. The problem report's `oom.txt`
-([[diagnostics#diag]]) lists what was ended, by name and size.
+**systemd-oomd**, which can act before the kernel has to choose, keeps its limits in
+{{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}} (swap 90 % full, or stalled on memory 40 % of the time for 15
+seconds) for units that ask to be watched. None of OSYR's units does, so it is the kernel that chooses. The problem
+report's `oom.txt` ([[diagnostics#diag]]) lists what either of the two ended.
 
 ## What this protects, and what it does not {#limits}
 

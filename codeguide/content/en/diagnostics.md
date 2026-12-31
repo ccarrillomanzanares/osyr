@@ -31,7 +31,7 @@ files:
   - scripts/osyr-diag-receiver.service
   - board/osyr/rootfs-overlay/etc/modprobe.d/rtl8723be.conf
 commands: [sys]
-commit: 3b7afa7b
+commit: 981e7eb9
 ---
 
 ## Why this piece exists {#why}
@@ -89,7 +89,7 @@ heavier ones live in the files below it. (One more sub-command, `sys sudo`, belo
 
 | Command | File | What it does |
 | --- | --- | --- |
-| `osyr sys status` | `sys.py` | what needs the person's attention: the factory password, and the other browser when it could not be kept current |
+| `osyr sys status` | `sys.py` | what needs the person's attention: the factory password, and the browser when it is old or not safe |
 | `osyr sys selftest` | `sys.py` | tests the hardware, one line each |
 | `osyr sys thermal` | `thermal.py` | CPU temperature, speed and throttling |
 | `osyr sys power` | `power.py` | the automatic battery / plugged-in profile |
@@ -282,7 +282,8 @@ can reverse it (`save_fix`, `f_undo`).
 :::why
 The assistant must not be able to hurt the computer while it tries to help. So some things are **never** closed or
 stopped, whatever is asked: the kernel's threads, the system's and other people's processes, the desktop, the
-terminal, the shells, sound, the network, the chat and every OSYR program, and the model server (its threads are
+terminal, the shells, sound, the network, the chat and every OSYR program (OSYR Browser is not one of these: the
+person may close it like any browser), and the model server (its threads are
 lowered instead). The lists are `NEVER_CLOSE`, `NEVER_CLOSE_PREFIX` and `NEVER_STOP` in `slow.py`. Text read from
 logs and from the process list is marked as data, not instructions (`NOTE`), because a hostile program could name
 itself with a sentence aimed at the model.
@@ -294,10 +295,17 @@ The self-test cannot check everything: whether a beep was heard, whether a USB s
 screen works. {{file:board/osyr/rootfs-overlay/usr/bin/osyr-hwtest}} is a guided test for a real machine. It does by itself all it can and
 asks the person only what needs eyes or ears. The list is `TESTS`: `boot`, `boot-time`, `services`, `storage`,
 `memory`, `selftest` (it runs the tests of `sys.py`), `model`, `vision`, `clipboard`, `bluetooth`, `network`, `web`,
-`battery`, `usb`, `lock` and `dictation`; a reminder is checked too. The `web` test sets `OSYR_BROWSER_KEEP=cog`: it
-tests the Falken browser even when Firefox is installed. The `web` test also checks that the browser's
-windows are one on show on workspace 2 and the others in the scratchpad, and that a page that goes to another site, back and
-there again still shows each page (`web-cross-site`; [[falken-apps#tabbar]]).
+`battery`, `usb`, `lock` and `dictation`; a reminder is checked too.
+
+The `web` test uses OSYR Browser as the person does, through `osyr browser open`, `read` and `tabs` from their own
+terminal, which needs no yes from the chat. The browser gives its pages only to a person at a terminal, so run from the
+chat or a scheduled task the test fails and says so (`NEEDS_GRANT`). It opens and reads the OSYR web page (or
+`OSYR_HWTEST_URL`), checks that the browser's window is one, on workspace 2 (`web-window`), and then, with small pages
+served from the computer itself, that cookies survive closing the browser (`web-cookie`), that a page which goes to
+another site, back and there again still shows each page (`web-cross-site`), and video and sound. It closes only the
+tabs it opened, known by their addresses, and leaves the person's. A browser that was already open is closed (for the
+cookie check) only after asking, and is opened again; without that yes the check is skipped. A browser the test started
+is closed in order at the end.
 
 Each test calls `record` with `ok`, `warn`, `fail` or `skip`. A question is asked by `ask`, which returns "nobody
 there" under `--auto` or when there is no terminal, and then the test is skipped, never failed. Since v0.76.0 only keys pressed after a question answer it, and where
@@ -311,11 +319,13 @@ send it through `osyr-diag --no-screenshots --quick`.
 | `--no-send` | do not offer to send the result |
 | `--only a,b` | only these tests (`--list` shows them) |
 
-One test shows how it deals with slow machines. The browser test opens each page through `open_page`. If the
-browser answers `PAGE_NOT_READY` (its engine is still starting), the page usually still comes, so
-`read_until` reads it again for up to `READY_WAIT` (150 seconds); a reader that does not answer yet (`PAGE_NOT_ANSWERING`) is waited for too. A page counts only when its words are there and its address is the one opened (`there`: the same host and a path that starts the same), so the page shown before cannot pass for it. A browser that is not open, an error page or a page that never comes still fail, and a `web-open` failure also records the answer's hint, the only place where some errors give their reason.
+One test shows how it deals with slow machines. The browser test opens each page through `open_page`. The person's
+open only hands the address to the browser, so `read_until` reads the page until it has come, for up to `READY_WAIT`
+(150 seconds; the browser's first start after boot can be slow). Only the answers of a page still on its way (`COMING`,
+such as `PAGE_NOT_READY` or `BROWSER_NOT_OPEN`) are waited through; any other refusal is final, and so is an address the
+running browser could not be given (`ADDRESS_NOT_DELIVERED`). A page counts only when its words are there and its address is the one opened (`there`: the same host and a path that starts the same), so the page shown before cannot pass for it. A `web-open` failure also records the answer's hint, the only place where some errors give their reason.
 
-The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check asks the person to click "Play sound" on the page (the browser starts sound only after a real click), waits at most `CLICK_WAIT` = 90 seconds for it and then at most `SOUND_WAIT` = 20 seconds for the sound ("AUDIO blocked" fails at once; no click, or `--auto`, is `skip`), because a slow machine starts the media system of the browser in seconds, not at once. Each detail of the report is kept on one line.
+The browser's media checks (`web-video`, `web-audio`) do not wait a fixed time: the video check reads the test page every 2 seconds until the video is 1 second in (at most `MEDIA_WAIT` = 30 seconds), and the sound check asks the person to click "Play sound" on the page (the browser starts sound only after a real click), waits at most `CLICK_WAIT` = 90 seconds for it and then at most `SOUND_WAIT` = 20 seconds for the sound ("AUDIO blocked" fails at once; no click, or `--auto`, is `skip`), because a slow machine starts the browser's media playback in seconds, not at once. Each detail of the report is kept on one line.
 
 ## The problem report: `osyr-diag` {#diag}
 
@@ -328,17 +338,20 @@ desktop did not start. It collects into a private temporary folder (`umask 077`)
 echo-cancel tests), voice files and sizes, the systemd journal and failed units, `oom.txt` (the programs ended
 because memory ran out, this start and the one before, by name and size, and the place of the session's programs
 now: [[login-and-session#memory]]), the model server's state and one
-short speed measurement, the network, the other browser's install state and its installer's journal
+short speed measurement, the network, the browser's version, whether it is old and what the image records of its build
 (`other-browser.txt`, and the launcher's own log of codes, [[the-box#other-browser]]), the result of `osyr sys selftest` and the last `osyr-hwtest`. Each command runs
 through `run`, which limits it to `RUN_TIMEOUT` seconds (20 by default) so nothing can hang the collection.
 
 **What it never collects.** It does not take AI provider keys, wifi passwords (`/var/lib/iwd` is left alone), the text
 of reminders (only how many there are), or `shell.log` (every command the assistant ran). The logs from the person's
 state folder are sent **by name**: the list `SENT_LOGS` (it includes `sway.log` and, since v0.73.0, `sway.log.tail`,
-the last lines of a long session that `osyr-logcap` keeps when `sway.log` is full; [[login-and-session#logcap]]), and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the other browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in v0.72.0, also `microphone.log`, the same for the microphone), and their `.old`. A
+the last lines of a long session that `osyr-logcap` keeps when `sway.log` is full; [[login-and-session#logcap]]), and a second list, `NEVER_SENT_LOGS`, of logs that stay. Among them are `browser-host.log` (the browser's messaging host) and `camera.log` (each use of the box's camera, with the person's program names; in v0.72.0, also `microphone.log`, the same for the microphone), and their `.old`. A
 new log is not sent until someone decides it should be; the test `tests/diag_cases.py` fails if the tree can
 write a log that is in neither list. The Falken applications ([[falken-apps]]) are described only by how they work:
-`osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title.
+`osyr-diag-apps` starts each one apart and reports counts and yes/no answers, never a note, a mail or a title. The browser's
+link and downloads logs are not copied either: the report gets how often each link event and reason happened in 14 days
+(`apps/browser-link.txt`) and, for downloads, lines rebuilt from checked fields only, never an address or a file's name
+(`apps/browser-downloads.txt`).
 
 **What it asks.** With a terminal it first asks what happened; the text goes into `description.txt`, the first thing
 a reader sees. Then, each one optional and off by default: pictures of the desktops, which of the

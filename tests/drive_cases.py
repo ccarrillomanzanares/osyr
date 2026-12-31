@@ -232,7 +232,19 @@ def main():
     open(os.path.join(HOME, "apps", "notes.desktop"), "w").write("[Desktop Entry]\nName=Notes\nExec=falken-view notes\n")
     open(os.path.join(HOME, "apps", "falken-notes.desktop"), "w").write(
         "[Desktop Entry]\nName=Falken Notes\nExec=falken-notes\n")
-    for ident, app in (("falken-view", "notes"), ("Falken-View", "notes"), ("falken-notes", "falken-notes")):
+    # (the Diagrams editor's window, the browser with a profile of its own: a Falken window, and no window of the
+    # browser's application)
+    editor = "falken-diagrams-editor.e1234abcd"
+    open(os.path.join(HOME, "apps", f"{editor}.desktop"), "w").write(
+        f"[Desktop Entry]\nName=Diagram editor window\nExec={editor}\n")
+    open(os.path.join(HOME, "apps", "osyr-browser.desktop"), "w").write(
+        "[Desktop Entry]\nName=OSYR Browser\nExec=osyr-browser\n")
+    screen([CHAT, {"id": 42, "pid": 420, "app_id": editor, "name": "d - Diagrams editor", "ws": 5}])
+    r = osyr("app", "type", "osyr-browser", "y")
+    check("diagrams-editor-is-no-browser-window", r.get("code") == "APP_NOT_RUNNING" and not wtype_calls(), r)
+    os.unlink(os.path.join(HOME, "apps", "osyr-browser.desktop"))
+    for ident, app in (("falken-view", "notes"), ("Falken-View", "notes"), ("falken-notes", "falken-notes"),
+                       (editor, editor)):
         screen([CHAT, {"id": 40, "pid": 400, "app_id": ident, "name": app, "ws": 5}])
         for verb, what in (("type", "y"), ("key", "enter")):
             r = osyr("app", verb, app, what)
@@ -247,7 +259,7 @@ def main():
             check(f"ask-window-{ident}-{verb}", r.get("code") == "TYPE_REFUSED" and "Falken" in r.get("hint", "")
                   and not wtype_calls(), r)
     # The other browser's windows (Firefox): refused as the Falken browser's; the browser tools instead
-    for desk, ident, props in (("osyr-other-browser", "osyr-other-browser", None), ("firefox", "firefox", None),
+    for desk, ident, props in (("osyr-browser", "osyr-browser", None), ("firefox", "firefox", None),
                                ("firefox-esr", "firefox-esr", None), ("org.mozilla.firefox", "org.mozilla.firefox", None),
                                ("firefox-esr", None, {"class": "Firefox-ESR"})):
         open(os.path.join(HOME, "apps", f"{desk}.desktop"), "w").write(
@@ -309,7 +321,7 @@ def main():
     pad = {"id": "mousepad"}
     fx = {"id": apps.OTHER_BROWSER_ID}
     secret_title = "Fx-Title-Marker-3kq - Mozilla Firefox"
-    for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-other-browser", "name": secret_title}, ""),
+    for a, w, want in ((pad, PAD, PAD["name"]), (fx, {"app_id": "osyr-browser", "name": secret_title}, ""),
                        (pad, {"app_id": "firefox", "name": secret_title}, ""),
                        (pad, {"app_id": "org.mozilla.firefox", "name": secret_title}, ""),
                        (pad, {"window_properties": {"class": "Firefox-ESR"}, "name": secret_title}, ""),

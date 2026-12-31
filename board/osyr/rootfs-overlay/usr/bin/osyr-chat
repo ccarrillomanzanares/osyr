@@ -436,8 +436,6 @@ TOOLS = [
             "- app list | app run <id> [file] [--desktop <n>] | app move <id|front> <desktop> | "
             "app where [<id>]: which desktop and screen | app stop <id> | app type <id> | "
             "app key <id> <keys...> (e.g. ctrl+s)\n"
-            "- browser engine firefox on: when the user asks you to use Firefox (OSYR asks them yes or no; after a no, do not ask "
-            "again) | browser engine firefox off\n"
             "- doc <english words>: OSYR's help | doc changes [vX.Y.Z] | version: which OSYR this is\n"
             "- a11y status | a11y read [--selection]: read aloud the window the user looks at (you never get its text) | a11y stop "
             "| a11y zoom in|out|reset | a11y contrast on|off | a11y font bigger|smaller|reset\n"
@@ -1757,7 +1755,7 @@ class Chat(agent.Agent):
         # (its own `browser tabs` call must not take the place of the real call's errors in the log)
         kept = APP_STDERR[0]
         sess.front_probe = True   # (the chat's own list: the model is not shown it, so its tab numbers stay)
-        sess.own_list = True      # (and it is not a read of Firefox by the model)
+        sess.own_list = True      # (and it is not a read of the browser by the model)
         try:
             return super().tab_state(sess)
         finally:
@@ -1780,7 +1778,7 @@ class Chat(agent.Agent):
         try:
             p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                stderr=subprocess.PIPE, timeout=timeout, stdin=subprocess.DEVNULL,
-                               env=self.application_env(sess))
+                               env=self.application_env(sess), pass_fds=falkencli.grant_fds())
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
                     "hint": "Tell the user it took too long; they can run the command again later."}, False
@@ -2460,45 +2458,6 @@ def can_ask():
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def engine_request(args, sess):
-    """`browser engine firefox on|off` from the assistant. On: the chat asks the person (a question OSYR writes, with
-    nothing of the model's in it, answered only with the keyboard: a /command typed at it is a no), and only their
-    yes turns the setting on; a no is kept for the conversation and the model is told not to ask again. Off: asks
-    nothing (it narrows what the assistant may do). Where nobody can answer (no terminal) it stays refused."""
-    rest = [a for a in args[2:]]
-    form = " ".join(rest).lower().split() if all(not a.startswith("-") for a in rest) else []
-    if len(form) != 2 or form[0] != "firefox" or form[1] not in ("on", "off"):
-        print(f"{DIM}[not run: the user's own command]{RESET}")
-        return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_FORM}
-    if form[1] == "off":
-        said, why = falkencli.engine_set_firefox(False)
-        if said is None:
-            return {"ok": False, "code": "ENGINE_UNWRITABLE", "data": {"error": why},
-                    "hint": "The setting could not be saved. Tell the user."}
-        return {"ok": True, "code": "OK", "data": {"firefox": False}, "say": said}
-    if falkencli.engine_firefox_on():
-        return {"ok": True, "code": "OK", "data": {"firefox": True}, "say": "Firefox is already on for the assistant."}
-    if not can_ask():
-        print(f"{DIM}[not run: nobody here to ask]{RESET}")
-        return {"ok": False, "code": "USER_ONLY", "data": {}, "hint": falkencli.ENGINE_USER_ONLY}
-    if sess is not None and getattr(sess, "engine_declined", False):
-        return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": falkencli.ENGINE_DECLINED}
-    if sess is not None and (getattr(sess, "read_outside", False)
-                             or (getattr(sess, "tainted", False) and not AGENT.heard)):
-        # (read_outside: this turn read text from an application, also in a heard turn, whose taint is from its start)
-        print(f"{DIM}[not run: this turn read text from outside]{RESET}")
-        return {"ok": False, "code": "ENGINE_NOT_FROM_OUTSIDE", "data": {}, "hint": falkencli.ENGINE_FROM_OUTSIDE}
-    if not ask_yes(falkencli.ENGINE_QUESTION):
-        if sess is not None:
-            sess.engine_declined = True
-        return {"ok": False, "code": "USER_DECLINED", "data": {}, "hint": falkencli.ENGINE_DECLINED}
-    said, why = falkencli.engine_set_firefox(True)
-    if said is None:
-        return {"ok": False, "code": "ENGINE_UNWRITABLE", "data": {"error": why},
-                "hint": "The setting could not be saved. Tell the user."}
-    return {"ok": True, "code": "OK", "data": {"firefox": True}, "say": said}
-
-
 def _run_osyr_args(args, sess=None, text=None):
     """Runs one `osyr` command for the model (_run_osyr_args_inner). The frozen front window (FRONT_ENV) is in the
     environment only during that call: nothing else this program starts inherits it (22 Dec 2026 re-review)."""
@@ -2627,11 +2586,6 @@ def _run_osyr_args_inner(args, sess=None, text=None):
         return {"ok": False, "code": "USER_ONLY", "data": {},
                 "hint": "The camera for a program of the box (osyr box camera <program>) is given only by the user, "
                         "in a terminal of their own (Super+Return). Tell them the command."}
-    if words[:2] == ["browser", "engine"] and len(args) > 2:
-        # Which browsers the assistant may drive is the person's (a page could talk it into widening its reach);
-        # plain 'osyr browser engine' (show) is allowed. 'firefox on' is the person's yes to OSYR's own question,
-        # 'firefox off' asks nothing; any other word or option, written however, is refused.
-        return engine_request(args, sess)
     if words[:1] == ["passwords"] and (len(words) < 2 or words[1] not in PASSWORDS_AGENT):
         print(f"{DIM}[not run: the user's own command]{RESET}")
         return {"ok": False, "code": "USER_ONLY", "data": {},
@@ -2756,7 +2710,7 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                 # A command that uses the box runs in a group of its own, so that all of it can
                 # be stopped. (the box says what it is doing on stderr: shown as it comes, it can take minutes)
                 p = subprocess.Popen(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
-                                     stderr=None if long_box else subprocess.PIPE,
+                                     stderr=None if long_box else subprocess.PIPE, pass_fds=falkencli.grant_fds(),
                                      stdin=subprocess.DEVNULL, start_new_session=True)
                 try:
                     out, err = p.communicate(timeout=timeout)
@@ -2783,6 +2737,7 @@ def _run_osyr_args_inner(args, sess=None, text=None):
                 # administrator command needs the one typed in the chat (security.verify)
                 p = subprocess.run(["osyr", *args, "--json"], stdout=subprocess.PIPE, text=True,
                                    stderr=subprocess.PIPE, timeout=timeout, start_new_session=words[:1] == ["passwords"],
+                                   pass_fds=falkencli.grant_fds(),
                                    **({"input": secret + "\n"} if secret is not None else {"stdin": subprocess.DEVNULL}))
         except subprocess.TimeoutExpired:
             return {"ok": False, "code": "TIMEOUT", "data": {"error": f"osyr {shown} took more than {timeout} s"},
@@ -2794,6 +2749,13 @@ def _run_osyr_args_inner(args, sess=None, text=None):
             res = json.loads(p.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
             return {"ok": False, "code": "BAD_OUTPUT", "data": {"output": (p.stdout + (p.stderr or ""))[-500:]}}
+        # A page of the browser the request was not allowed yet (`osyr translate page`): the person's question
+        if res.get("code") == "NEEDS_GRANT" and words[:2] == ["translate", "page"]:
+            data = res.get("data") or {}
+            said = AGENT.ask_grant(sess, data.get("tab"), data.get("kind"))
+            if said is not True:
+                return said
+            continue
         # The contract asks for a token for sensitive actions: the user already said yes
         # (or is asked now, with what the command explains)
         # A file's content going to a remote provider: like the clipboard, ask first
@@ -2957,7 +2919,7 @@ def run_look(question, sess):
     used = {}  # the server's token counts, for 'osyr ai usage'
     res = _run_look(question, sess, used)
     if res.get("ok") and firefox_showing():
-        # (a picture of a Firefox window is a read from it: core's Firefox rule, with no site known)
+        # (a picture of the browser's window is a read from it: core's rule for its pages, with no site known)
         sess.fx_sites = getattr(sess, "fx_sites", set()) | {""}
     counts = ({"prompt_tokens": used.get("prompt_tokens"), "tokens": used["completion_tokens"], "exact": True}
               if used.get("completion_tokens") is not None else {})
@@ -2969,7 +2931,7 @@ def run_look(question, sess):
 
 
 def firefox_showing():
-    """Is a Firefox window on show? True when sway cannot be asked."""
+    """Is a window of the browser on show? True when sway cannot be asked."""
     try:
         out = subprocess.run(["swaymsg", "-t", "get_tree", "-r"], capture_output=True, text=True, timeout=5,
                              check=True).stdout
@@ -3237,12 +3199,12 @@ def tool_front(args, sess):
 FRONT_AFTER_OUTSIDE_HINT = ("Not looked: this turn already read text from outside, and the window in front is looked at "
                             "only on the user's own words. If they want it, they ask again.")
 FRONT_AFTER_OUTSIDE_LINE = "[not looked at: this request already read outside text]"
-FRONT_PROBE = ("engine", "firefox", "looked_pid")   # (browser tabs' fields for the front tool only: never the model's)
+FRONT_PROBE = ("looked_pid",)   # (browser tabs' field for the front tool only: never the model's)
 
 
 def front_run(words, sess, text=None):
     """An application call of the front tool's: `browser tabs` with FALKEN_FRONT=1 (Chat.application_env), so that
-    its answer also says which browser the tools work on and the pid of the Firefox looked at last."""
+    its answer also says the pid of the browser window looked at last."""
     probe = list(words[:2]) == ["browser", "tabs"]
     sess.front_probe = probe
     try:
@@ -3252,7 +3214,7 @@ def front_run(words, sess, text=None):
 
 
 def without_probe(res):
-    """The front tool's result without the tabs list's probe fields (they only told front which window is read)."""
+    """The front tool's result without the tabs list's probe field (it only told front which window is read)."""
     if isinstance(res, dict) and isinstance(res.get("data"), dict) and any(k in res["data"] for k in FRONT_PROBE):
         res = dict(res, data={k: v for k, v in res["data"].items() if k not in FRONT_PROBE})
     return res

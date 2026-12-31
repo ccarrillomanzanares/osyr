@@ -3,7 +3,7 @@ id: login-and-session
 title: La pantalla d'inici de sessió, la sessió i la pantalla de bloqueig
 short: Inici de sessió i sessió
 summary: Qui inicia sessió i com: osyr-getty a tty1, la pantalla d'inici de sessió de greetd dibuixada en un terminal, les piles de PAM, osyr-session arrencant sway, els serveis propis de la persona un cop oberta la seva carpeta personal, tancar la sessió i la pantalla de bloqueig.
-commit: acdc79aa
+commit: c938481d
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -326,7 +326,7 @@ igualment `user-units fail IMPORT` mitjançant `osyr-trace`. `osyr-call-ring` i 
 escriure al llançador (Súper+D). Primer pregunta, a la llengua de la persona, amb el menú del llançador
 (`osyr-menu`): «Cancel» (Cancel·la) és la primera línia, després «Log out» (Tanca la sessió), després els títols de les finestres obertes (`windows()` llegeix
 l'arbre de sway; com a màxim `MAX_LISTED` = 8, després «and N more», i N més), perquè el seu treball sense desar es perd. Escape o «Cancel»
-no canvia res. En «Log out», `close_browser()` primer fa que l'altre navegador (Firefox) tanqui les seves finestres en ordre mentre
+no canvia res. En «Log out», `close_browser()` primer fa que OSYR Browser tanqui les seves finestres en ordre mentre
 encara tenen una pantalla, perquè puguin tornar la propera vegada ([[the-box#other-browser-quit]]): espera com a màxim 15
 segons, gens quan aquest navegador no està en marxa, i una fallada s'anota al registre (`BROWSER_STILL_RUNNING`,
 `BROWSER_QUIT_FAILED`) però mai no atura el tancament de sessió. Des de la v0.76.0, el fitxer de marca que s'anomena a continuació ja s'ha escrit abans (`mark()`), perquè allò que es tanca no s'anoti com a tancat. Després `leave()` escriu un fitxer de marca, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, mai
@@ -344,7 +344,7 @@ de temps ha estat en marxa sway:
 | en un ordinador instal·lat (hi és `/etc/osyr/install.conf`): sway ha funcionat almenys 10 segons i després ha fallat (una caiguda) | diu «the desktop stopped» (l'escriptori s'ha aturat) amb el camí del registre, escriu un rastre (`session crash-end`), espera 5 segons i surt: la sessió acaba, la carpeta personal es bloqueja i torna la pantalla d'inici de sessió |
 | sway no ha pogut arrencar o ha acabat en menys de 10 segons, o qualsevol fallada al llapis USB | un shell a tty1 amb el camí del registre i «Type 'exec osyr-session' to retry» (escriu «exec osyr-session» per tornar-ho a provar), l'única manera de reparar, mai un bucle d'inici de sessió |
 
-Un escriptori que s'ha acabat sense `osyr-logout` (la segona i la tercera fila) no ha tancat abans l'altre navegador. Aquest
+Un escriptori que s'ha acabat sense `osyr-logout` (la segona i la tercera fila) no ha tancat abans el navegador. Aquest
 navegador llavors s'està acabant sol i anota les finestres obertes, de manera que `osyr-session` l'espera (`browser_quit`,
 amb el mateix màxim de 15 segons) abans de sortir, ja que el final de la sessió atura tots els programes de cop. Després
 d'`osyr-logout` no espera una segona vegada. Quan l'ordinador s'apaga o es reinicia, una unitat del sistema fa aquesta
@@ -423,10 +423,12 @@ dorm igualment, i el diari diu «screen NOT locked» (pantalla NO bloquejada): u
 Quan un portàtil es queda sense memòria, el nucli acaba el programa amb la puntuació més alta: la seva mida més el seu
 `oom_score_adj`. En un portàtil de 7 GB amb set pestanyes del navegador va acabar una vegada el so i el bus de
 missatges de la sessió abans que la pàgina web gran que ocupava la memòria, perquè systemd dona 200 a tots els serveis
-de l'usuari. Ara cada mena de programa té el seu lloc, escrit a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primer les pestanyes del navegador (900 una
-pestanya que no és a la vista, 800 la que és a la vista, [[falken-apps#tabbar]]), després la caixa (700), els models
+de l'usuari. Ara cada mena de programa té el seu lloc, escrit a {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: primer OSYR Browser (800, ho posa el seu llançador, com el motor de l'editor de diagrames i el model d'embeddings), després la caixa (700), els models
 (600 i 500), els serveis normals de l'usuari i el que executen la persona o l'assistent (100), els serveis del sistema (0) i al final la sessió (-100) i el
-bloqueig de pantalla (-200).
+bloqueig de pantalla (-200). El navegador escriu 0 per al seu propi procés principal quan s'engega, així que el seu
+800 se li dona una segona vegada quan ja està en marxa: al navegador de la persona, l'amfitrió natiu de l'extensió
+([[falken-apps#firefox]]); a la còpia de l'editor de Diagrames, un petit programa del mateix editor
+([[falken-apps#drawio]]). Els canvis posteriors del mateix navegador estan desactivats per política.
 
 Un programa pot pujar el seu valor, i baixar-lo només fins a un terra que root va donar a un dels seus pares. Per això
 els terres es posen des del costat del sistema: l'inici de sessió a tty1 a -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), el gestor d'usuari de la
@@ -436,9 +438,10 @@ swaylock acaba igualment, sway manté la pantalla bloquejada, i `osyr-idle` enge
 
 Tot el que engega sway n'hereta el -100, així que els programes que executen la persona o l'assistent pugen a 100 en arrencar (`memorder.at_least`): el terminal (`osyr-term`, llevat del que executa el xat), el llançador (`osyr-menu`), cada ordre `osyr`, les línies d'ordres de l'assistent i les aplicacions de Falken. Així un programa desbocat acaba abans que els models i la sessió, mai després.
 
-Abans que el nucli hagi de triar, **systemd-oomd** actua només sobre les pestanyes del navegador: cada pestanya corre
-en el seu propi àmbit a {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, i quan la memòria fa 15 segons que és escassa ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd acaba una pestanya sencera.
-L'`oom.txt` de l'informe de problemes ([[diagnostics#diag]]) diu què s'ha acabat, per nom i mida.
+**systemd-oomd**, que pot actuar abans que el nucli hagi de triar, manté els seus límits a {{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}
+(swap ple al 90 %, o aturat esperant memòria el 40 % del temps durant 15 segons) per a les unitats que demanin ser
+vigilades. Cap unitat d'OSYR ho demana, de manera que qui tria és el nucli. L'`oom.txt` de l'informe de problemes
+([[diagnostics#diag]]) diu què ha acabat qualsevol dels dos.
 
 ## Què protegeix això, i què no {#limits}
 

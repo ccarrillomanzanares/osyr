@@ -13,7 +13,7 @@ request started, kept by the system and never by the model, and what the `front`
 - The frozen window is identified by sway's container id AND its pid (with the pid's start time) AND its app id: any
   of them different when it is read, and it is FRONT_GONE.
 - Never content: OSYR's own private windows (vault, secrets, call video, the meeting question, a floating prompt the
-  chat did not start), the lock, terminals, the box's windows, a private Firefox window. A program's title only for a
+  chat did not start), the lock, terminals, the box's windows, a private window of the browser. A program's title only for a
   local provider, and never for a browser's or the box's window.
 - Results carry a closed vocabulary (codes, kinds, OSYR's own application names); traces carry codes only: never a
   title, a page's text, an address or a path.
@@ -36,15 +36,14 @@ FRONT_SIGNAL = signal.SIGRTMIN + 6   # osyr-voice start -> the chat: freeze the 
 SELF_APP_IDS = ("osyr-ask",)   # the floating prompt; the real one is excluded by its pid (excluded_pids)
 OWN = ("falken-passwords", "osyr-secret", "osyr-call-video", "osyr-meeting-ask", "osyr-ask")
 # A window of another program may choose any app id (etc/sway/config): an id of OSYR's or Falken's that is not proven
-# to be the program it names (a browser tab's engine, a view's process) is treated as OSYR's own: never read
+# to be the program it names (a view's process) is treated as OSYR's own: never read
 OWN_PREFIXES = ("falken-", "osyr-")
-FIREFOX_APP_IDS = ("osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox")   # = passwords/daemon.py
+FIREFOX_APP_IDS = ("osyr-browser", "osyr-other-browser", "firefox", "firefox-esr", "org.mozilla.firefox")   # = passwords/daemon.py
 VIEW_APP_ID = "falken-view"
-BROWSER_TAB = re.compile(r"falken-browser\.(t[1-9][0-9]{0,8})")
 BOX_COMMS = ("conmon", "crun", "runc", "catatonit", "podman", "slirp4netns")
 # A program whose title is never given (a browser's title is the page's: it may be what the person typed in a field)
 BROWSERISH = re.compile(r"firefox|chrom|browser|brave|epiphany|webkit|opera|vivaldi|qutebrowser|falkon|midori|"
-                        r"librewolf|^cog$|navigat|edge", re.I)
+                        r"librewolf|navigat|edge", re.I)
 TERMINALS = re.compile(r"foot|xterm|kitty|alacritty|konsole|terminal|tilix|rxvt|wezterm|^st$|sakura|terminology", re.I)
 VIEW_CODE = "from falken import view"     # (osyr/falkencli.py: the view's window runs python -I -c <this...> <app>)
 GUARDS = ("prompt", "show", "window", "secret", "video")   # onscreen codes that refuse; "browser" goes on (15.2)
@@ -62,7 +61,7 @@ PROC = "/proc"
 
 CODES = ("OK", "FRONT_NONE", "REPEATED", "FRONT_LOCKED", "FRONT_GUARDED", "FRONT_GONE", "FRONT_OWN",
          "FRONT_MISMATCH", "FRONT_NOT_ALLOWED", "FRONT_TERMINAL", "FRONT_NO_READER", "USER_DECLINED", "NOT_SENT")
-KINDS = ("own", "browser", "firefox", "view", "terminal", "box", "program")
+KINDS = ("own", "browser", "view", "terminal", "box", "program")
 HINTS = {
     "FRONT_NONE": "No other window was in front: the user was in the chat. Ask them which window they mean.",
     "REPEATED": "You already looked at the window in front in this turn (the answer is above). Do not look again: "
@@ -72,7 +71,7 @@ HINTS = {
     "FRONT_GONE": "The window that was in front has closed.",
     "FRONT_OWN": "A window of OSYR's own that the assistant does not read.",
     "FRONT_MISMATCH": "The browser tab in front is not the one OSYR reads; ask the user to click it and ask again.",
-    "FRONT_NOT_ALLOWED": "Firefox is not open to the assistant; the user can allow it: osyr browser engine",
+    "FRONT_NOT_ALLOWED": "The user did not allow reading this tab",
     "FRONT_TERMINAL": "A terminal: OSYR does not read terminals for you. The user can hear it with Super+R.",
     "FRONT_NO_READER": "OSYR has no reader for this program. If the user wants it looked at, they can type /look.",
 }
@@ -324,30 +323,6 @@ def still_there(s, tree=None):
 
 # --- What kind of window -----------------------------------------------------------------------------------------
 
-def browser_tabs_pids():
-    """{tab: (pid, start)} from the Falken browser's list of tabs ($XDG_RUNTIME_DIR/falken/browser/tabs.json, a
-    private folder of this user's): only the ids and the pids, nothing of the pages."""
-    base = os.environ.get("XDG_RUNTIME_DIR")
-    if not base:
-        return {}
-    d = os.path.join(base, "falken", "browser")
-    try:
-        st = os.lstat(d)
-        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or stat.S_IMODE(st.st_mode) & 0o077:
-            return {}
-        fd = os.open(os.path.join(d, "tabs.json"), os.O_RDONLY | os.O_NOFOLLOW)
-        with os.fdopen(fd, "rb") as f:
-            data = json.loads(f.read(1 << 20))
-    except (OSError, ValueError, RecursionError):
-        return {}
-    out = {}
-    for t in (data.get("tabs") if isinstance(data, dict) else None) or []:
-        if isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("pid"), int) \
-                and not isinstance(t.get("pid"), bool):
-            out[t["id"]] = (t["pid"], t.get("start") if isinstance(t.get("start"), int) else None)
-    return out
-
-
 def falken_names():
     try:
         from . import falkencli
@@ -409,19 +384,13 @@ def program_name(n, box=False):
 
 
 def classify(n):
-    """(kind, info) of a live window: info has "app" (OSYR's name for it, or None) and, by kind, "tab" (a browser
-    tab's id) or "view" (the application a view shows)."""
+    """(kind, info) of a live window: info has "app" (OSYR's name for it, or None) and, for a view, "view" (the
+    application it shows)."""
     if n.get("test") is not None:
         return test_classify(n["test"])
     app_id, klass = app_id_of(n), class_of(n)
     pid = n.get("pid") if isinstance(n.get("pid"), int) else 0
     if app_id in OWN or klass in OWN:
-        return "own", {"app": None}
-    m = BROWSER_TAB.fullmatch(app_id)
-    if m:
-        engine = browser_tabs_pids().get(m.group(1))
-        if engine and engine[0] == pid and (engine[1] is None or engine[1] == start_time(pid)):
-            return "browser", {"app": "browser", "tab": m.group(1)}
         return "own", {"app": None}
     if app_id == VIEW_APP_ID:
         shown = view_app(pid)
@@ -431,14 +400,14 @@ def classify(n):
     if pid and in_box(pid):
         return "box", {"app": program_name(n, box=True)}
     if app_id in FIREFOX_APP_IDS or klass in FIREFOX_APP_IDS:
-        return "firefox", {"app": "firefox"}
+        return "browser", {"app": "browser"}   # (any program may say so: browser_front checks which process it is)
     if comm(pid) == "foot" or TERMINALS.search(app_id) or TERMINALS.search(klass):
         return "terminal", {"app": None}
     return "program", {"app": program_name(n)}
 
 
 def kind(node):
-    """own, browser, firefox, view, terminal, box or program (4.2)."""
+    """own, browser, view, terminal, box or program (4.2)."""
     return classify(node)[0]
 
 
@@ -459,6 +428,8 @@ def test_spec():
         spec = json.loads(os.environ.get("OSYR_TEST_FRONT") or "null")
     except ValueError:
         return None
+    if isinstance(spec, dict) and spec.get("kind") == "firefox":
+        spec = dict(spec, kind="browser")   # (the families written when OSYR had two browsers)
     return spec if isinstance(spec, dict) and spec.get("kind") in KINDS + ("none",) else None
 
 
@@ -488,9 +459,7 @@ def test_classify(spec):
         v = spec.get("view") if isinstance(spec.get("view"), dict) else {}
         return "view", {"app": v.get("app"), "view": v.get("app"), "request": v}
     if k == "browser":
-        return "browser", {"app": "browser", "tab": None}
-    if k == "firefox":
-        return "firefox", {"app": "firefox"}
+        return "browser", {"app": "browser"}
     if k in ("program", "box"):
         return k, {"app": clean_name(spec.get("app")) or None}
     return k, {"app": None}
@@ -815,9 +784,7 @@ def describe(snapshot, sess, run, provider_local):
             return done(own_result("FRONT_NO_READER", "view", app))
         return done(with_window(run(words), "view", app), f"{words[0]}.{words[1]}")
     if k == "browser":
-        return done(*browser_front(node, info, run))
-    if k == "firefox":
-        return done(*firefox_front(node, snapshot, run))
+        return done(*browser_front(node, snapshot, run))
     return done(own_result("FRONT_OWN", "own", None))
 
 
@@ -835,47 +802,38 @@ def current_of(tabs_res):
     return data, (now[0] if len(now) == 1 else None), tabs
 
 
-def browser_front(node, info, run):
-    """A tab of the Falken browser in front (its app id names the tab and its pid is that tab's engine): read only if
-    the browser says the tab it reads is that one (same place in its list of live tabs; with an "engine" said, cog)."""
+def not_allowed(res):
+    """The browser needs the person's yes and nobody was there to give it (the chat asks, and answers USER_DECLINED
+    after a no)."""
+    return isinstance(res, dict) and res.get("code") == "NEEDS_GRANT"
+
+
+def browser_front(node, snapshot, run):
+    """The browser in front: read only when its window looked at last, as the browser's link knows it, is the frozen one
+    (same pid: "looked_pid"), and the current tab's title is the start of the window's title (a check only: the title
+    never goes to the model). A private window has no current tab: FRONT_MISMATCH."""
     tabs_res = run(["browser", "tabs"])
     if passed_through(tabs_res):
         return with_window(tabs_res, "browser", "browser"), "browser.tabs"
-    data, now, tabs = current_of(tabs_res)
-    if now is None or (isinstance(data, dict) and data.get("engine") not in (None, "cog")):
-        return own_result("FRONT_MISMATCH", "browser", "browser"), "browser.tabs"
-    if node.get("test") is None:
-        live = [t for t, (pid, start) in browser_tabs_pids().items()
-                if start_time(pid) is not None and (start is None or start_time(pid) == start)]
-        order = sorted(live, key=lambda t: int(t[1:]))
-        if len(order) != len(tabs) or info.get("tab") not in order or now.get("tab") != order.index(info["tab"]) + 1:
-            return own_result("FRONT_MISMATCH", "browser", "browser"), "browser.tabs"
-    return with_window(run(["browser", "read"]), "browser", "browser"), "browser.read"
-
-
-def firefox_front(node, snapshot, run):
-    """Firefox in front: read only when the browser works on Firefox (its "engine"), the link's own window looked at
-    last is the frozen one (same pid: "looked_pid"), and the current tab's title is the start of the window's title
-    (a check only: the title never goes to the model). A private window has no current tab: FRONT_MISMATCH."""
-    tabs_res = run(["browser", "tabs"])
-    if passed_through(tabs_res):
-        return with_window(tabs_res, "firefox", "firefox"), "browser.tabs"
+    if not_allowed(tabs_res):
+        return own_result("FRONT_NOT_ALLOWED", "browser", "browser"), "browser.tabs"
     data, now, _ = current_of(tabs_res)
     data = data if isinstance(data, dict) else {}
-    if data.get("firefox") is False:
-        return own_result("FRONT_NOT_ALLOWED", "firefox", "firefox"), "browser.tabs"
     test = node.get("test") is not None
-    if data.get("engine") != "firefox" or now is None \
-            or (not test and (data.get("looked_pid") != snapshot.pid or not title_starts(now.get("title"),
-                                                                                         node.get("name")))):
-        return own_result("FRONT_MISMATCH", "firefox", "firefox"), "browser.tabs"
+    if now is None \
+            or (not test and (data.get("looked_pid") != snapshot.pid
+                              or (not data.get("limited")   # (no yes to see the list: no title to compare here; the
+                                  and not title_starts(now.get("title"), node.get("name"))))):   # read's own is)
+        return own_result("FRONT_MISMATCH", "browser", "browser"), "browser.tabs"
     res = run(["browser", "read"])
+    if not_allowed(res):
+        return own_result("FRONT_NOT_ALLOWED", "browser", "browser"), "browser.read"
     if not passed_through(res) and isinstance(res, dict) and res.get("ok") and not test:
         page = (res.get("data") or {}).get("title") if isinstance(res.get("data"), dict) else None
         live = still_there(snapshot)
         if live is None or not title_starts(page, live.get("name")):
-            return own_result("FRONT_MISMATCH", "firefox", "firefox"), "browser.read"
-    return with_window(res, "firefox", "firefox"), "browser.read"
+            return own_result("FRONT_MISMATCH", "browser", "browser"), "browser.read"
+    return with_window(res, "browser", "browser"), "browser.read"
 
 
 # --- What the person sees, and the trace ---------------------------------------------------------------------------
@@ -886,14 +844,12 @@ FALKEN_APPS = ("notes", "agenda", "music", "photos", "mail", "news", "browser", 
 
 def app_field(app):
     """The trace's "app": an application of OSYR's own list, or "other"."""
-    return app if app in FALKEN_APPS or app == "firefox" else ("other" if app else None)
+    return app if app in FALKEN_APPS else ("other" if app else None)
 
 
 def app_said(app, lang):
     from . import chatline
     names = chatline.APP_NAMES.get((lang or "en")[:2], chatline.APP_NAMES["en"])
-    if app == "firefox":
-        return "Firefox"
     return names.get(app) or chatline.APP_NAMES["en"].get(app) or (app.capitalize() if app in FALKEN_APPS else app)
 
 
@@ -901,7 +857,7 @@ LINES = {
     "FRONT_NONE": "no other window was in front", "REPEATED": "already looked in this request",
     "FRONT_LOCKED": "the screen is locked", "FRONT_GUARDED": "something private is on the screen",
     "FRONT_GONE": "the window has closed", "FRONT_MISMATCH": "the browser tab in front is not the one OSYR reads",
-    "FRONT_NOT_ALLOWED": "Firefox is not open to the assistant",
+    "FRONT_NOT_ALLOWED": "The user did not allow reading this tab",
 }
 
 
@@ -919,7 +875,7 @@ def visible_line(result, lang):
         return "[looked at: a terminal (not read)]"
     if k == "own":
         return "[looked at: a window of OSYR's own (not read)]"
-    name = app_said(app, lang) if app in FALKEN_APPS or app == "firefox" else clean_name(app or "a program", 40)
+    name = app_said(app, lang) if app in FALKEN_APPS else clean_name(app or "a program", 40)
     if code == "FRONT_NO_READER":
         return f"[looked at: {name} (not read)]"
     if code == "USER_DECLINED":

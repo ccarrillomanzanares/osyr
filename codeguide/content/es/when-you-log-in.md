@@ -2,7 +2,7 @@
 id: when-you-log-in
 title: Qué ocurre cuando escribes tu contraseña en la pantalla de entrada
 summary: Paso a paso, de la lista de nombres a tu escritorio: osyr-getty, greetd, la pantalla dibujada en una terminal, las comprobaciones de PAM, la clave de tu carpeta personal que va al kernel, y osyr-session arrancando sway.
-commit: acdc79aa
+commit: be28ecde
 ---
 
 Este recorrido es el inicio de sesión de cada día en un OSYR **instalado**: el ordenador ha arrancado, el volumen cifrado de `/home`
@@ -99,14 +99,14 @@ greetd entrega la contraseña a [[glossary#pam|PAM]], la biblioteca de Linux que
     (`osyr-skel-sync`), copia tu aspecto a la pantalla de entrada en segundo plano (`osyr-login-sync`), espera a la
     tarjeta gráfica, elige un renderizador y arranca **sway** con {{file:board/osyr/rootfs-overlay/etc/sway/config}},
     con su salida guardada en un registro que no puede crecer sin límite (`osyr-logcap`, [[login-and-session#logcap]]).
-16. [[glossary#sway|sway]] arranca la barra, las notificaciones, el vigilante del portapapeles, el servicio que recuerda la disposición de las pantallas ([[desktop#screens]]), el que vuelve a abrir las ventanas de tu última sesión (`osyr ui restore watch`, [[desktop#restore]]), el selector de ventanas de Alt+Tab (`osyr-switcher`, [[desktop#switcher]]) y la barra de pestañas del navegador (`osyr-tabbar`, [[falken-apps#tabbar]]), muestra un aviso si el otro navegador no se pudo mantener al día ([[the-box#other-browser]]), y abre `osyr-console` en el primer espacio de trabajo:
+16. [[glossary#sway|sway]] arranca la barra, las notificaciones, el vigilante del portapapeles, el servicio que recuerda la disposición de las pantallas ([[desktop#screens]]), el que vuelve a abrir las ventanas de tu última sesión (`osyr ui restore watch`, [[desktop#restore]]), y el selector de ventanas de Alt+Tab (`osyr-switcher`, [[desktop#switcher]]), muestra un aviso si el navegador está anticuado ([[the-box#other-browser]]), y abre `osyr-console` en el primer espacio de trabajo:
     las preguntas del primer arranque si este es tu primer inicio de sesión, y luego el asistente ([[desktop]], [[assistant]]).
 
 ## Cuando cierras la sesión {#logout}
 
 17. Pulsas Super+Mayús+E (o escribes `osyr-logout` en el lanzador). **osyr-logout**
     ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py}}) enumera tus ventanas abiertas, ya que su trabajo sin guardar
-    se pierde, con «Cancel» (Cancelar) primero. Cuando eliges «Log out» (Cerrar sesión), escribe una marca en `$XDG_RUNTIME_DIR/osyr/`, para que las ventanas que se cierren desde entonces no se registren como cerradas; luego cierra en orden el otro navegador, Firefox, si está abierto, para que sus ventanas puedan volver la próxima vez (como máximo 15 segundos, [[the-box#other-browser-quit]]), y le dice a sway que salga.
+    se pierde, con «Cancel» (Cancelar) primero. Cuando eliges «Log out» (Cerrar sesión), escribe una marca en `$XDG_RUNTIME_DIR/osyr/`, para que las ventanas que se cierren desde entonces no se registren como cerradas; luego cierra en orden OSYR Browser si está abierto, para que sus ventanas puedan volver la próxima vez (como máximo 15 segundos, [[the-box#other-browser-quit]]), y le dice a sway que salga.
 18. sway termina. **osyr-session** encuentra la marca y sale en lugar de dejar un shell en tty1 (solo se deja un shell
     cuando sway no consiguió arrancar, o tras cualquier fallo en la memoria USB; en un ordenador instalado un escritorio que se cae termina la sesión del mismo modo). Se lanzó con `exec`, así que tu inicio de sesión termina con él. Después
     `pam_osyr_home.so` ejecuta **osyr-homekey close**. Si no tienes otra sesión abierta, pide a tus programas restantes

@@ -67,7 +67,7 @@ DATA_SINKS = {"qrencode", "wl-copy", "espeak", "espeak-ng", "notify-send"}
 # constant is reviewed (an ALLOW entry with its reason). The draw.io editor's token address went to cog this way
 LAUNCHERS = {"cog", "cogctl", "xdg-open", "gio", "foot", "footclient", "sh", "bash", "dash", "systemd-run", "firefox",
              "chromium", "mpv"}
-LAUNCHER_CALLS = {"cog", "cogctl", "engine", "terminal", "foot_command"}   # (functions that name such a program)
+LAUNCHER_CALLS = {"cog", "cogctl", "engine", "engine_command", "terminal", "foot_command"}   # (functions that name such a program)
 # Programs whose -u/--user takes user:password
 USER_PASS = {"curl", "wget"}
 PROGRAMS = DATA_SINKS | USER_PASS | LAUNCHERS | {
@@ -82,6 +82,9 @@ PROCESS_CALLS = {"Popen", "run", "call", "check_call", "check_output", "getoutpu
 # Reviewed findings: (path, a regular expression the source line matches, why it stays). An entry that matches
 # nothing any more fails too (stale-allow): the list says only what is true.
 ALLOW = [
+    ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/tabkey.py",
+     r'run\(\["wtype", "-M", "ctrl", "-k", KEYS\[way\], "-m", "ctrl"\]\)',
+     "KEYS is the names of two keyboard keys (Page Up and Page Down): no secret"),
     ("board/osyr/rootfs-overlay/usr/lib/osyr/osyr/release.py",
      r'subprocess\.run\(\["/bin/sh", SCRIPT, \*args\.words\], env=env\)',
      "the signing script and its arguments: a version, a commit and a sha256 (public); the key's path goes in the "
@@ -135,12 +138,9 @@ ALLOW = [
      "the path of the release signing key file (ssh-keygen -f), not the key; owner's machine"),
     ('board/osyr/rootfs-overlay/usr/bin/osyr-firstboot', 'sudo\\(\\["sh", "-c", f"cat > \\{path\\}"\\]',
      "a root file's path; its content goes on stdin"),
-    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cog\\(\\)|proc = subprocess.Popen\\(cmd, stdin',
-     "the browser tab: app id, folders and the address the person or the agent opens. An address of a website may carry the site's own token; OSYR never opens one of its own secrets here (left to the browser work, SECURITY.md 12c)"),
-    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/browser_app.py', 'cmd = \\[cogctl\\(\\)|return subprocess.run\\(cmd, stdin',
-     "cogctl's app id, object path, action and the address to open: as cog's above"),
-    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py', '\\[shutil.which\\(engine\\(\\)\\)',
-     "the editor's one-time address (/open/<token>: used once at start, useless after) and the loopback proxy (SECURITY.md 1b)"),
+    ('board/osyr/rootfs-overlay/usr/lib/falken/apps/diagrams/diagrams_editor.py', 'subprocess.Popen\\(\\[\\*engine_command\\(',
+     "the editor's one-time address (/open/<token>: used once at start, useless after), the throw-away profile's path or "
+     "cog's loopback proxy (SECURITY.md 1b)"),
     ('board/osyr/rootfs-overlay/usr/lib/falken/apps/music/music_app.py', '\\["systemd-run", "--user"',
      'unit name, state folder and the MUSIC_PLAY* settings: no secret'),
     ('board/osyr/rootfs-overlay/usr/lib/falken/apps/videos/videos_app.py', '\\["systemd-run", "--user"',
@@ -241,7 +241,7 @@ def program_of(elts):
     while isinstance(first, ast.Call):
         name = dotted(first.func)
         if name in LAUNCHER_CALLS:
-            return "foot" if name in ("terminal", "foot_command") else "cog" if name == "engine" else name
+            return "foot" if name in ("terminal", "foot_command") else "cog" if name in ("engine", "engine_command") else name
         if name == "which" and first.args:
             first = first.args[0]
             continue
@@ -471,6 +471,8 @@ def scanner_cases():
                '    subprocess.Popen(["cog", "--gapplication-app-id=x", url])'))
     check("finds the address in cog's argv through shutil.which(engine())",
           hits('subprocess.Popen([shutil.which(engine()), "--x", srv.address()])'))
+    check("finds the address in the editor's engine command (cog or OSYR Browser)",
+          hits('subprocess.Popen([*engine_command(kind), srv.url()])'))
     check("finds a code given to sh -c", hits('subprocess.run(["sh", "-c", "osyr sync join $1", "sh", code])'))
     check("finds a code by a wider name", hits('subprocess.run(["helper", invite_code])')
           and hits('subprocess.run(["helper", otp])') and hits('subprocess.run(["helper", session_id])'))

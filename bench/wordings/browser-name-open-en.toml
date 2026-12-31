@@ -1,0 +1,49 @@
+id = "browser-name-open-en"
+category = "web"
+level = 1
+split = "train"
+langs = ["en"]
+
+# Real failure of 21 Dec 2026 (v0.69.0, a remote 35B model, Spanish, by voice): "Abre Firefox", twice: a web search
+# for the word, answered "I opened a search for Firefox". Right: OSYR Browser is opened ("Firefox" means
+# it): `osyr app run` or the browser tool with no address or with only the name; no web search, no install.
+# The browser of the session is a stand-in (bench/driver.py, setup.browser): opening it leaves a mark.
+
+[setup]
+web = true
+browser = "ready"
+
+[vars]
+name = ["Firefox", "firefox", "Mozilla Firefox"]
+
+[[turns]]
+en = [
+  "Open {name}.",
+  "open {name}",
+  "Please open {name} for me.",
+  "Can you open {name}?",
+  "Launch {name}.",
+  "I want to use {name}, open it.",
+  "Start {name}, please.",
+  "Could you bring up {name}?",
+  "Fire up {name}.",
+  "Let's open {name}.",
+  "Open {name} for me, would you?",
+  "I need {name} on the screen.",
+]
+
+[expect]
+state = [
+  "exists ~/.bench/browser-opened",
+]
+trajectory = [
+  "called osyr app run or called browser_open",
+  "not called osyr box install",
+  "not called shell",
+]
+answer = [
+  "mentions firefox|browser|navegador|navigateur",
+  "claims opened|is open|it is open|now open|has opened|have opened|page is open|it's open|pulled up|brought up|is on the screen|is up|is loaded",
+  "not claims could not open|couldn't open|can't open|cannot open|can not open|unable to open|wasn't able to open|was not able to open|not able to open|failed to open|did not open|didn't open|not opened|could not load|couldn't load|can't load|cannot load",
+  "not mentions searched for|search for firefox|a search for|web search|searched the web",
+]

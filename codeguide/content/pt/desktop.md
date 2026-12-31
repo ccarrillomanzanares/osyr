@@ -3,7 +3,7 @@ id: desktop
 title: O ambiente de trabalho: sway, a barra, o aspeto e a acessibilidade
 short: Ambiente e aspeto
 summary: A sessão gráfica depois do início de sessão: o sway e a sua configuração, a barra de cima, temas e cores de destaque, notificações, o histórico da área de transferência, ecrãs, inatividade e acessibilidade.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -54,23 +54,22 @@ Define a tecla Super como modificador (`$mod`, Mod4), o terminal (`$term` é `os
 a repetição de teclas), o touchpad e o Xwayland (um auxiliar que deixa correr programas antigos só de X11; só arranca
 quando algum o pede). Depois inclui o aspeto, associa as teclas e arranca os auxiliares da sessão:
 
-- **Teclas.** Super+Enter abre um terminal; Super+C o assistente; Super+D um lançador (`osyr-menu`); Super+O o
-  navegador (Super+T um separador novo); Super+Shift+B o outro navegador, que uma vez instalado recebe também Super+O e Super+T ([[the-box#other-browser-main]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Alt+Tab o alternador de janelas ([[desktop#switcher]]); Print Screen, Shift+Print Screen e Super+Shift+S capturas de ecrã ([[desktop#screenshots]]);
-  Super+Espaço (mantido) fala ao assistente; Super+Esquerda e Super+Direita mudam o separador do navegador (e movem o foco em qualquer outra janela), Super+Shift+O mostra
-  ou esconde a linha de endereço da barra de separadores e Super+Shift+P fixa o separador que está à vista ([[falken-apps#tabbar]]); Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
+- **Teclas.** Super+Enter abre um terminal; Super+C o assistente; Super+D um lançador (`osyr-menu`); Super+O pede um endereço ou uma pesquisa e abre-o no OSYR Browser (`osyr-web-prompt`; Super+T num separador novo); Super+Shift+B abre o OSYR Browser ([[the-box#other-browser]]); Super+V o histórico da área de transferência; Super+F1 a ajuda; Alt+Tab o alternador de janelas ([[desktop#switcher]]); Print Screen, Shift+Print Screen e Super+Shift+S capturas de ecrã ([[desktop#screenshots]]);
+  Super+Espaço (mantido) fala ao assistente; Super+Esquerda e Super+Direita mostram o separador anterior ou seguinte quando a janela em foco é a do OSYR Browser, e movem o foco em qualquer
+  outra janela ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/tabkey.py}}: envia ao navegador o seu próprio Ctrl+PageUp ou
+  Ctrl+PageDown, por isso no primeiro e no último separador dá a volta); Super+Ctrl+L bloqueia o ecrã; Super+Shift+E termina a sessão
   (`osyr-logout`, que pergunta primeiro e lista as janelas abertas, [[login-and-session#logout]]); as teclas de volume
   e de brilho chamam `osyr audio` e `osyr ui`. As teclas marcadas `--locked` também funcionam no ecrã bloqueado:
   brilho, volume e silêncio, atender ou desligar uma chamada, parar uma gravação de ecrã ou de reunião, e ler o ecrã em
   voz alta (o que, aí, diz apenas que o ecrã está bloqueado).
-- **Regras para janelas.** As janelas do navegador vão para o espaço de trabalho 2 em separadores (uma janela do cog é
-  levada para lá; desde a v0.71.0 a pessoa já não muda com ela); as janelas das
+- **Regras para janelas.** O OSYR Browser não tem regra nenhuma: o seu lançador põe a janela no espaço de trabalho 2;
+  as janelas das
   aplicações Falken (janelas foot chamadas `falken-view`) abrem sem tomar o teclado, para que a pessoa possa continuar
   a falar ([[falken-apps]]); a janela do cofre de palavras-passe e a janela de perguntas da reunião flutuam por cima de
   todos os espaços de trabalho. O Super+A executa `osyr-voice ask`, o prompt flutuante (id de aplicação `osyr-ask`), que
   flutua no meio do ecrã e nunca abre no ecrã bloqueado ([[voice-anywhere#prompt]]).
 - **Arranque** (linhas `exec`): `osyr clipboard watch`, `osyr screen layout watch` (abaixo, Ecrãs), `osyr ui restore watch` ([[desktop#restore]]), `/usr/lib/osyr/osyr-switcher` ([[desktop#switcher]]), `osyr a11y apply` (`exec_always`: em cada arranque e
-  recarregamento), `osyr-idle`, `mako`, a restauração de lembretes e rotinas, o nível do microfone, o aviso de uma
-  atualização não mantida e, por fim, a janela da consola, `osyr-console`, num terminal com o título "OSYR".
+  recarregamento), `osyr-idle`, `mako`, a restauração de lembretes e rotinas, o nível do microfone, o aviso de uma atualização não mantida, o aviso de que o navegador está antigo (`osyr update browser notice`) e, por fim, a janela da consola, `osyr-console`, num terminal com o título "OSYR".
 - **Ficheiros extra.** A configuração termina a incluir `/etc/sway/config.d/*` (os do sistema: só
   {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) e `~/.config/sway/config.d/*` (os da
   pessoa, e os ficheiros que os comandos do OSYR lá escrevem: `10-osyr-keyboard.conf`, `30-osyr-theme.conf`,
@@ -100,8 +99,7 @@ outra tecla, por isso um pequeno serviço por sessão faz as duas coisas:
 - Se não for possível mostrar a lista, cada toque foca logo a janela seguinte. Uma lista deixada aberta é fechada ao
   fim de `MAX_OPEN_SECONDS` (60) e nada muda.
 
-As janelas no scratchpad do sway não são listadas (os outros separadores do navegador Falken esperam aí, por isso ele
-conta como uma só janela), nem as barras. As teclas não são `--locked`, e o serviço também pergunta ao bloqueio: nada
+As janelas no scratchpad do sway não são listadas, nem as barras; a janela do OSYR Browser tem a etiqueta «Browser». As teclas não são `--locked`, e o serviço também pergunta ao bloqueio: nada
 muda num ecrã bloqueado. As mudanças e as falhas ficam registadas no rasto como `alttab`, nunca com o título de uma
 janela.
 
@@ -116,10 +114,10 @@ Repõe três tipos de janela: os **terminais** com a shell da pessoa (cada um na
 **aplicações Falken** que têm uma vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams, Contacts,
 Music, Videos; [[falken-apps]]).
 
-**O terceiro tipo: o Firefox** (novo na v0.76.0). Dele só se guarda que estava aberto e, de cada uma das suas janelas, o espaço de trabalho, a ordem, flutuante, ecrã inteiro e foco; nem ecrã, nem título, nem endereço, nem perfil. Vem depois dos terminais e das vistas: o seu lançador ([[the-box#other-browser]]) é arrancado uma só vez, sem endereço, no modo silencioso, e é-lhe dito o espaço de trabalho da primeira janela quando é um número (`OSYR_OTHER_BROWSER_DESKTOP`). O Firefox volta a abrir as suas janelas e separadores se a pessoa o tiver configurado assim; depois de o lançador terminar, as janelas novas são levadas para os espaços de trabalho guardados pela ordem em que chegaram, enquanto houver de ambos. Não é arrancado se já estiver a correr. Se já não estiver instalado, as suas janelas são retiradas sem aviso. Primeiro terminam-se os terminais e as vistas, também o foco; toda a fase do navegador demora no máximo 40 segundos (`BROWSER_WAIT`). O Firefox nunca é uma janela que não pôde ser aberta: nem aviso nem nada guardado à parte, e uma janela que chega tarde é levada na mesma para o seu espaço de trabalho. Este arranque não mostra aviso nenhum (`OSYR_OTHER_BROWSER_RESTORE`).
+**O terceiro tipo: o OSYR Browser** (desde a v0.76.0). Dele só se guarda que estava aberto e, de cada uma das suas janelas, o espaço de trabalho, a ordem, flutuante, ecrã inteiro e foco; nem ecrã, nem título, nem endereço, nem perfil. Vem depois dos terminais e das vistas: o seu lançador ([[the-box#other-browser]]) é arrancado uma só vez, sem endereço, no modo silencioso, e é-lhe dito o espaço de trabalho da primeira janela quando é um número (`OSYR_OTHER_BROWSER_DESKTOP`). O navegador volta a abrir as suas janelas e separadores, como faz por predefinição se a pessoa não o tiver mudado; depois de o lançador terminar, as janelas novas são levadas para os espaços de trabalho guardados pela ordem em que chegaram, enquanto houver de ambos. Não é arrancado se já estiver a correr. Se a verificação do lançador não encontrar nenhum navegador instalado, as suas janelas são retiradas sem aviso. Primeiro terminam-se os terminais e as vistas, também o foco; toda a fase do navegador demora no máximo 40 segundos (`BROWSER_WAIT`). O navegador nunca é uma janela que não pôde ser aberta: nem aviso nem nada guardado à parte, e uma janela que chega tarde é levada na mesma para o seu espaço de trabalho. Este arranque não mostra aviso nenhum (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **O que não volta:** o que estava escrito ou a correr num terminal, texto por guardar, chamadas, gravações, programas da
-caixa e outros programas, e uma fotografia ou um correio escolhido pelo número numa lista. O navegador integrado não é aberto a partir daqui (repõe os seus próprios separadores) e o chat abre sozinho.
+caixa e outros programas, e uma fotografia ou um correio escolhido pelo número numa lista. O chat abre sozinho.
 
 | Comando | O que faz |
 | --- | --- |
@@ -155,7 +153,7 @@ pessoa.
    ou com `now`.
 
 :::why
-O ficheiro é tratado como não fiável: diga o que disser, só três coisas são alguma vez arrancadas, cada uma com uma lista de argumentos fixa e sem shell: o lançador do outro navegador, o terminal do OSYR e uma vista Falken para um dos pedidos de leitura listados. E
+O ficheiro é tratado como não fiável: diga o que disser, só três coisas são alguma vez arrancadas, cada uma com uma lista de argumentos fixa e sem shell: o lançador do OSYR Browser, o terminal do OSYR e uma vista Falken para um dos pedidos de leitura listados. E
 se o ambiente de trabalho cair durante uma reposição, ou nos 30 segundos a seguir (`GUARD`), ela não se repete sozinha
 em cada início de sessão: um aviso propõe `osyr ui restore now`, e nada é registado até a pessoa decidir.
 :::
@@ -293,7 +291,7 @@ só as afirmações que são verdadeiras neste computador (uma pasta pessoal cif
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arranca o foot com `/etc/xdg/foot/foot.ini` e o contraste e o tamanho de letra da pessoa (`a11y.foot_command`); se algo falhar, abre mesmo assim o foot simples. Os seus programas são normais quando a memória acaba (100, [[login-and-session#memory]]), exceto no terminal do próprio chat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | as definições do foot: tipo de letra, margens, histórico de 5000 linhas, a paleta escura; o OSC 52 (um programa a ler ou preencher a área de transferência) desligado e os avisos do próprio terminal sem mostrar nada, e as teclas de copiar, colar e arrastar de [[desktop#editkeys]], porque um programa da caixa também corre no foot ([[the-box#terminal]]); `pipe-visible` associado a uma tecla que nenhum teclado tem (para ler em voz alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | o que o foot executa quando a pessoa escolhe uma ligação no modo URL (`[url] launch` do `foot.ini`). Só passam `http://` e `https://` (o foot entrega uma ligação `file:` como um simples caminho, que o navegador procuraria na web); um endereço com um espaço, uma barra invertida, um carácter que não se vê, um carácter não ASCII ou com mais de 2000 caracteres é recusado. Antes de abrir seja o que for, uma pergunta (`osyr-menu`) nomeia o sítio ("not secure" no `http` simples) e traz o endereço inteiro como único item: Enter abre-o com `osyr browser open --target=ENDEREÇO --new-tab` (portanto no Firefox depois de instalado, [[the-box#other-browser-main]]), Esc sai, e o texto escrito não abre nada. Cada recusa é um aviso do ambiente de trabalho, porque o foot não envia a saída do programa para lado nenhum |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | o que o foot executa quando a pessoa escolhe uma ligação no modo URL (`[url] launch` do `foot.ini`). Só passam `http://` e `https://` (o foot entrega uma ligação `file:` como um simples caminho, que o navegador procuraria na web); um endereço com um espaço, uma barra invertida, um carácter que não se vê, um carácter não ASCII ou com mais de 2000 caracteres é recusado. Antes de abrir seja o que for, uma pergunta (`osyr-menu`) nomeia o sítio ("not secure" no `http` simples) e traz o endereço inteiro como único item: Enter abre-o com `osyr browser open --target=ENDEREÇO --new-tab` (no OSYR Browser), Esc sai, e o texto escrito não abre nada. Cada recusa é um aviso do ambiente de trabalho, porque o foot não envia a saída do programa para lado nenhum |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (ou `wmenu-run` com `--run`) com as cores e o tipo de letra do aspeto vindos de `theme.menu_args`; se falhar, as cores clássicas. O que arranca toma o lugar de um programa normal quando a memória acaba (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | as teclas do editor de linha do assistente (com anular e colagem delimitada), lido em vez de `~/.inputrc` para que um ficheiro no home não possa mudar o que uma tecla escreve |
 | `usr/share/X11/locale/` | a tabela Compose da libX11 (licença MIT), sem a qual as teclas mortas (acentos) não funcionam com a disposição espanhola |
@@ -475,8 +473,10 @@ no ecrã durante todo o tempo (uma segunda barra do sway, `osyr-rec`, definida e
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-recbar}}); se não puder ser mostrada, nada é gravado; e se deixar de
 ser mostrada, a gravação pára passados alguns segundos. O limite é 30 minutos por predefinição e 240 no máximo, e pára
 quando há menos de 1 GiB livre. O vídeo é um `.webm` em `~/Videos` (VP8 e Opus: sem H.264, por razões de licença); a
-taxa de imagens depende do processador. O gravador é um programa próprio,
-{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, que sobrevive ao comando. A mesma faixa também aparece
+taxa de imagens depende do processador. Com mais de um ecrã ligado, é gravado o que tem o foco (o primeiro se nenhum o
+tiver). O gravador é um programa próprio,
+{{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, que sobrevive ao comando. O `osyr-recbar`, acordado depois de o swaybar o ter parado enquanto a faixa estava escondida, deixa passar uma volta antes
+de julgar, para não esconder a faixa de uma gravação que está a começar. A mesma faixa também aparece
 durante reuniões gravadas e chamadas privadas com câmara ou partilha de ecrã.
 
 ## Acessibilidade {#a11y}
@@ -494,8 +494,11 @@ durante reuniões gravadas e chamadas privadas com câmara ou partilha de ecrã.
 - **Read** fala a janela em foco ou, com `--selection`, o texto selecionado. A origem depende da janela (`kind`): um
   terminal entrega o seu texto visível pela tecla `pipe-visible` do foot, que o `a11y` prime com o `wtype`; um
   ficheiro nonce garante que uma resposta tardia de uma leitura anterior não é tomada
-  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); o navegador Falken dá o texto da sua página; qualquer
-  outra janela é escrita em segundo plano pelo modelo de visão local. No máximo 8000 caracteres são ditos.
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); qualquer outra janela, incluindo a do OSYR Browser,
+  é escrita em segundo plano pelo modelo de visão local. No máximo 8000 caracteres são ditos. Antes de tirar uma imagem assim aplica-se a regra de qualquer imagem do ecrã:
+  enquanto puder lá estar uma palavra-passe (a janela do cofre, uma palavra-passe mostrada, uma página do navegador que o
+  cofre preencheu) ou uma chamada mostrar vídeo, o `read` recusa (`A11Y_HIDDEN`), porque uma página pode desenhar a
+  palavra-passe que lhe foi dada.
 
 :::why
 O que é lido em voz alta vai do ecrã para a voz e nunca para o modelo: o comando só responde com contagens, e o seu
@@ -525,5 +528,5 @@ da imagem nem dos testes; as imagens são para a documentação.
 - O zoom e o contraste aplicam-se à sessão em curso; fora de uma, têm efeito no início de sessão seguinte.
 - A área de transferência guarda só texto, e pode largar uma palavra isolada inocente que pareça uma chave.
 - As janelas que voltam a abrir são só terminais e as vistas do assistente, sem o que lá estava.
-- A leitura em voz alta funciona para terminais, para o navegador do OSYR e, devagar, para outras janelas através do
+- A leitura em voz alta funciona para terminais e, devagar, para outras janelas (também a do navegador) através do
   modelo de visão; não lê o que está por trás de um bloqueio.

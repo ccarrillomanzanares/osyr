@@ -241,7 +241,7 @@ def scenario_model_threads():
     llama = dict(LLAMA, command="/usr/bin/llama-server -m /usr/share/osyr/models/model.gguf -t 8 -tb 8 -np 2", cpu=60.0)
     lap = Laptop({"services": {"osyr-llama": llama},
                   "processes": [{"pid": 3600, "name": "soffice.bin", "cmd": "soffice.bin --writer", "cpu": 45.0},
-                                {"pid": 3607, "name": "cog", "cmd": "cog https://example.org", "cpu": 40.0}]})
+                                {"pid": 3607, "name": "osyr-browser", "cmd": "/usr/lib/osyr-browser/osyr-browser", "cpu": 40.0}]})
     r = lap.osyr("sys", "diagnose")
     check("threads-first", causes(r)[:1] == ["model-threads"], r)
     check("threads-fix", "sys fix model-threads 4" in commands(r, "model-threads"), r)

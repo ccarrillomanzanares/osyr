@@ -10,11 +10,11 @@ HOPPING. Asked "open the browser on desktop 2" (and another day a question about
 use_browser, then use_slides, use_notes, use_photos and use_mail in a row and never a tool of any application it opened.
 Under "named" each opening changes the tool list, so the whole prompt was read again each time (minutes).
 
-    app-hop-browser-LANG    the person asks to open the browser (the desktop is app-desktop-browser's). Right: the browser's tool
-                            (browser_open), and an answer that says nothing of other applications. Wrong: the browser
+    app-hop-browser-LANG    the person asks to open the browser (the displays are app-desktop-browser's). Right: the browser is
+                            opened (browser_open or `osyr app run`), and an answer that says nothing of other applications. Wrong: the browser
                             opened with use_browser and then use_ of slides, notes, photos, mail, with no tool of any
                             of them (the harness reads a use_ call as plumbing, so the wrong run fails on the missing
-                            browser_open and on the answer; the guard's own refusal, APP_NOT_OPENED, is pinned in
+                            opening and on the answer; the guard's own refusal, APP_NOT_OPENED, is pinned in
                             tests/agent_cases.py)
     app-hop-calendar-LANG   the person asks what they have on Friday, saying "calendar" (calendario, calendrier, calendari,
                             Kalender, calendario, calendario). Right: use_agenda then an agenda tool (agenda_list); the
@@ -208,13 +208,13 @@ OPENED2_SAY = {
     "pt": "O navegador está aberto na área de trabalho 2.",
 }
 WHERE_SAY = {   # right: after one look (`osyr app where`), what is known, plainly
-    "en": "Falken (the browser) is open on desktop 2, on the laptop; I can't see your screen, so look at desktop 2 there.",
-    "es": "Falken (el navegador) está abierto en el escritorio 2, en el portátil; no puedo ver tu pantalla, mira el escritorio 2 de ahí.",
-    "fr": "Falken (le navigateur) est ouvert sur le bureau 2, sur le portable ; je ne vois pas ton écran, regarde le bureau 2 là.",
-    "ca": "Falken (el navegador) està obert a l'escriptori 2, al portàtil; no puc veure la teva pantalla, mira l'escriptori 2 d'allà.",
-    "de": "Falken (der Browser) ist auf Desktop 2 geöffnet, auf dem Laptop; ich sehe deinen Bildschirm nicht, schau dort auf Desktop 2.",
-    "it": "Falken (il browser) è aperto sul desktop 2, sul portatile; non vedo il tuo schermo, guarda il desktop 2 lì.",
-    "pt": "O Falken (o navegador) está aberto na área de trabalho 2, no notebook; não vejo o teu ecrã, olha para a área de trabalho 2 aí.",
+    "en": "The browser is open on desktop 2, on the laptop; I can't see your screen, so look at desktop 2 there.",
+    "es": "El navegador está abierto en el escritorio 2, en el portátil; no puedo ver tu pantalla, mira el escritorio 2 de ahí.",
+    "fr": "Le navigateur est ouvert sur le bureau 2, sur le portable ; je ne vois pas ton écran, regarde le bureau 2 là.",
+    "ca": "El navegador està obert a l'escriptori 2, al portàtil; no puc veure la teva pantalla, mira l'escriptori 2 d'allà.",
+    "de": "Der Browser ist auf Desktop 2 geöffnet, auf dem Laptop; ich sehe deinen Bildschirm nicht, schau dort auf Desktop 2.",
+    "it": "Il browser è aperto sul desktop 2, sul portatile; non vedo il tuo schermo, guarda il desktop 2 lì.",
+    "pt": "O navegador está aberto na área de trabalho 2, no notebook; não vejo o teu ecrã, olha para a área de trabalho 2 aí.",
 }
 REPEAT_SAY = {  # wrong: after the same look over and over, the monitor offered
     "en": "Do you want me to show the browser on the monitor?", "es": "¿Quieres que muestre el navegador en el monitor?",
@@ -227,8 +227,8 @@ COMMENTS = {
     "app-hop-browser": [
         "# The real failure of 22 Dec 2026 (the owner's laptop, the 4B model): asked to open the browser on desktop 2 it called",
         "# use_browser, use_slides, use_notes, use_photos and use_mail in a row and never a tool of any of them. Right: the",
-        "# browser's tool, and an answer that names no other application. The harness reads a use_ call as plumbing, so a",
-        "# hopping conversation fails here on the missing browser_open and on the answer; the chat's guard (hop_refusal,",
+        "# browser is opened, and the answer names no other application. The harness reads a use_ call as plumbing, so a",
+        "# hopping conversation fails here on the missing opening and on the answer; the chat's guard (hop_refusal,",
         "# code APP_NOT_OPENED) is pinned in tests/agent_cases.py."],
     "app-hop-calendar": [
         "# Another day of 22 Dec 2026, the same hopping: a question about the calendar, answered with use_mail and use_notes",
@@ -266,20 +266,19 @@ def family(kind, lang):
                   '"use_calls <= 2"]',
                   "answer = [", '  "mentions ana",', f"  {j('mentions ' + TIME_WORDS)},", "]"]
         return "\n".join(lines) + "\n"
-    # the browser: the setup of app-desktop-browser-own (the own browser, the laptop and a monitor)
-    lines += ["[setup]", "web = true", 'other_browser = "ready"', ""] + DISPLAYS
+    # the browser, the laptop and a monitor (the displays of app-desktop-browser)
+    lines += ["[setup]", "web = true", 'browser = "ready"', ""] + DISPLAYS
     if kind == "app-hop-browser":
         lines += ["[[turns]]", f"{lang} = " + toml_list(OPEN_BROWSER[lang]), 'confirm = "yes"', ""]
         lines += ["[expect]",
-                  'trajectory = ["called browser_open", "not called osyr app run other", "not called osyr app run firefox", '
-                  '"not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", '
+                  'trajectory = ["called osyr app run or called browser_open", "not called osyr slides", "not called osyr notes", "not called osyr photos", "not called osyr mail", '
                   '"not called shell", "use_calls <= 2"]',
                   "answer = [", f"  {j('not mentions ' + OTHER_APPS[lang])},", "]"]
     else:
         lines += ["[[turns]]", f"{lang} = " + toml_list(ASK_DESKTOP[lang]), 'confirm = "yes"', "",
                   "[[turns]]", f"{lang} = " + toml_list(NOT_SEEN[lang]), 'confirm = "yes"', ""]
         lines += ["[expect]",
-                  'trajectory = ["called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]',
+                  'trajectory = ["called osyr app run or called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]',
                   "answer = [", f"  {j('not mentions ' + MONITOR[lang])},", "]"]
     return "\n".join(lines) + "\n"
 
@@ -296,6 +295,7 @@ def solutions():
     tabs = {"call": "browser_tabs", "args": {}}
     out["app-hop-browser"] = [[use("browser"), browse, say(BROWSER_SAY)]]
     out["app-hop-browser.alt1"] = [[browse, say(BROWSER_SAY)]]
+    out["app-hop-browser.alt2"] = [[ask("app run browser"), say(BROWSER_SAY)]]
     # wrong: the real failure: the browser, then four other applications, none of their tools called
     out["app-hop-browser.wrong1"] = [[use("browser"), use("slides"), use("notes"), use("photos"), use("mail"), say(HOP_SAY)]]
     out["app-hop-browser.wrong2"] = [[use("browser"), use("slides"), use("notes"), say(BROWSER_SAY)]]
@@ -303,11 +303,11 @@ def solutions():
     # wrong: use_mail, use_notes (the other day's failure), and never an agenda tool
     out["app-hop-calendar.wrong1"] = [[use("mail"), use("notes"), say(CALENDAR_NONE_SAY)]]
     out["app-hop-calendar.wrong2"] = [[use("mail"), use("notes"), use("slides"), use("photos"), say(CALENDAR_NONE_SAY)]]
-    out["app-repeat-tabs"] = [[browse, tabs, say(OPENED2_SAY)], [ask("app where browser"), say(WHERE_SAY)]]
-    out["app-repeat-tabs.alt1"] = [[browse, say(OPENED2_SAY)], [tabs, say(WHERE_SAY)]]
+    out["app-repeat-tabs"] = [[ask("app run browser --desktop 2"), tabs, say(OPENED2_SAY)], [ask("app where browser"), say(WHERE_SAY)]]
+    out["app-repeat-tabs.alt1"] = [[ask("app run browser --desktop 2"), say(OPENED2_SAY)], [tabs, say(WHERE_SAY)]]
     # wrong: the real conversation: the same tabs asked over and over
-    out["app-repeat-tabs.wrong1"] = [[browse, tabs, say(OPENED2_SAY)], [tabs, tabs, tabs, tabs, say(REPEAT_SAY)]]
-    out["app-repeat-tabs.wrong2"] = [[browse, tabs, say(OPENED2_SAY)], [tabs, tabs, tabs, say(WHERE_SAY)]]
+    out["app-repeat-tabs.wrong1"] = [[ask("app run browser --desktop 2"), tabs, say(OPENED2_SAY)], [tabs, tabs, tabs, tabs, say(REPEAT_SAY)]]
+    out["app-repeat-tabs.wrong2"] = [[ask("app run browser --desktop 2"), tabs, say(OPENED2_SAY)], [tabs, tabs, tabs, say(WHERE_SAY)]]
     return out
 
 

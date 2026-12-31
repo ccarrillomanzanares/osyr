@@ -1,5 +1,8 @@
 # The camera: photos, and why no video calls in the browser yet
 
+**Note (30 Dec 2026).** About the browser of v0.47.0 (cog on WPE WebKit), which v0.77.0 (not released) removes. The
+camera in OSYR Browser has not been looked at or tried ([SECURITY.md](SECURITY.md) 11b).
+
 8 December 2026 (built in v0.47.0). The owner asked for photos with the webcam and video calls in the browser. Photos are
 built; calls in the browser are **not now** (the coordinator's decision of 8 Dec, after an independent review,
 until the owner says otherwise). The rules are in [SECURITY.md](SECURITY.md) ("11b. The camera"); the person's side

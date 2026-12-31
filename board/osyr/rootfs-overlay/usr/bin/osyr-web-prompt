@@ -1,27 +1,10 @@
 #!/bin/sh
-# OSYR — Super+O, and Ctrl+L in a browser window: type an address or what to search for and open it in the
-# Falken browser (osyr browser open: the same entry point as asking the assistant, or
-# a person running it in a terminal). Same look as the launcher (Super+D): osyr-menu, wmenu in the person's look.
-# From Ctrl+L, cog (its patch) gives this window's id (OSYR_WEB_TAB) and the page's real address, the engine's own
-# (OSYR_WEB_ADDRESS): the prompt's label says the site (and "(not secure)" for http), the whole address is the menu's
-# first item, given on its standard input, never on a command line (/proc/*/cmdline is readable by every process):
-# Enter opens the address again, Tab copies it into the input to edit, Shift+Enter opens exactly what was typed.
-# What is typed opens in that tab. A page cannot reach this.
-# --new-tab (Super+T, Ctrl+T in a browser window, the tab bar's "+"): the prompt is empty, whatever the window, and
-# what is typed opens in a new tab. That is its only option: nothing else on its command line is taken.
+# OSYR — Super+O and Super+T: type an address or what to search for and open it in the browser (osyr browser open: the
+# same entry point as asking the assistant, or a person running it in a terminal). Same look as the launcher (Super+D):
+# osyr-menu, wmenu in the person's look.
+# --new-tab (Super+T): what is typed opens in a new tab. That is its only option: nothing else on its command line is
+# taken.
 MENU="${OSYR_MENU:-/usr/lib/osyr/osyr-menu}"   # (the tests point it at a stand-in)
-# From Ctrl+L this runs in the engine's environment, whose XDG_DATA_HOME and XDG_CACHE_HOME are the browser profile's
-# (browser_app.start_tab): the person's come back (FALKEN_BROWSER_HOME_* when the application kept them, else the
-# session's defaults), or `osyr browser open` would keep its history and start tabs in another profile.
-if [ -n "${FALKEN_BROWSER_TAB+x}" ]; then
-    # (typed in a window of the Falken browser: it stays there, also when Firefox is "the browser")
-    export OSYR_BROWSER_KEEP=cog
-    if [ -n "${FALKEN_BROWSER_HOME_XDG_DATA_HOME:-}" ]; then export XDG_DATA_HOME="$FALKEN_BROWSER_HOME_XDG_DATA_HOME"
-    else unset XDG_DATA_HOME; fi
-    if [ -n "${FALKEN_BROWSER_HOME_XDG_CACHE_HOME:-}" ]; then export XDG_CACHE_HOME="$FALKEN_BROWSER_HOME_XDG_CACHE_HOME"
-    else unset XDG_CACHE_HOME; fi
-    unset FALKEN_BROWSER_TAB FALKEN_BROWSER_HOME_XDG_DATA_HOME FALKEN_BROWSER_HOME_XDG_CACHE_HOME
-fi
 new=
 case "$*" in
 "") ;;
@@ -29,61 +12,15 @@ case "$*" in
 *) echo "usage: osyr-web-prompt [--new-tab]" >&2; exit 2 ;;
 esac
 label="Open or search:"
-[ -n "$new" ] && { label="New tab   Open or search:"; OSYR_WEB_TAB=; OSYR_WEB_ADDRESS=; }
-case "${OSYR_WEB_TAB:-}" in
-falken-browser.t[0-9]*)
-    tab=${OSYR_WEB_TAB#falken-browser.}
-    case "$tab" in *[!t0-9]*) tab= ;; esac
-    ;;
-*) tab= ;;
-esac
-if [ -n "$tab" ]; then
-    # (the address as the engine has it, cleaned of anything that is not printable ASCII)
-    addr=$(printf '%s' "${OSYR_WEB_ADDRESS:-}" | LC_ALL=C tr -c '[:print:]' '?')
-    case "$addr" in
-    https://*) mark= ;;
-    http://*) mark="NOT SECURE " ;;
-    "") mark= ;;
-    *) mark="NOT A WEB PAGE " ;;
-    esac
-    # the site: the host of the address (no user name, no port, no path), cut from the left past 40 characters
-    site=${addr#*://}; site=${site%%/*}; site=${site%%\?*}; site=${site%%#*}; site=${site##*@}
-    case "$site" in \[*) site=${site%%]*}] ;; *) site=${site%%:*} ;; esac
-    [ "${#site}" -gt 40 ] && site="...$(printf '%s' "$site" | tail -c 37)"
-    case "$mark" in
-    "NOT SECURE ") label="$site (not secure)   Open or search:" ;;
-    "NOT A WEB PAGE ") label="NOT A WEB PAGE   Open or search:"; addr= ;;
-    *) [ -n "$site" ] && label="$site   Open or search:" ;;
-    esac
-fi
-q=$(printf '%s' "${addr:+$addr
-}" | "$MENU" -p "$label")
+[ -n "$new" ] && label="New tab   Open or search:"
+q=$("$MENU" -p "$label" </dev/null)
 rc=$?
-# (1 is Esc; anything else is a fault, said on stderr: from Ctrl+L that is the engine's log)
+# (1 is Esc; anything else is a fault, said on stderr)
 if [ "$rc" -ne 0 ]; then
     [ "$rc" -gt 1 ] && echo "osyr-web-prompt: the menu failed (exit $rc)" >&2
     exit 0
 fi
 [ -n "$q" ] || exit 0
-# The window the person was in is the tab the page opens in (its number is not the assistant's to guess)
-[ -n "$tab" ] && python3 -I -c '
-import fcntl, json, os, sys
-p = os.path.join(os.environ.get("XDG_RUNTIME_DIR", ""), "falken", "browser", "tabs.json")
-try:
-    # (under the lock the application takes on the list, tabs.lock: a command writing it meanwhile is not undone)
-    lock = os.open(os.path.join(os.path.dirname(p), "tabs.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    fcntl.flock(lock, fcntl.LOCK_EX)
-    st = json.load(open(p))
-    if any(isinstance(t, dict) and t.get("id") == sys.argv[1] for t in st["tabs"]):
-        st["current"] = sys.argv[1]
-        # (a name of its own, made here and nowhere else: the application writes tabs.json the same way)
-        tmp = "%s.%s.tmp" % (p, os.urandom(4).hex())
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            json.dump(st, fh)
-        os.replace(tmp, p)
-except (OSError, ValueError, KeyError, TypeError):
-    pass' "$tab"
 # (--target=: what is typed is the address or the words whole, even when it starts with '--')
 if [ -n "$new" ]; then
     out=$(osyr browser open "--target=$q" --new-tab --json 2>&1) && exit 0

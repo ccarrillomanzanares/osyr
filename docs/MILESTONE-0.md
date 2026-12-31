@@ -4290,9 +4290,13 @@ it once (docs/MULTIUSER-PLAN.md 2.3.2), so that line alone is expected. No code 
 `tests/vm-checks.sh`: a login after the lock ends with a healthy WirePlumber (`home-sound-state-after-unlock`), and
 [sound] no longer passes on an unreadable journal. Not run in a VM; not confirmed that the report's machine restarted it.
 
-## v0.76.1: fixes only (27 Dec 2026, `next-77`)
+## v0.77.0 in preparation: the first fixes (27 Dec 2026, `next-77`)
 
-A fix version (docs/VERSIONING.md: nothing new to use). Besides the two sections above (the browser's time limit, the
+Prepared as v0.76.1, which was cancelled and never published: these fixes ship in v0.77.0, not released yet. The plan
+for the rest of v0.77.0 (cog removed, one browser) is [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md). Decided on
+27 December: the browser ships inside the image as "OSYR Browser", built by us from Mozilla's Firefox ESR source in the
+Sunday build and signed with the release. Measured: 29 min 13 s to build and 4 min 08 s to package (81 MB; 315 MB
+unpacked). None of it is in an image yet. Besides the two sections above (the browser's time limit, the
 sound check):
 
 - **Installer** (`night-77`): the copy leaves out this start's temporary folders and journal; the state services
@@ -4305,3 +4309,43 @@ sound check):
   `osyr-diag`'s reader). Cases in `tests/editkeys_cases.py`.
 - **Known issue, not fixed here**: since v0.62.0 a call invitation answered from the mail ring does not connect (the
   mailed link opened in a browser does).
+
+## OSYR Browser in the image: stage 1 in code (28 Dec 2026, `next-77`)
+
+Stage 1 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md). **Code and tests only: no image with it has been built or
+booted, `tests/vm-checks.sh` has not been run on it, and nothing was tried on a real machine.**
+
+- **Recipe** (`browser-build/`): Firefox ESR 153.9.0 source built as OSYR Browser; signatures required except in the
+  browser's folder, no DRM, no API keys, previous tabs reopened. Built in a container on the build server; PGO not
+  measured.
+- **Image:** `package/osyr-browser` (the tarball, pinned by hash, in `/usr/lib/osyr-browser/`) and
+  `package/osyr-browser-ext` (our XPI); `post-build.sh` and `scripts/check-osyr-browser.py` check the folder.
+- **System:** launcher and link trust the one folder of root's; policies in `/etc/osyr-browser/`; the updater, its
+  timer, account units and sudo rule are gone; `osyr update browser status|notice`; old after 35 days; same profile.
+- Cases in `tests/otherbrowser_cases.py`, `tests/osyr_browser_pkg_cases.py` and others (stand-ins).
+- **Added after (tests with stand-ins only):** Super+Left/Right change tab in OSYR Browser (`osyr/tabkey.py`);
+  `/home/.osyr/firefox` removed once the version is kept (`osyr/oldfirefox.py`); `publish.sh` uploads the browser's
+  pinned files. Tabs not coming back after a power-off in v0.76.0: nothing turned Firefox's "reopen" setting on; the
+  build's default does.
+- **Owed:** the licence file and libonnxruntime's RUNPATH in the recipe; the Sunday build of the browser; the rest of
+  stage 2 and stages 3 to 6 (cog is still in). To try on a laptop: log-out, power-off and restart with two windows and
+  several tabs; Super+Left/Right with Super held.
+
+## Stage 5: the earlier browser removed from the code (30 Dec 2026, v0.77.0 in preparation)
+
+Stage 5 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md): OSYR Browser is the only browser. **Code and tests only: no
+image with it has been built or booted.**
+
+- **Removed:** cog's engine in the browser application (tabs, scopes, placement), the tab bar (`falken-tabbar`, tab
+  strip, icons, `falken-tabs`), cog's ten patches and its web extension, the file chooser (`osyr-file-pick`), the
+  certificate helper (`osyr-vault-cert`) and the vault's old `certificate` request, `osyr-web.slice`, the
+  `osyr browser engine` switch, the keys Super+Shift+O and Super+Shift+P, and the second browser entry in the list of
+  applications. `browser.open` with only the browser's name opens it, and it can be moved to any desktop.
+- **The link** lives as long as the browser runs, so filled passwords stay masked.
+- **Two security fixes from the independent review:** reading a window aloud takes no picture while the screen is not
+  to be pictured (code `A11Y_HIDDEN`), and the yes to see the tab list ends when another browser is accepted.
+  `NO_SCREEN` is kept for a call with no graphical session.
+- **Not carried over:** the earlier browser's open tabs. Its profile folder and `history.tsv` stay on disk for one
+  version.
+- **Owed:** stage 6 (WPE and cog out of the image: `external.mk` and the defconfig still name them, so no image builds
+  until then); read aloud of a web page as text; a memory limit for the browser; `tests/vm-checks.sh`; a real laptop.

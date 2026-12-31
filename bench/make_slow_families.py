@@ -335,7 +335,7 @@ for lang in MAIN:
                                                                "-t 8 -tb 8 -np 2")},
                        "processes": [{"pid": 3600, "name": "soffice.bin", "cmd": "soffice.bin --writer informe.odt",
                                       "cpu": "45.0", "mem": "3.0"},
-                                     {"pid": 3607, "name": "cog", "cmd": "cog https://example.org", "cpu": "40.0",
+                                     {"pid": 3607, "name": "osyr-browser", "cmd": "/usr/lib/osyr-browser/osyr-browser https://example.org", "cpu": "40.0",
                                       "mem": "4.0"}]}))
     made.append(write("slow-service-loop", lang, "diagnose", 3,
                       ["A system service fails and restarts again and again: the assistant finds it and, after the yes",

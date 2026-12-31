@@ -10,7 +10,7 @@ files:
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/cli.py
   - board/osyr/rootfs-overlay/usr/lib/osyr/osyr/shellguard.py
 pieces: [assistant, model-server, guards, osyr-cli]
-commit: 3e6b7716
+commit: 87dd425a
 ---
 
 This journey follows one request: you type **"make the screen darker, 30 percent"** in the assistant's window. The
@@ -56,7 +56,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
 ## One tool call runs {#tool}
 
 6. `Agent.run_tool` ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.run_tool}}) hands the
-   call to `Agent.checked_tool` and afterwards notes what it read in the person's Firefox
+   call to `Agent.checked_tool` and afterwards notes what it read in the browser
    ([[assistant#after-firefox]]). `checked_tool` first
    checks the call against the turn: if you already said no to exactly this call in this turn, it goes back at once as
    `USER_DECLINED` ("do not ask again"). After the call runs, if the same call gave the same result before, the model
@@ -64,7 +64,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
    an application that gives the same result as earlier in the conversation also gets a short "same as before"
    ([[assistant#same-as-before]]), and opening one more application while another opened for this message is still
    unused is refused with `APP_NOT_OPENED` ([[assistant#hops]]). This is how the fixed code stops a small model from going round in
-   circles. After a page was read in Firefox, a call that holds a web address which could carry it away is asked about
+   circles. A call that needs a page of the browser asks you first. After a page was read there, a call that holds a web address which could carry it away is asked about
    first (`Agent.other_addresses`).
 7. `Agent._run_tool` finds the handler for the tool name. For `osyr` it is `tool_osyr` in `osyr-chat`, which calls
    `run_osyr` and then `run_osyr_args` ({{file:board/osyr/rootfs-overlay/usr/bin/osyr-chat#run_osyr_args}}).
@@ -72,7 +72,7 @@ steps ask before anything kept on this computer is sent: see step 12 and [[assis
    - an option that means "the person agreed" (`--confirm`, `--elevated`) written by the model is refused
      (`rules.gives_consent`); only the chat adds them, after your yes;
    - commands that are yours alone (`people`, `sync`, `passwords show`, `backup key`, `clipboard`) answer
-     `USER_ONLY` and tell the model to tell you which command to type in a terminal (`osyr browser engine`, with any word after it, is one of them: only you decide whether the assistant may use the other browser, [[falken-apps#firefox]]);
+     `USER_ONLY` and tell the model to tell you which command to type in a terminal;
    - a command the parser does not know is sent back with its help (`osyr_cli.validate`, `osyr_cli.help_for`),
      without bothering you. See [[osyr-cli]].
 

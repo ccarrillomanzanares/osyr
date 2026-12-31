@@ -3,7 +3,7 @@ id: desktop
 title: Il desktop: sway, la barra, l'aspetto e l'accessibilità
 short: Desktop e aspetto
 summary: La sessione grafica dopo l'accesso: sway e la sua configurazione, la barra in alto, temi e colori di accento, notifiche, la cronologia degli appunti, schermi, inattività e accessibilità.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -51,21 +51,22 @@ modificatore (`$mod`, Mod4), il terminale (`$term` è `osyr-term`), la tastiera 
 touchpad e Xwayland (un aiuto che permette di far girare i vecchi programmi solo X11; parte solo quando uno lo chiede). Poi
 include l'aspetto, associa i tasti e avvia gli aiuti della sessione:
 
-- **Tasti.** Super+Invio apre un terminale; Super+C l'assistente; Super+D un lanciatore (`osyr-menu`); Super+O il
-  browser (Super+T una nuova scheda); Super+Maiusc+B l'altro browser, che una volta installato riceve anche Super+O e Super+T ([[the-box#other-browser-main]]); Super+V la cronologia degli appunti; Super+F1 l'aiuto; Alt+Tab il selettore delle finestre ([[desktop#switcher]]); Stamp (Print Screen), Maiusc+Stamp e Super+Maiusc+S le schermate ([[desktop#screenshots]]); Super+Spazio (tenuto premuto) parla con
-  l'assistente; Super+Sinistra e Super+Destra cambiano la scheda del browser (e spostano il focus su qualsiasi altra finestra), Super+Maiusc+O mostra o nasconde la riga dell'indirizzo della barra delle schede e Super+Maiusc+P fissa la scheda in mostra ([[falken-apps#tabbar]]); Super+Ctrl+L blocca lo schermo; Super+Maiusc+E esce dalla sessione (`osyr-logout`, che chiede prima ed elenca
+- **Tasti.** Super+Invio apre un terminale; Super+C l'assistente; Super+D un lanciatore (`osyr-menu`); Super+O chiede un indirizzo o una ricerca e li apre in OSYR Browser (`osyr-web-prompt`; Super+T in una nuova scheda); Super+Maiusc+B apre OSYR Browser ([[the-box#other-browser]]); Super+V la cronologia degli appunti; Super+F1 l'aiuto; Alt+Tab il selettore delle finestre ([[desktop#switcher]]); Stamp (Print Screen), Maiusc+Stamp e Super+Maiusc+S le schermate ([[desktop#screenshots]]); Super+Spazio (tenuto premuto) parla con
+  l'assistente; Super+Sinistra e Super+Destra mostrano la scheda precedente o successiva quando la finestra con il focus è quella di OSYR Browser, e spostano il focus
+  su qualsiasi altra finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/tabkey.py}}: manda al browser il suo stesso Ctrl+PagSu o
+  Ctrl+PagGiù, quindi alla prima e all'ultima scheda fa il giro); Super+Ctrl+L blocca lo schermo; Super+Maiusc+E esce dalla sessione (`osyr-logout`, che chiede prima ed elenca
   le finestre aperte, [[login-and-session#logout]]); i tasti del volume e della luminosità chiamano `osyr audio` e `osyr ui`. I tasti
   marcati `--locked` funzionano anche sullo schermo bloccato: luminosità, volume e muto, rispondere o riagganciare una chiamata,
   fermare la registrazione di uno schermo o di una riunione, e la lettura ad alta voce dello schermo (che, lì, dice solo che lo schermo è
   bloccato).
-- **Regole per le finestre.** Le finestre del browser vanno nell'area di lavoro 2 in schede (una finestra cog vi viene spostata; dalla v0.71.0 la
-  persona non viene più spostata con essa); le finestre delle applicazioni Falken (finestre foot
+- **Regole per le finestre.** OSYR Browser non ha alcuna regola: il suo programma di avvio mette la sua finestra nell'area di lavoro 2;
+  le finestre delle applicazioni Falken (finestre foot
   chiamate `falken-view`) si aprono senza prendere la tastiera, così la persona può continuare a parlare ([[falken-apps]]); la finestra
   del vault delle password e la finestra delle domande della riunione galleggiano sopra ogni area di lavoro. Super+A esegue
   `osyr-voice ask`, il prompt flottante (app id `osyr-ask`), che galleggia al centro dello schermo e non si apre mai sullo schermo
   bloccato ([[voice-anywhere#prompt]]).
 - **Avvio** (righe `exec`): `osyr clipboard watch`, `osyr screen layout watch` (sotto, Schermi), `osyr ui restore watch` ([[desktop#restore]]), `/usr/lib/osyr/osyr-switcher` ([[desktop#switcher]]), `osyr a11y apply` (`exec_always`: a ogni avvio e ricaricamento),
-  `osyr-idle`, `mako`, il ripristino dei promemoria e delle routine, il livello del microfono, l'avviso di un aggiornamento non confermato,
+  `osyr-idle`, `mako`, il ripristino dei promemoria e delle routine, il livello del microfono, l'avviso di un aggiornamento non confermato, l'avviso che il browser è vecchio (`osyr update browser notice`),
   e per ultima la finestra della console, `osyr-console`, in un terminale intitolato "OSYR".
 - **File extra.** La configurazione finisce includendo `/etc/sway/config.d/*` (quella del sistema: solo
   {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) e `~/.config/sway/config.d/*` (quella della persona, e i file che
@@ -94,8 +95,7 @@ che esegue {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/switcher.py}}.
 - Se l'elenco non si può mostrare, ogni pressione mette subito il focus sulla finestra successiva. Un elenco lasciato
   aperto si chiude dopo `MAX_OPEN_SECONDS` (60) e non cambia nulla.
 
-Le finestre nello scratchpad di sway non sono elencate (le altre schede del browser Falken aspettano lì, quindi conta
-come una sola finestra), e nemmeno le barre. I tasti non sono `--locked`, e il servizio interroga anche il blocco: su uno
+Le finestre nello scratchpad di sway non sono elencate, e nemmeno le barre; la finestra di OSYR Browser ha l'etichetta «Browser». I tasti non sono `--locked`, e il servizio interroga anche il blocco: su uno
 schermo bloccato non si cambia nulla. I cambi e gli errori sono tracciati come `alttab`, mai con il titolo di una
 finestra.
 
@@ -109,10 +109,10 @@ Ripristina tre tipi di finestra: i **terminali** con la shell della persona (cia
 delle **applicazioni Falken** che hanno una vista (Notes, Agenda, Mail, Photos, Documents, Sheets, Slides, Diagrams,
 Contacts, Music, Videos; [[falken-apps]]).
 
-**Il terzo tipo: Firefox** (novità della v0.76.0). Di lui si conserva solo che era aperto e, per ciascuna sua finestra, il desktop, l'ordine, se è flottante, a schermo intero e con il focus; né schermo, né titolo, né indirizzo, né profilo. Viene dopo i terminali e le viste: il suo programma di avvio ([[the-box#other-browser]]) è avviato una sola volta, senza indirizzo, in modalità silenziosa, e gli si indica il desktop della prima finestra quando è un numero (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox riapre da sé finestre e schede se la persona lo ha impostato così; quando il programma di avvio è terminato, le finestre nuove vengono spostate sui desktop conservati nell'ordine in cui sono arrivate, finché ce ne sono di entrambi. Non viene avviato se è già in esecuzione. Se non è più installato, le sue finestre vengono scartate senza avvisi. Prima si completano i terminali e le viste, anche il focus; l'intera fase del browser dura al massimo 40 secondi (`BROWSER_WAIT`). Firefox non è mai una finestra che non si è potuta aprire: nessun avviso e nulla conservato a parte, e una finestra che arriva tardi viene comunque portata sul suo desktop. Questo avvio non mostra alcun avviso (`OSYR_OTHER_BROWSER_RESTORE`).
+**Il terzo tipo: OSYR Browser** (dalla v0.76.0). Di lui si conserva solo che era aperto e, per ciascuna sua finestra, il desktop, l'ordine, se è flottante, a schermo intero e con il focus; né schermo, né titolo, né indirizzo, né profilo. Viene dopo i terminali e le viste: il suo programma di avvio ([[the-box#other-browser]]) è avviato una sola volta, senza indirizzo, in modalità silenziosa, e gli si indica il desktop della prima finestra quando è un numero (`OSYR_OTHER_BROWSER_DESKTOP`). Il browser riapre da sé finestre e schede, come fa in modo predefinito se la persona non lo ha cambiato; quando il programma di avvio è terminato, le finestre nuove vengono spostate sui desktop conservati nell'ordine in cui sono arrivate, finché ce ne sono di entrambi. Non viene avviato se è già in esecuzione. Se il controllo del programma di avvio non trova nessun browser installato, le sue finestre vengono scartate senza avvisi. Prima si completano i terminali e le viste, anche il focus; l'intera fase del browser dura al massimo 40 secondi (`BROWSER_WAIT`). Il browser non è mai una finestra che non si è potuta aprire: nessun avviso e nulla conservato a parte, e una finestra che arriva tardi viene comunque portata sul suo desktop. Questo avvio non mostra alcun avviso (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **Che cosa non torna:** ciò che era scritto o in esecuzione in un terminale, il testo non salvato, le chiamate, le
-registrazioni, i programmi del box e gli altri programmi, e una foto o una email scelta con il suo numero in un elenco. Il browser integrato non viene aperto da qui (ripristina da sé le proprie schede) e la chat si apre da sola.
+registrazioni, i programmi del box e gli altri programmi, e una foto o una email scelta con il suo numero in un elenco. La chat si apre da sola.
 
 | Comando | Che cosa fa |
 | --- | --- |
@@ -147,7 +147,7 @@ della persona.
 4. Una finestra che non si è potuta aprire è conservata in un file a parte e ritentata al prossimo accesso o con `now`.
 
 :::why
-Il file è trattato come non attendibile: qualunque cosa dica, si avviano sempre e solo tre cose, ciascuna con un elenco di argomenti fisso e senza shell: il programma di avvio dell'altro browser, il terminale di OSYR e una vista Falken per una delle richieste di lettura elencate. E
+Il file è trattato come non attendibile: qualunque cosa dica, si avviano sempre e solo tre cose, ciascuna con un elenco di argomenti fisso e senza shell: il programma di avvio di OSYR Browser, il terminale di OSYR e una vista Falken per una delle richieste di lettura elencate. E
 se il desktop cade durante un ripristino o entro 30 secondi dopo (`GUARD`), non viene ripetuto da sé a ogni accesso: un
 avviso propone `osyr ui restore now`, e nulla viene registrato finché la persona non decide.
 :::
@@ -283,7 +283,7 @@ solo le affermazioni vere su questo computer (una cartella personale cifrata, ne
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | avvia foot con `/etc/xdg/foot/foot.ini` e il contrasto e la dimensione del carattere della persona (`a11y.foot_command`); se qualcosa fallisce apre comunque foot semplice. I suoi programmi sono normali quando la memoria finisce (100, [[login-and-session#memory]]), tranne nel terminale della chat stessa |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | le impostazioni di foot: carattere, margini, scrollback di 5000 righe, la palette scura; OSC 52 (un programma che legge o riempie gli appunti) spento e gli avvisi propri del terminale che non mostrano nulla, e i tasti di copia, incolla e trascinamento di [[desktop#editkeys]], perché anche un programma del box gira in foot ([[the-box#terminal]]); `pipe-visible` associato a un tasto che nessuna tastiera ha (per la lettura ad alta voce) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ciò che foot esegue quando la persona sceglie un link in modalità URL (`[url] launch` di `foot.ini`). Passano solo `http://` e `https://` (foot consegna un link `file:` come un semplice percorso, che il browser cercherebbe sul web); un indirizzo con uno spazio, una barra rovesciata, un carattere che non si vede, un carattere non ASCII o di più di 2000 caratteri viene rifiutato. Prima di aprire qualsiasi cosa, una richiesta (`osyr-menu`) nomina il sito ("not secure" per un semplice `http`) e ha l'indirizzo intero come unica voce: Invio lo apre con `osyr browser open --target=INDIRIZZO --new-tab` (quindi in Firefox una volta installato, [[the-box#other-browser-main]]), Esc esce, e il testo digitato non apre nulla. Ogni rifiuto è un avviso del desktop, perché foot non manda da nessuna parte l'output del programma |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | ciò che foot esegue quando la persona sceglie un link in modalità URL (`[url] launch` di `foot.ini`). Passano solo `http://` e `https://` (foot consegna un link `file:` come un semplice percorso, che il browser cercherebbe sul web); un indirizzo con uno spazio, una barra rovesciata, un carattere che non si vede, un carattere non ASCII o di più di 2000 caratteri viene rifiutato. Prima di aprire qualsiasi cosa, una richiesta (`osyr-menu`) nomina il sito ("not secure" per un semplice `http`) e ha l'indirizzo intero come unica voce: Invio lo apre con `osyr browser open --target=INDIRIZZO --new-tab` (in OSYR Browser), Esc esce, e il testo digitato non apre nulla. Ogni rifiuto è un avviso del desktop, perché foot non manda da nessuna parte l'output del programma |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` con `--run`) con i colori e il carattere dell'aspetto da `theme.menu_args`; se fallisce, i colori classici. Ciò che avvia prende il posto di un programma normale quando la memoria finisce (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | i tasti dell'editor di riga dell'assistente (con annulla e incolla delimitato), letto al posto di `~/.inputrc` così un file nella cartella personale non può cambiare ciò che scrive un tasto |
 | `usr/share/X11/locale/` | la tabella Compose di libX11 (licenza MIT), senza la quale i tasti morti (gli accenti) non funzionano con la tastiera spagnola |
@@ -448,8 +448,10 @@ regione. Le regole, dal modulo stesso: una fascia rossa deve essere sullo scherm
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-recbar}}); se non può essere mostrata, non si registra nulla; e se smette di essere mostrata, la
 registrazione si ferma dopo pochi secondi. Il limite è 30 minuti per impostazione predefinita e 240 al massimo, e si ferma quando restano meno di 1 GiB
 liberi. Il video è un `.webm` in `~/Videos` (VP8 e Opus: niente H.264, per ragioni di licenza); la frequenza dei fotogrammi dipende
-dal processore. Il registratore è un programma a sé, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, che sopravvive al comando.
-La stessa fascia compare anche durante le riunioni registrate e le chiamate private con fotocamera o condivisione dello schermo.
+dal processore. Con più di uno schermo acceso si registra quello con il focus (il primo se nessuno ce l'ha).
+Il registratore è un programma a sé, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, che sopravvive al comando.
+`osyr-recbar`, risvegliato dopo che swaybar l'aveva fermato mentre la fascia era nascosta, lascia passare un giro prima di
+giudicare, per non nascondere la fascia di una registrazione che sta iniziando. La stessa fascia compare anche durante le riunioni registrate e le chiamate private con fotocamera o condivisione dello schermo.
 
 ## Accessibilità {#a11y}
 
@@ -466,8 +468,11 @@ La stessa fascia compare anche durante le riunioni registrate e le chiamate priv
 - **Leggere** pronuncia la finestra con il focus o, con `--selection`, il testo selezionato. La fonte dipende dalla finestra
   (`kind`): un terminale consegna il suo testo visibile tramite il tasto `pipe-visible` di foot, che `a11y` preme con `wtype`; un
   file nonce assicura che la risposta tardiva di una lettura precedente non venga presa
-  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); il browser Falken dà il testo della sua pagina; qualunque altra finestra viene trascritta
-  in background dal modello locale con la vista. Vengono pronunciati al massimo 8.000 caratteri.
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); qualunque altra finestra, compresa quella di OSYR Browser,
+  viene trascritta in background dal modello locale con la vista. Vengono pronunciati al massimo 8.000 caratteri. Prima di scattare un'immagine del genere vale la regola di ogni immagine
+  dello schermo: finché può esserci una password (la finestra del vault, una password mostrata, una pagina del browser che il
+  vault ha compilato) o una chiamata mostra un video, `read` rifiuta (`A11Y_HIDDEN`), perché una pagina può disegnare la
+  password che le è stata data.
 
 :::why
 Ciò che viene letto ad alta voce va dallo schermo alla voce e non arriva mai al modello: il comando risponde solo con dei conteggi, e
@@ -496,5 +501,5 @@ test; le immagini servono per la documentazione.
 - Zoom e contrasto si applicano alla sessione in corso; fuori da una sessione hanno effetto al prossimo accesso.
 - Gli appunti conservano solo testo, e possono scartare una singola parola innocente che somigli a una chiave.
 - Le finestre che si riaprono sono solo i terminali e le viste dell'assistente, senza ciò che contenevano.
-- La lettura ad alta voce funziona per i terminali, il browser di OSYR e, lentamente, per altre finestre tramite il modello con la vista; non legge
+- La lettura ad alta voce funziona per i terminali e, lentamente, per altre finestre (anche quella del browser) tramite il modello con la vista; non legge
   ciò che sta dietro un blocco.

@@ -1,0 +1,26 @@
+about:license said the binaries come from the Mozilla Project: they are ours. about:rights led to the Firefox terms of
+use: it shows the licences.
+--- a/browser/base/content/overrides/app-license.html
++++ b/browser/base/content/overrides/app-license.html
+@@ -2,7 +2,7 @@
+    - License, v. 2.0. If a copy of the MPL was not distributed with this
+    - file, You can obtain one at http://mozilla.org/MPL/2.0/.  -->
+ <p>
+-  <b>Binaries</b> of this product have been made available to you by the
+-  <a href="http://www.mozilla.org/">Mozilla Project</a> under the Mozilla Public
+-  License 2.0 (MPL). <a href="about:rights">Know your rights</a>.
++  <b>OSYR Browser</b> was built by OSYR from the source code of Mozilla Firefox ESR, with changes, under the Mozilla
++  Public License 2.0 (MPL). It is not associated with or endorsed by Mozilla. The changes are part of OSYR:
++  <a href="https://ccmai.org/osyr/">ccmai.org/osyr</a>.
+ </p>
+--- a/browser/components/about/AboutRedirector.cpp
++++ b/browser/components/about/AboutRedirector.cpp
+@@ -93,7 +93,7 @@
+     {"profiling",
+      "chrome://devtools/content/performance-new/aboutprofiling/index.html",
+      nsIAboutModule::ALLOW_SCRIPT | nsIAboutModule::IS_SECURE_CHROME_UI},
+-    {"rights", "https://www.mozilla.org/about/legal/terms/firefox/",
++    {"rights", "chrome://global/content/license.html",
+      nsIAboutModule::URI_SAFE_FOR_UNTRUSTED_CONTENT |
+          nsIAboutModule::URI_MUST_LOAD_IN_CHILD},
+     {"robots", "chrome://browser/content/aboutRobots.xhtml",

@@ -14,7 +14,17 @@ from osyr import camera, meeting, procname, screen  # noqa: E402
 
 procname.own("osyr-recbar")
 last = True                        # (the first round hides a band that a crash left on)
+seen = None
 while True:
+    # swaybar stops this program while the band is hidden and wakes it when `osyr screen record start` shows it,
+    # which is before the new recording's state is written: a round right after a long stop would read the old
+    # state, hide the band again and be stopped for good ("the red mark is not on screen", every other start after a
+    # recording that another program ended: 28 Dec 2026). That round only waits for the next one.
+    woke = seen is not None and time.monotonic() - seen > 3
+    seen = time.monotonic()
+    if woke:
+        time.sleep(0.5)
+        seen = time.monotonic()
     try:                           # a meeting being recorded shows on the same band (osyr/meeting.py)
         met = meeting.bar_text()
     except Exception:              # noqa: BLE001 (the screen's band never depends on it)

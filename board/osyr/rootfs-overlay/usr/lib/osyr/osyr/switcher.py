@@ -74,7 +74,7 @@ def clean(text, limit=90):
 
 def app_name(n):
     name = n.get("app_id") or (n.get("window_properties") or {}).get("class") or ""
-    if str(name).startswith("falken-browser."):
+    if str(name) == "osyr-browser" or str(name).startswith("falken-browser."):   # (OSYR Browser: other_browser.APP_ID)
         return "Browser"
     return clean(name, 24)
 

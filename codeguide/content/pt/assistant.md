@@ -3,7 +3,7 @@ id: assistant
 title: O assistente: o ciclo do chat, as suas ferramentas e os seus fornecedores
 short: O assistente
 summary: O osyr-chat e o núcleo do agente: um turno desde as suas palavras até ao modelo e de volta, as ferramentas fixas, as ferramentas das aplicações, a memória, o modelo local e os fornecedores remotos.
-commit: 5847060c
+commit: be28ecde
 ---
 
 ## Porque existe esta peça {#why}
@@ -114,7 +114,7 @@ janela que estava à frente quando começou e se a pessoa estava longe do chat (
    resultado diz ao modelo para parar e perguntar-lhe. Mais duas regras da v0.73.0 impedem um modelo pequeno de andar às
    voltas: uma leitura silenciosa já feita nesta conversa recebe "igual a antes"
    ([[assistant#same-as-before]]), e um `use_<app>` pode ser respondido sem abrir essa aplicação
-   ([[assistant#hops]]). Depois de algo ter sido lido no Firefox da pessoa, as chamadas que levam um endereço web, e guardar na memória, também perguntam ([[assistant#after-firefox]]).
+   ([[assistant#hops]]). Uma chamada que precisa de uma página do navegador pergunta-te primeiro e, depois de uma página ter sido lida nele, as chamadas que levam um endereço web, e guardar na memória, também perguntam ([[assistant#after-firefox]]).
 7. **Os resultados passam por uma só porta.** `Agent.to_model` sela o resultado (um
    [[glossary#confirmation-token|token de confirmação]] nunca chega ao modelo:
    {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/rules.py#sealed}}), corta-o aos 4000 caracteres
@@ -184,12 +184,7 @@ que seja falsa. O comando, o seu `--json` e o seu texto não mudam; só fica mai
 que lê cerca de 15 tokens por segundo, `app list` ocupava cerca de 1200 tokens).
 
 Alguns comandos `osyr` são da própria pessoa e nunca correm a partir da ferramenta: `box shell`, `box term`, `box camera` e, na v0.72.0, `box microphone`
-respondem `USER_ONLY` ([[the-box#terminal]]). `browser engine firefox on` (deixar o assistente trabalhar no
-Firefox) também não corre: `engine_request` mostra à pessoa uma pergunta cujas palavras estão fixas no OSYR
-(`falkencli.ENGINE_QUESTION`), respondida só com o teclado, e só o seu sim liga a definição. Um não fica guardado para a
-conversa; num turno que leu conteúdo de fora (`sess.read_outside`, também no modo de conversa) a pergunta nem sequer é mostrada
-(`ENGINE_NOT_FROM_OUTSIDE`), a mesma regra que segura a ferramenta `front`. `firefox off` não pergunta nada. Quando uma página abre no navegador do próprio OSYR depois de a pessoa ter pedido o Firefox,
-`Agent.firefox_notice` acrescenta uma frase ao resultado para que a resposta diga que não foi o Firefox.
+respondem `USER_ONLY` ([[the-box#terminal]]).
 
 Quando uma chamada se repete e é abandonada (`repeated_hint` em `agent/core.py`), o modelo recebe de novo a indicação da primeira falha, seja qual for (antes, só com argumentos errados). A um `use_<app>` repetido diz-se como continuar: com a forma `fixed`, que execute a ferramenta de que precisa pela chamada de aplicação (nome e argumentos), e com a forma `named`, que as ferramentas da aplicação já estão na sua lista.
 
@@ -298,13 +293,28 @@ O texto fixo diz ao modelo que responda na língua da última mensagem da pessoa
 `MAX_TOTAL`). Recusa palavras-passe, PIN, chaves e números de cartões (`SENSITIVE`). As notas juntam-se ao prompt do
 sistema do modelo local (`prompt_block()`) e nunca são enviadas a um fornecedor remoto; uma nota que um fornecedor
 remoto queira escrever, ou uma listagem que queira ler, pergunta-lhe primeiro. `memory chats` e `memory chat <n>`
-deixam o modelo olhar para conversas guardadas anteriores, sob a mesma regra. Depois de algo ter sido lido no Firefox, `memory add` pergunta primeiro com qualquer fornecedor ([[assistant#after-firefox]]).
+deixam o modelo olhar para conversas guardadas anteriores, sob a mesma regra. Depois de uma página ter sido lida no navegador, `memory add` pergunta primeiro com qualquer fornecedor ([[assistant#after-firefox]]).
 
-### Depois de ler no Firefox {#after-firefox}
+### Depois de ler no navegador {#after-firefox}
 
-No Firefox, quando a pessoa deixa o assistente usá-lo, estão as sessões iniciadas nas contas dela ([[falken-apps#firefox]]). Uma página lida ali poderia pedir ao assistente que envie o que ela diz para outro sítio, dentro de um endereço. Por isso o chat guarda, durante toda a conversa, que sítios foram lidos ali.
+No OSYR Browser ([[falken-apps#firefox]]) estão as sessões iniciadas pela pessoa nas suas contas, por isso as suas páginas seguem duas regras.
 
-- **O registo.** A aplicação do navegador acrescenta uma linha a um ficheiro da sessão, `firefox-pages` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#note_firefox_page}}), por cada página que lê ou onde procura no Firefox e por cada separador de uma lista mostrada ao modelo. `Agent.run_tool` anota onde o ficheiro acaba antes de uma chamada, e `Agent.note_firefox` acrescenta à sessão o que apareceu (`sess.fx_sites`). Olhar para o ecrã com uma janela do Firefox à vista também conta, com a definição ligada ou não (`firefox_showing` em `osyr-chat`; se não se puder perguntar ao sway, conta). Nada disto está no que o modelo lê.
+**Um sim para cada pedido.** O assistente só lê uma página, ou age nela, com o teu sim. A aplicação do navegador nunca
+pergunta: responde que precisa de uma permissão (`NEEDS_GRANT`, nada foi feito), ou di-lo no resultado de algo que fez
+sem ler a página. Então pergunta o chat
+({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/agent/core.py#Agent.ask_grant}}), com palavras do próprio OSYR e o
+sítio real do separador: ler a página, agir nela (carregar, escrever, passar de uma página para outra) ou ver os títulos
+e os endereços dos teus separadores abertos. Só o teclado responde, não há «sempre», um não não volta a ser perguntado
+nesse pedido e, onde ninguém pode responder, é um não. O sim é guardado pela ligação do navegador para esse separador,
+esse sítio e esse pedido, e acaba com o pedido (`begin_grants`, `end_grants`). O bilhete do pedido está num ficheiro em
+memória que só as aplicações arrancadas pelo chat herdam, nunca numa linha de comandos. Com um fornecedor remoto, a
+pergunta nomeia-o e toma o lugar da pergunta geral sobre usar o teu navegador, só para esse pedido: antes de um
+resultado do navegador ser enviado sem esse sim, como uma página anterior ainda na conversa na tua mensagem seguinte, a
+pergunta geral é feita na mesma.
+
+**Endereços depois de ler.** Uma página poderia pedir ao assistente que envie o que ela diz para outro sítio, dentro de um endereço. Por isso o chat guarda, durante toda a conversa, que sítios foram lidos no navegador.
+
+- **O registo.** A aplicação do navegador acrescenta uma linha a um ficheiro da sessão, `firefox-pages` ({{file:board/osyr/rootfs-overlay/usr/lib/falken/falken/host.py#note_firefox_page}}), por cada página que lê ou onde procura no navegador e por cada separador de uma lista mostrada ao modelo. `Agent.run_tool` anota onde o ficheiro acaba antes de uma chamada, e `Agent.note_firefox` acrescenta à sessão o que apareceu (`sess.fx_sites`). Olhar para o ecrã com uma janela do navegador à vista também conta (`firefox_showing` em `osyr-chat`; se não se puder perguntar ao sway, conta). Nada disto está no que o modelo lê.
 - **Que endereço é duvidoso.** `Agent.leaves_firefox`: um com `?` ou `#`, ou cujo esquema, anfitrião (sem contar um `www.` no início) ou porta não seja o das páginas lidas. Se foram lidas páginas de dois sítios, são-no todos.
 - **Abrir.** Em `browser` `open`, `follow` e `download`, `Agent.address_asked` pergunta por um endereço assim antes das exceções habituais (uma pesquisa, o próprio sítio da página, um sítio que escreveu). Abrir a página inicial, sem endereço, não é perguntado.
 - **Qualquer outra chamada.** `Agent.other_addresses` procura endereços web em qualquer parte dos argumentos de uma ferramenta (uma fonte de notícias a acrescentar, um comando, o texto de uma nota): `web_addresses`, e `bare_addresses` para os escritos sem `http://` que têm uma parte `?` ou `#` com um `=`. Uma só pergunta mostra-os todos.
@@ -434,7 +444,7 @@ A ferramenta `look` e `/look` chamam {{file:board/osyr/rootfs-overlay/usr/lib/os
 imagem com o `grim`, reduz-a a 1024 píxeis no lado maior e pergunta a um modelo de visão. Um modelo local sem visão
 usa um servidor de visão separado que arranca a pedido ([[model-server]]). Primeiro, `guard()` recusa se uma
 palavra-passe pode estar no ecrã, ou enquanto uma chamada mostra vídeo ou partilha um ecrã. Um fornecedor remoto só
-recebe a imagem depois de uma pergunta, de cada vez. O assistente olha no máximo uma vez por turno. Uma imagem tirada enquanto há uma janela do Firefox à vista conta como uma leitura do Firefox ([[assistant#after-firefox]]).
+recebe a imagem depois de uma pergunta, de cada vez. O assistente olha no máximo uma vez por turno. Uma imagem tirada enquanto há uma janela do navegador à vista conta como uma leitura de uma das suas páginas ([[assistant#after-firefox]]). O mesmo `guard()` atua quando o `osyr a11y read` tem de capturar uma janela para a ler em voz alta ([[desktop]]).
 
 ## Comandos com barra {#slash}
 

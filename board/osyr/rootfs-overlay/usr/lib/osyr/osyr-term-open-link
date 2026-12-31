@@ -32,7 +32,7 @@ site=${url#*://}; site=${site%%/*}; site=${site%%\?*}; site=${site%%#*}; site=${
 case "$site" in \[*) site=${site%%]*}] ;; *) site=${site%%:*} ;; esac
 [ -n "$site" ] || { say "Not opened: the link's address names no site."; exit 0; }
 [ "${#site}" -gt 40 ] && site="...$(printf '%s' "$site" | tail -c 37)"
-# (the address on the menu's standard input, as osyr-web-prompt does)
+# (the address on the menu's standard input, never on a command line)
 q=$(printf '%s\n' "$url" | "$MENU" -p "Open $site$mark?   Enter opens, Esc leaves:")
 rc=$?
 if [ "$rc" -ne 0 ]; then

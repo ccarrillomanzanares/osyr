@@ -3,7 +3,7 @@ id: desktop
 title: L'escriptori: sway, la barra, l'aspecte i l'accessibilitat
 short: Escriptori i aspecte
 summary: La sessió gràfica després de l'inici de sessió: sway i la seva configuració, la barra superior, els temes i els colors d'accent, les notificacions, l'historial del porta-retalls, les pantalles, la inactivitat i l'accessibilitat.
-commit: 74600714
+commit: be28ecde
 ---
 
 ## Per què existeix aquesta peça {#why}
@@ -51,22 +51,22 @@ modificador (`$mod`, Mod4), el terminal (`$term` és `osyr-term`), el teclat (`x
 touchpad, i Xwayland (un ajudant que deixa executar programes vells només per a X11; només arrenca quan algun el demana). Després
 inclou l'aspecte, enllaça les tecles i arrenca els ajudants de la sessió:
 
-- **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O el
-  navegador (Súper+T una pestanya nova); Súper+Maj+B l'altre navegador, que un cop instal·lat rep també Súper+O i Súper+T ([[the-box#other-browser-main]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Alt+Tab el commutador de finestres ([[desktop#switcher]]); Impr Pant, Maj+Impr Pant i Súper+Maj+S captures de pantalla ([[desktop#screenshots]]); Súper+Espai (mantinguda) parla amb
-  l'assistent; Súper+Esquerra i Súper+Dreta canvien la pestanya del navegador (i mouen el focus a qualsevol altra finestra), Súper+Maj+O mostra
-  o amaga la línia d'adreça de la barra de pestanyes i Súper+Maj+P fixa la pestanya visible ([[falken-apps#tabbar]]); Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
+- **Tecles.** Súper+Intro obre un terminal; Súper+C l'assistent; Súper+D un llançador (`osyr-menu`); Súper+O demana una adreça o una cerca i l'obre a OSYR Browser (`osyr-web-prompt`; Súper+T en una pestanya nova); Súper+Maj+B obre OSYR Browser ([[the-box#other-browser]]); Súper+V l'historial del porta-retalls; Súper+F1 l'ajuda; Alt+Tab el commutador de finestres ([[desktop#switcher]]); Impr Pant, Maj+Impr Pant i Súper+Maj+S captures de pantalla ([[desktop#screenshots]]); Súper+Espai (mantinguda) parla amb
+  l'assistent; Súper+Esquerra i Súper+Dreta mostren la pestanya anterior o següent quan la finestra amb el focus és la d'OSYR Browser, i mouen el focus
+  a qualsevol altra finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/tabkey.py}}: envia al navegador el seu propi Ctrl+RePàg o
+  Ctrl+AvPàg, de manera que a la primera i l'última pestanya fa la volta); Súper+Ctrl+L bloqueja la pantalla; Súper+Maj+E tanca la sessió (`osyr-logout`, que pregunta primer i llista
   les finestres obertes, [[login-and-session#logout]]); les tecles de volum i de brillantor criden `osyr audio` i `osyr ui`. Les tecles
   marcades amb `--locked` també funcionen a la pantalla bloquejada: brillantor, volum i silenci, respondre o penjar una trucada,
   aturar una gravació de pantalla o de reunió, i llegir la pantalla en veu alta (que, allà, només diu que la pantalla és
   bloquejada).
-- **Regles per a les finestres.** Les finestres del navegador van a l'àrea de treball 2 en pestanyes (una finestra de cog s'hi mou; des de la v0.71.0 la
-  persona ja no hi és canviada); les finestres de les aplicacions Falken (finestres foot
+- **Regles per a les finestres.** OSYR Browser no té cap regla: el seu llançador posa la seva finestra a l'àrea de treball 2;
+  les finestres de les aplicacions Falken (finestres foot
   anomenades `falken-view`) s'obren sense agafar el teclat, de manera que la persona pugui continuar parlant ([[falken-apps]]); la
   finestra de la caixa de contrasenyes i la finestra de preguntes de la reunió suren damunt de totes les àrees de treball. Súper+A executa
   `osyr-voice ask`, l'indicador flotant (id d'aplicació `osyr-ask`), que sura enmig de la pantalla i no s'obre mai a la pantalla
   bloquejada ([[voice-anywhere#prompt]]).
 - **Arrencada** (línies `exec`): `osyr clipboard watch`, `osyr screen layout watch` (més avall, Pantalles), `osyr ui restore watch` ([[desktop#restore]]), `/usr/lib/osyr/osyr-switcher` ([[desktop#switcher]]), `osyr a11y apply` (`exec_always`: a cada arrencada i recàrrega),
-  `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada,
+  `osyr-idle`, `mako`, la restauració de recordatoris i rutines, el nivell del micròfon, l'avís d'una actualització no conservada, l'avís que el navegador és antic (`osyr update browser notice`),
   i per últim la finestra de la consola, `osyr-console`, en un terminal titulat «OSYR».
 - **Fitxers addicionals.** La configuració acaba incloent `/etc/sway/config.d/*` (els del sistema: només
   {{file:board/osyr/rootfs-overlay/etc/sway/config.d/60-osyr-screenrec.conf}}) i `~/.config/sway/config.d/*` (els de la persona, i els fitxers que
@@ -94,8 +94,7 @@ per sessió fa totes dues coses: {{file:board/osyr/rootfs-overlay/usr/lib/osyr/o
 - Si la llista no es pot mostrar, cada pulsació posa el focus a la finestra següent a l'instant. Una llista que queda oberta es tanca després de
   `MAX_OPEN_SECONDS` (60) i no canvia res.
 
-Les finestres del *scratchpad* de sway no es llisten (les altres pestanyes del navegador Falken hi esperen, així que compta com una
-finestra), ni tampoc les barres. Les tecles no són `--locked`, i el servei també ho pregunta al bloqueig: res no canvia en una
+Les finestres del *scratchpad* de sway no es llisten, ni tampoc les barres; la finestra d'OSYR Browser porta l'etiqueta «Browser». Les tecles no són `--locked`, i el servei també ho pregunta al bloqueig: res no canvia en una
 pantalla bloquejada. Els canvis i les fallades es tracen com a `alttab`, mai amb el títol d'una finestra.
 
 ## Les teves finestres es tornen a obrir {#restore}
@@ -108,10 +107,10 @@ Restaura tres menes de finestra: els **terminals** amb el shell de la persona (c
 **aplicacions Falken** que tenen una vista (Notes, Agenda, Correu, Fotos, Documents, Fulls, Diapositives, Diagrames, Contactes,
 Música, Vídeos; [[falken-apps]]).
 
-**La tercera mena: Firefox** (nou a la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). Firefox torna a obrir les seves finestres i pestanyes si la persona ho té configurat així; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si ja no està instal·lat, les seves finestres es descarten sense cap avís. Primer s'acaben els terminals i les vistes, també el focus; tota la fase del navegador dura com a màxim 40 segons (`BROWSER_WAIT`). Firefox mai no és una finestra que no s'ha pogut obrir: ni avís ni res guardat a part, i una finestra que arriba tard es porta igualment a la seva àrea de treball. Aquesta engegada no mostra cap avís (`OSYR_OTHER_BROWSER_RESTORE`).
+**La tercera mena: OSYR Browser** (des de la v0.76.0). D'ell només es guarda que era obert i, de cada finestra seva, l'àrea de treball, l'ordre, si és flotant, a pantalla completa i té el focus; ni pantalla, ni títol, ni adreça, ni perfil. Va després dels terminals i les vistes: el seu llançador ([[the-box#other-browser]]) s'engega una sola vegada, sense adreça, en mode silenciós, i se li diu l'àrea de treball de la primera finestra quan és un número (`OSYR_OTHER_BROWSER_DESKTOP`). El navegador torna a obrir les seves finestres i pestanyes, com fa per defecte si la persona no ho ha canviat; quan el llançador ha acabat, les finestres noves es mouen a les àrees de treball guardades en l'ordre en què han arribat, fins on n'hi ha de totes dues. No s'engega si ja és en marxa. Si la comprovació del llançador no troba cap navegador instal·lat, les seves finestres es descarten sense cap avís. Primer s'acaben els terminals i les vistes, també el focus; tota la fase del navegador dura com a màxim 40 segons (`BROWSER_WAIT`). El navegador mai no és una finestra que no s'ha pogut obrir: ni avís ni res guardat a part, i una finestra que arriba tard es porta igualment a la seva àrea de treball. Aquesta engegada no mostra cap avís (`OSYR_OTHER_BROWSER_RESTORE`).
 
 **El que no torna:** el que s'havia escrit o s'executava en un terminal, el text sense desar, les trucades, les gravacions, els programes de
-la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. El navegador integrat no s'obre des d'aquí (recupera les seves pròpies pestanyes) i el xat s'obre sol.
+la caixa i altres programes, i una foto o un correu triats pel seu número en una llista. El xat s'obre sol.
 
 | Ordre | Què fa |
 | --- | --- |
@@ -144,7 +143,7 @@ apagada: les finestres que es tanquen quan l'ordinador s'apaga no són una elecc
 4. Una finestra que no s'ha pogut obrir es guarda en un fitxer a part i es torna a provar al proper inici de sessió o amb `now`.
 
 :::why
-El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen tres coses, cadascuna amb una llista d'arguments fixa i sense shell: el llançador de l'altre navegador, el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
+El fitxer es tracta com a no fiable: digui el que digui, només s'engeguen tres coses, cadascuna amb una llista d'arguments fixa i sense shell: el llançador d'OSYR Browser, el terminal d'OSYR, i una vista Falken per a una de les peticions de lectura llistades. I si l'escriptori cau
 durant una restauració o en els 30 segons posteriors (`GUARD`), no es repeteix sola a cada inici de sessió: un avís ofereix
 `osyr ui restore now`, i no s'anota res fins que la persona decideix.
 :::
@@ -279,7 +278,7 @@ només les afirmacions que són certes en aquest ordinador (una carpeta personal
 | --- | --- |
 | {{file:board/osyr/rootfs-overlay/usr/bin/osyr-term}} | arrenca foot amb `/etc/xdg/foot/foot.ini` i el contrast i la mida de lletra de la persona (`a11y.foot_command`); si alguna cosa falla, igualment obre foot normal. Els seus programes són normals quan s'acaba la memòria (100, [[login-and-session#memory]]), llevat del terminal del mateix xat |
 | {{file:board/osyr/rootfs-overlay/etc/xdg/foot/foot.ini}} | els ajustos de foot: tipus de lletra, farciment, historial de 5000 línies, la paleta fosca; OSC 52 (un programa que llegeix o omple el porta-retalls) apagat i els avisos del propi terminal sense mostrar res, i les tecles de copiar, enganxar i arrossegar de [[desktop#editkeys]], perquè un programa de la caixa també s'executa a foot ([[the-box#terminal]]); `pipe-visible` enllaçat a una tecla que cap teclat no té (per llegir en veu alta) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | el que foot executa quan la persona tria un enllaç en el mode URL (`[url] launch` de `foot.ini`). Només passen `http://` i `https://` (foot lliura un enllaç `file:` com una ruta solta, que el navegador cercaria a la web); es rebutja una adreça amb un espai, una barra invertida, un caràcter que no es veu, un caràcter no ASCII o de més de 2000 caràcters. Abans d'obrir res, un avís de selecció (`osyr-menu`) anomena el lloc ("not secure" si és `http` simple) i té l'adreça sencera com a únic element: Retorn l'obre amb `osyr browser open --target=ADREÇA --new-tab` (és a dir, al Firefox un cop instal·lat, [[the-box#other-browser-main]]), Esc surt, i el text escrit no obre res. Cada rebuig és un avís de l'escriptori, perquè foot no envia la sortida del programa enlloc |
+| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-term-open-link}} | el que foot executa quan la persona tria un enllaç en el mode URL (`[url] launch` de `foot.ini`). Només passen `http://` i `https://` (foot lliura un enllaç `file:` com una ruta solta, que el navegador cercaria a la web); es rebutja una adreça amb un espai, una barra invertida, un caràcter que no es veu, un caràcter no ASCII o de més de 2000 caràcters. Abans d'obrir res, un avís de selecció (`osyr-menu`) anomena el lloc ("not secure" si és `http` simple) i té l'adreça sencera com a únic element: Retorn l'obre amb `osyr browser open --target=ADREÇA --new-tab` (a OSYR Browser), Esc surt, i el text escrit no obre res. Cada rebuig és un avís de l'escriptori, perquè foot no envia la sortida del programa enlloc |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-menu}} | `wmenu` (o `wmenu-run` amb `--run`) amb els colors i el tipus de lletra de l'aspecte de `theme.menu_args`; si falla, els colors clàssics. El que engega pren el lloc d'un programa normal quan s'acaba la memòria (100) |
 | {{file:board/osyr/rootfs-overlay/etc/osyr/inputrc}} | les tecles de l'editor de línia de l'assistent (amb desfer i enganxament delimitat), llegit en lloc de `~/.inputrc` perquè un fitxer a la carpeta personal no pugui canviar el que escriu una tecla |
 | `usr/share/X11/locale/` | la taula Compose de libX11 (llicència MIT), sense la qual les tecles mortes (accents) no funcionen amb la disposició castellana |
@@ -444,8 +443,10 @@ regió. Les regles, del mòdul mateix: una banda vermella ha de ser a la pantall
 {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-recbar}}); si no es pot mostrar, no es grava res; i si deixa de mostrar-se, la
 gravació s'atura al cap d'uns segons. El límit és de 30 minuts per defecte i 240 com a màxim, i s'atura quan queda menys d'1 GiB
 lliure. El vídeo és un `.webm` a `~/Videos` (VP8 i Opus: sense H.264, per motius de llicència); la taxa de fotogrames depèn
-del processador. El gravador és un programa propi, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, que sobreviu a l'ordre.
-La mateixa banda també es mostra durant les reunions gravades i les trucades privades amb càmera o pantalla compartida.
+del processador. Amb més d'una pantalla encesa, es grava la que té el focus (la primera si cap no el té).
+El gravador és un programa propi, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-screenrec}}, que sobreviu a l'ordre.
+`osyr-recbar`, quan es desperta després que swaybar l'aturés mentre la banda estava amagada, deixa passar una volta abans de
+jutjar, per no amagar la banda d'una gravació que tot just comença. La mateixa banda també es mostra durant les reunions gravades i les trucades privades amb càmera o pantalla compartida.
 
 ## Accessibilitat {#a11y}
 
@@ -462,8 +463,11 @@ La mateixa banda també es mostra durant les reunions gravades i les trucades pr
 - **Read** (llegir) parla la finestra amb el focus o, amb `--selection`, el text seleccionat. L'origen depèn de la finestra
   (`kind`): un terminal lliura el seu text visible mitjançant la tecla `pipe-visible` de foot, que `a11y` prem amb `wtype`; un
   fitxer de nonce assegura que no es prengui una resposta tardana d'una lectura anterior
-  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); el navegador Falken dona el text de la seva pàgina; qualsevol altra finestra s'escriu
-  en segon pla pel model de visió local. Es diuen com a màxim 8.000 caràcters.
+  ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-a11y-take}}); qualsevol altra finestra, inclosa la d'OSYR Browser,
+  l'escriu en segon pla el model de visió local. Es diuen com a màxim 8.000 caràcters. Abans de fer aquesta imatge s'aplica la regla de tota imatge de la pantalla: mentre
+  hi pugui haver una contrasenya (la finestra de la caixa, una contrasenya mostrada, una pàgina del navegador que la caixa ha
+  omplert) o una trucada mostri vídeo, `read` s'hi nega (`A11Y_HIDDEN`), perquè una pàgina pot dibuixar la contrasenya que
+  se li ha donat.
 
 :::why
 El que es llegeix en veu alta va de la pantalla a la veu i mai al model: l'ordre només respon amb recomptes, i
@@ -492,5 +496,5 @@ proves; les imatges són per a la documentació.
 - El zoom i el contrast s'apliquen a la sessió en marxa; fora d'una tenen efecte al proper inici de sessió.
 - El porta-retalls només conserva text, i pot descartar una sola paraula innocent que sembli una clau.
 - Les finestres que es tornen a obrir són només terminals i les vistes de l'assistent, sense el que hi havia a dins.
-- Llegir en veu alta funciona per als terminals, el navegador d'OSYR i, lentament, altres finestres mitjançant el model de visió; no llegeix
+- Llegir en veu alta funciona per als terminals i, lentament, altres finestres (també la del navegador) mitjançant el model de visió; no llegeix
   el que hi ha darrere d'un bloqueig.

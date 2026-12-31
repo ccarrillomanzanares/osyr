@@ -151,7 +151,6 @@ def master_session(create=False):
                     made = vault.create(pw)
                 finally:
                     ossl.zero(pw)
-                firefox_reminder()
                 return made, None
             return None, fail("CANCELLED", "No vault was made.")
         finally:
@@ -173,25 +172,6 @@ def master_session(create=False):
         finally:
             ossl.zero(pw)
     return None, fail("WRONG_PASSWORD", "That is not the vault's master password.")
-
-
-def firefox_reminder():
-    """A vault was made or imported: the once-only reminder that it fills Firefox only with the assistant's use of
-    Firefox on (other_browser.vault_made). Never fails."""
-    try:
-        from .. import other_browser
-        other_browser.vault_made()
-    except Exception:  # noqa: BLE001 (a reminder is a help)
-        pass
-
-
-def firefox_line():
-    """The reminder's line for status while the switch is off and the other browser is installed, or None."""
-    try:
-        from .. import other_browser
-        return other_browser.vault_reminder_line()
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def with_vault(req, create=False):
@@ -224,16 +204,11 @@ def as_result(out, text=None):
 
 def status(args):
     out = call({"op": "status"})
-    line = firefox_line() if vault.exists() else None
-    more = f"\n{line}" if line else ""
     if out is None:
-        return Result(data={"unlocked": False, "vault": vault.exists(), "firefox_switch_off": line is not None},
-                      text=("The vault is locked." if vault.exists() else "There is no vault yet.") + more)
-    r = as_result(out, lambda o: f"The vault is open ({o['entries']} entries); it locks in "
-                                 f"{max(1, o['locks_in'] // 60)} minutes without use." + more)
-    if r.ok and isinstance(r.data, dict):
-        r.data["firefox_switch_off"] = line is not None
-    return r
+        return Result(data={"unlocked": False, "vault": vault.exists()},
+                      text="The vault is locked." if vault.exists() else "There is no vault yet.")
+    return as_result(out, lambda o: f"The vault is open ({o['entries']} entries); it locks in "
+                                    f"{max(1, o['locks_in'] // 60)} minutes without use.")
 
 
 def unlock(args):
@@ -243,12 +218,7 @@ def unlock(args):
         err = need_terminal("unlock")
         if err:
             return err
-        if getattr(args, "for_certificate", False):
-            tty = secure.terminal()
-            secure.say(tty, "A website asks for your digital certificate. Type the vault's master password to choose "
-                            "whether to send it (Enter alone: not now).\n")
-            os.close(tty)
-        session, err = master_session(create=not getattr(args, "for_certificate", False))
+        session, err = master_session(create=True)
         if err:
             return err
         try:
@@ -688,8 +658,6 @@ def import_(args):
     out = with_vault({"op": "import", "entries": items}, create=True)
     items = data = None
     r = as_result(out, lambda o: import_text(o, kind))
-    if r.ok:
-        firefox_reminder()
     if r.ok and kind == "CSV":
         r.hint = (f"{args.file} holds your passwords in plain text: delete it now that they are in the vault "
                   f"(rm {args.file}), and empty the Trash if it went there.")
@@ -999,8 +967,9 @@ def cert_import(args):
         notes.append("It does not say it is meant for identifying you to websites: some sites may refuse it.")
     r = Result(data={"certificate": c},
                text=f"Imported: {c['name']} (issued by {c['issuer']}), valid until {day(c['not_after'])}. When a "
-                    "site asks for it, OSYR asks you first, in a window of the vault: once for each site in each "
-                    "tab. " + " ".join(notes))
+                    "site asks for it, the browser asks you first, and before the first signature OSYR asks you in a "
+                    "window of the vault. The vault has to be open: if it was locked, open it and load the page "
+                    "again. " + " ".join(notes))
     r.hint = f"{args.file} is still where it was (its password protects it). Keep it as your copy, or delete it."
     return r
 
@@ -1026,8 +995,8 @@ def cert_remove(args):
     if not args.yes and not secure.confirm(f"Remove the certificate {args.id} from the vault?"):
         return fail("CANCELLED", "Nothing removed.")
     out = with_vault({"op": "certificate-remove", "id": args.id})
-    return as_result(out, lambda o: f"Removed: {o['certificate']['name']}. Tabs that already sent it keep it until "
-                                    "they close.")
+    return as_result(out, lambda o: f"Removed: {o['certificate']['name']}. Sites you already signed in to with it "
+                                    "may keep you signed in until you close the browser.")
 
 
 def hardened(fn):
@@ -1045,7 +1014,6 @@ def register(sub):
     s = p.add_subparsers(dest="action", required=True)
     u = s.add_parser("unlock", help="open the vault with its master password, typed here")
     u.add_argument("--fill", action="store_true", help="then fill the browser's sign-in form")
-    u.add_argument("--for-certificate", action="store_true", help=argparse_suppress())
     u.set_defaults(func=hardened(unlock))
     s.add_parser("lock", help="lock the vault now").set_defaults(func=hardened(lock))
     ff = s.add_parser("forget-fills", help="forget this session's fills (the browser is no longer marked)")

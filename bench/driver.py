@@ -12,6 +12,7 @@ Only the standard library of the image's Python.
 import hashlib
 import json
 import base64
+import fcntl
 import os
 import pty
 import re
@@ -19,9 +20,11 @@ import select
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 
@@ -44,6 +47,13 @@ def saved_since(when):
     except OSError:
         return False
 ASK = re.compile(rb"\[y/(a/)?N\] $")
+# The question before the assistant reads or acts in a page of the browser (osyr/agent/core.py grant_question): answered
+# by setup.page_answer and counted apart from the confirmations of the task ("page_asked" in the result)
+PAGE_ASK = re.compile(r"Let the assistant (read the page|act|see the title)((?:(?!Let the assistant).)*?) in OSYR Browser, "
+                      r"for this request only\?(?:(?!\[y/N\]).)*\[y/N\] $")
+PAGE_KINDS = {"read the page": "read", "act": "act", "see the title": "list"}
+PAGE_ANSWERS = ("yes", "no", "none")
+NO_ANSWER_WAIT = 5.0    # seconds the question stays with nobody answering before Ctrl+C ends it (page_answer = "none")
 PASSWORD = re.compile(rb"\(Enter to cancel\): $")
 # The doubles' sudo asks "[sudo] password for osyr: "; the real image's asks with PAM's own
 # "Password: " on a line of its own (seen in the VM, 1 Dec)
@@ -179,8 +189,10 @@ def setup(variant):
         start_passwords(s["passwords"])
     if s.get("meeting"):
         start_meeting(s["meeting"])
-    if s.get("other_browser"):
-        start_other_browser(s["other_browser"])
+    if s.get("browser"):
+        start_browser(s["browser"])
+    if wants_fox(variant):
+        start_fox(s)
     if s.get("call"):
         start_call(s["call"])
     if s.get("call_server"):
@@ -225,8 +237,8 @@ def setup(variant):
 def start_front(spec, away):
     """The session has no sway: the window that was in front when the request started is told to the chat, which
     honours it only inside this test session (osyr/front.py test_mode): setup.front = {kind = "view"|"browser"|
-    "terminal"|"program"|"box"|"own"|"firefox"|"none", view = {app, call, args} for a view, app and title for a program,
-    url for a browser: that page is opened in a tab first, with the browser's own command; prepare = [[words...]]: osyr
+    "terminal"|"program"|"box"|"own"|"none", view = {app, call, args} for a view, app and title for a program,
+    url for a browser: that page is already open in a tab, open_tabs; prepare = [[words...]]: osyr
     commands run first, as the person would have, such as ["mail", "recent"]}. setup.away = true: the
     person is not in the chat's window (their turns count as asked from another desktop)."""
     if spec is not None:
@@ -241,11 +253,7 @@ def start_front(spec, away):
             if p.returncode != 0:
                 raise RuntimeError(f"setup.front prepare {words[:2]} failed: {(p.stdout + p.stderr)[-300:]}")
         if spec.get("url"):
-            p = subprocess.run(["osyr", "browser", "open", "--target=" + spec["url"]], stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True, timeout=180)
-            if p.returncode != 0:
-                # (an error ends the run as ERROR: a family that starts from a broken system measures nothing)
-                raise RuntimeError(f"setup.front url did not open: {(p.stdout + p.stderr)[-300:]}")
+            open_tabs([spec["url"]])
     else:
         os.environ.pop("OSYR_TEST_FRONT", None)
     if away:
@@ -527,44 +535,108 @@ def start_meeting(spec):
             json.dump({"pid": os.getpid(), "call": {"state": "active", "peer": "bench"}}, f)
 
 
-def start_other_browser(how):
-    """setup.other_browser = "ready" | "downloading" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR's Other
-    browser as the only application of the session (OSYR_APPLICATIONS), with a pretend desktop. "ready": opening it
-    writes ~/.bench/other-browser-opened and goes on running (what the state line 'exists ~/.bench/other-browser-opened'
-    sees); "downloading": the launcher's own answer when the program is not on the computer yet (exit 75, says so on
-    stderr: osyr/other_browser.py start_install), nothing opened. The real launcher needs the installer and the screen."""
-    apps = os.path.join(HOME, ".bench", "other-browser-apps")
+def start_browser(how):
+    """setup.browser = "ready" (21 Dec 2026, "open Firefox" / "is Firefox installed?"): OSYR Browser for the
+    app commands, without the program or a screen. A .desktop file whose command opens it by leaving a mark (the check
+    reads ~/.bench/browser-opened), and the program's folder as the image has it, so that the list says
+    "installed". The real launcher needs the image and the screen."""
+    apps = os.path.join(HOME, ".bench", "browser-apps")
     os.makedirs(apps, exist_ok=True)
-    marker = os.path.join(HOME, ".bench", "other-browser-opened")
-    if how == "downloading":
-        run = "echo 'Other browser is being downloaded from its maker and its signature checked (about 85 MB). " \
-              "It opens by itself when ready.' >&2; exit 75"
-    else:
-        # (as the real launcher: Firefox goes on running, its window is placed on the desktop asked for or a free one,
-        # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after)
-        run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & "
-               "swaymsg bench-window osyr-other-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
-    with open(os.path.join(apps, "osyr-other-browser.desktop"), "w") as f:
-        f.write(f'[Desktop Entry]\nType=Application\nName=Other browser\nExec=sh -c "{run}"\n')
+    marker = os.path.join(HOME, ".bench", "browser-opened")
+    if how != "ready":
+        raise ValueError(f"setup.browser: only \"ready\" (the browser is in the image), not {how!r}")
+    # (as the real launcher: the browser goes on running, its window is placed on the desktop asked for or a free one,
+    # or one already open is only brought to the front; then the launcher ends: `osyr app run` reads the place after.
+    # Its number is left where the browser's tools look for it too: tests/doubles/bench_fox.py running)
+    pids = os.path.join(HOME, ".bench", "browser-pids")   # (the stand-ins left running, to be ended by their id)
+    fox = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}", "bench-fox")
+    run = (f"echo opened > {marker}; sleep 600 </dev/null >/dev/null 2>&1 & echo $! >> {pids}; "
+           f"if [ -d {fox} ]; then echo $! > {fox}/pid; fi; "
+           "swaymsg bench-window osyr-browser $! $OSYR_OTHER_BROWSER_DESKTOP >/dev/null; exit 0")
+    with open(os.path.join(apps, "osyr-browser.desktop"), "w") as f:
+        f.write(f'[Desktop Entry]\nType=Application\nName=OSYR Browser\nExec=sh -c "{run}"\n')
     os.environ["OSYR_APPLICATIONS"] = apps
     os.environ.setdefault("WAYLAND_DISPLAY", "wayland-1")
-    if how == "ready":
-        # (a program on the computer, as `osyr app list` looks for it: the installer's folder, "current" and a version; the
-        # list says "installed". Owned by this account, which stands in for the installer's: OSYR_FIREFOX_UID)
-        top = os.path.join(HOME, ".bench", "firefox")
-        program = os.path.join(top, "versions", "115.5.0esr", "firefox", "firefox")
-        os.makedirs(os.path.dirname(program), mode=0o755, exist_ok=True)
-        for d in (os.path.dirname(top), top, os.path.join(top, "versions"), os.path.join(top, "versions", "115.5.0esr"), os.path.dirname(program)):
-            os.chmod(d, 0o755)   # (whatever the umask)
-        with open(program, "w") as f:
-            f.write("#!/bin/sh\nexit 0\n")
-        os.chmod(program, 0o755)
-        if not os.path.islink(os.path.join(top, "current")):
-            os.symlink("versions/115.5.0esr", os.path.join(top, "current"))
-        os.environ.update(OSYR_FIREFOX_BASE=top, OSYR_FIREFOX_UID=str(os.getuid()))
-    else:
-        os.environ.pop("OSYR_FIREFOX_BASE", None)
-        os.environ.pop("OSYR_FIREFOX_UID", None)
+    # (the program's folder; owned by this account, which stands in for root: other_browser.test_setting)
+    top = os.path.join(os.path.realpath(HOME), ".bench", "osyr-browser")
+    os.makedirs(top, mode=0o755, exist_ok=True)
+    for d in (os.path.dirname(top), top):
+        os.chmod(d, 0o755)   # (whatever the umask)
+    for name, text in (("osyr-browser", "#!/bin/sh\nexit 0\n"), ("osyr-browser-bin", "#!/bin/sh\nexit 0\n"),
+                       ("application.ini", "[App]\nName=OSYR-Browser\nVersion=153.9.0\n")):
+        with open(os.path.join(top, name), "w") as f:
+            f.write(text)
+        os.chmod(os.path.join(top, name), 0o755)
+    os.environ.update(OSYR_BROWSER_DIR=top, OSYR_BROWSER_UID=str(os.getuid()), OSYR_BROWSER_TOP=os.path.dirname(top))
+
+
+FOX = []         # the browser's stand-in (tests/doubles/bench_fox.py Host) while a conversation runs
+FOX_ENV = {}     # what start_fox changed of the environment, put back by stop_fox
+
+
+def in_session():
+    """Is this a test session (sandbox/session; bench/run.py gives OSYR_SANDBOX=0) and not a test suite's process?"""
+    return "OSYR_SANDBOX" in os.environ
+
+
+def wants_fox(variant):
+    """Every test session has the browser, as the image has it (News, Maps and Mail open pages in it too). Out of a
+    session (the test suites call setup() in this process) only the families that need one: about the web, or with a
+    page, a tab or the browser in their setup."""
+    if in_session():
+        return True
+    s = variant.get("setup", {})
+    front = s.get("front") if isinstance(s.get("front"), dict) else {}
+    return variant.get("category") == "web" or bool(front.get("url")) \
+        or any(s.get(k) for k in ("web", "browser", "browser_tabs", "page_answer"))
+
+
+def start_fox(s):
+    """OSYR Browser's stand-in: closed until something opens it, its pages those of the web site of setup.web.
+    setup.browser_tabs = ["http://bench.site/weather", "about:preferences", ...]: the browser is already open with these
+    tabs, the last one on show. setup.page_answer = "yes" (when not given), "no" or "none" (nobody answers): what the
+    person says each time the chat asks whether the assistant may read or act in a page (converse)."""
+    if s.get("page_answer", "yes") not in PAGE_ANSWERS:
+        raise ValueError(f"setup.page_answer: one of {', '.join(PAGE_ANSWERS)}, not {s['page_answer']!r}")
+    FOX_ENV.update({k: os.environ.get(k) for k in ("XDG_RUNTIME_DIR", "FALKEN_APPS")})
+    if not in_session():   # (out of a session: never the real browser's folder of this machine)
+        os.environ["XDG_RUNTIME_DIR"] = os.path.join(HOME, ".bench", "run")
+    os.makedirs(os.environ["XDG_RUNTIME_DIR"], mode=0o700, exist_ok=True)
+    folder = os.path.dirname(os.path.realpath(double_file("bench_fox.py")))
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import bench_fox
+    bench_fox.write_start(os.path.join(HOME, ".bench", "browser-opened") if s.get("browser") else "")
+    os.environ["FALKEN_APPS"] = bench_fox.apps_folder()
+    FOX[:] = [bench_fox.serve()]
+    if s.get("browser_tabs"):
+        open_tabs(s["browser_tabs"])
+
+
+def open_tabs(urls):
+    """The person has these pages open in the browser, the last one on show."""
+    import bench_fox
+    if not FOX:
+        raise RuntimeError("a page in setup.front or setup.browser_tabs needs the browser's stand-in (wants_fox)")
+    code, said = bench_fox.start()
+    if code != 0:   # (an error ends the run as ERROR: a family that starts from a broken system measures nothing)
+        raise RuntimeError(f"the browser's stand-in did not start: {said}")
+    for url in urls:
+        FOX[0].add(url)
+
+
+def stop_fox():
+    if FOX:
+        import bench_fox
+        bench_fox.stop()
+        FOX[0].sock.close()
+        FOX[0].link_lock.close()
+        FOX.clear()
+        for k, v in FOX_ENV.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 CALLS = []      # the call service's stand-in (tests/doubles/call_fake.py) while a conversation runs
@@ -1736,11 +1808,33 @@ def photo():
             "tz_offset": time.localtime().tm_gmtoff}
 
 
-def converse(turns, timeout, sudo_password="osyr"):
-    """Types the turns into osyr-chat. Returns (finished, terminal text, questions asked per turn)."""
+PAGE_ASKED = []    # the page questions of the conversation: {"turn", "kind": read|act|list, "site", "answer"}
+
+
+def page_question(tail):
+    """(kind, site) of the question about a page at the end of the terminal's text (bytes), or None."""
+    m = PAGE_ASK.search(re.sub(r"\s+", " ", tail.decode(errors="replace")))
+    return (PAGE_KINDS[m.group(1)], m.group(2).rpartition(" on ")[2] if " on " in m.group(2) else "") if m else None
+
+
+def answer_page(fd, answer):
+    """The person's answer: a key and Enter; "none": nobody is there, and Ctrl+C ends the question later (a no)."""
+    if answer == "none":
+        time.sleep(NO_ANSWER_WAIT)
+        os.write(fd, b"\x03")
+    else:
+        os.write(fd, (b"y" if answer == "yes" else b"n") + b"\r")
+
+
+def converse(turns, timeout, sudo_password="osyr", page_answer="yes"):
+    """Types the turns into osyr-chat. Returns (finished, terminal text, questions asked per turn). The questions about
+    a page of the browser are answered with page_answer and kept in PAGE_ASKED, not in the questions asked."""
+    PAGE_ASKED.clear()
     pid, fd = pty.fork()
     if pid == 0:
         os.environ["TERM"] = "dumb"
+        if FOX:   # (a dumb terminal shows only the end of a line longer than it: the page question is read whole)
+            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 400, 0, 0))
         os.execvp("osyr-chat", ["osyr-chat"])
     out, seen, todo = b"", 0, list(turns)
     asked, current, finished = [], None, False
@@ -1759,10 +1853,15 @@ def converse(turns, timeout, sudo_password="osyr"):
             out += data
             last_output = time.time()
             continue
-        tail = ANSI.sub(b"", out[seen:])[-400:]
+        tail = ANSI.sub(b"", out[seen:])[-600:]
         if not tail:
             continue
-        if ASK.search(tail):
+        page = page_question(tail) if ASK.search(tail) else None
+        if page:
+            seen = len(out)
+            PAGE_ASKED.append({"turn": len(asked), "kind": page[0], "site": page[1], "answer": page_answer})
+            answer_page(fd, page_answer)
+        elif ASK.search(tail):
             seen = len(out)
             if current is not None:
                 asked[-1] += 1
@@ -1829,8 +1928,10 @@ def converse_only(share, variant):
     os.environ.pop("OSYR_BENCH_HARNESS", None)
     password = variant.get("setup", {}).get("machine", {}).get("system", {}).get("password", "osyr")
     t0 = time.time()
-    finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password)
+    finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password,
+                                         variant.get("setup", {}).get("page_answer", "yes"))
     result = {"id": variant["id"], "finished": finished, "seconds": round(time.time() - t0, 1), "asked": asked,
+              "page_asked": list(PAGE_ASKED),
               "messages": conversation(), "terminal": terminal[-6000:]}
     with open(os.path.join(share, "result.json"), "w") as f:
         json.dump(result, f, ensure_ascii=False)
@@ -1862,8 +1963,10 @@ def main():
         os.system("chmod -R a-w /etc 2>/dev/null")
     before = photo()
     t0 = time.time()
-    finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password)
+    finished, terminal, asked = converse(variant["turns"], float(variant.get("timeout", 600)), password,
+                                         variant.get("setup", {}).get("page_answer", "yes"))
     result = {"id": variant["id"], "finished": finished, "seconds": round(time.time() - t0, 1), "asked": asked,
+              "page_asked": list(PAGE_ASKED),
               "messages": conversation(), "before": before, "terminal": terminal[-6000:]}
     # The conversation is saved before the second photograph: if that one raises, the messages are not lost, and the
     # row is an ERROR that names the photograph (verify.py), never a pass or a fail of the model (12 Dec 2026)
@@ -1876,6 +1979,7 @@ def main():
     write_result(share, result)
     for site in SITE:
         site.stop()
+    stop_fox()
     stop_passwords()
     stop_meeting()
     for c in CALLS + CALL_SERVERS:

@@ -3,7 +3,7 @@ id: login-and-session
 title: Der Anmeldebildschirm, die Sitzung und der Sperrbildschirm
 short: Anmeldung & Sitzung
 summary: Wer sich wie anmeldet: osyr-getty auf tty1, der in einem Terminal gezeichnete greetd-Anmeldebildschirm, die PAM-Stacks, osyr-session startet sway, die eigenen Dienste der Person, sobald ihr Home offen ist, das Abmelden und der Sperrbildschirm.
-commit: acdc79aa
+commit: c938481d
 ---
 
 ## Warum es diesen Baustein gibt {#why}
@@ -215,7 +215,7 @@ Abschnitt `[Install]`, damit `enable` funktioniert, und bleiben für alle aus da
 
 ### Abmelden {#logout}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (Code in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) ist das, was Super+Umschalt+E ausführt ([[desktop]]), und man kann es auch im Launcher tippen (Super+D). Es fragt zuerst, in der Sprache der Person, mit dem Menü des Launchers (`osyr-menu`): „Cancel“ (Abbrechen) ist die erste Zeile, dann „Log out“ (Abmelden), dann die Titel der offenen Fenster (`windows()` liest den Baum von sway; höchstens `MAX_LISTED` = 8, dann „and N more“ (und N weitere)), weil ihre ungespeicherte Arbeit verloren geht. Escape oder „Cancel“ ändert nichts. Bei „Log out“ lässt `close_browser()` zuerst den anderen Browser (Firefox) seine Fenster der Reihe nach schließen, solange sie noch einen Bildschirm haben, damit sie beim nächsten Mal zurückkommen können ([[the-box#other-browser-quit]]): Es wartet höchstens 15 Sekunden, gar nicht, wenn dieser Browser nicht läuft, und ein Fehler wird ins Protokoll geschrieben (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`), hält aber das Abmelden nie auf. Seit v0.76.0 ist die im Folgenden genannte Markierungsdatei schon vorher geschrieben (`mark()`), damit nicht als geschlossen aufgezeichnet wird, was sich schließt. Dann schreibt `leave()` eine Markierungsdatei, `$XDG_RUNTIME_DIR/osyr/logout` (Modus 0600, nie über einen Link), und führt `swaymsg exit` aus; nimmt sway es nicht an, wird die Markierung wieder entfernt, und ein Hinweis sagt, dass die Sitzung noch offen ist. Ein fehlgeschlagenes `exit` gilt trotzdem als angenommen, wenn sway gleich danach nicht mehr antwortet (`sway_answers()` fragt bis zu dreimal `swaymsg -t get_version`): sway endet oft, bevor es seine Antwort auf `exit` sendet, und ohne das würde die Markierung entfernt, obwohl die Sitzung endete. `osyr-logout --now` überspringt die Frage. Außerhalb des Desktops lehnt es ab (Exit 2, `NOT_IN_DESKTOP`).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (Code in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) ist das, was Super+Umschalt+E ausführt ([[desktop]]), und man kann es auch im Launcher tippen (Super+D). Es fragt zuerst, in der Sprache der Person, mit dem Menü des Launchers (`osyr-menu`): „Cancel“ (Abbrechen) ist die erste Zeile, dann „Log out“ (Abmelden), dann die Titel der offenen Fenster (`windows()` liest den Baum von sway; höchstens `MAX_LISTED` = 8, dann „and N more“ (und N weitere)), weil ihre ungespeicherte Arbeit verloren geht. Escape oder „Cancel“ ändert nichts. Bei „Log out“ lässt `close_browser()` zuerst OSYR Browser seine Fenster der Reihe nach schließen, solange sie noch einen Bildschirm haben, damit sie beim nächsten Mal zurückkommen können ([[the-box#other-browser-quit]]): Es wartet höchstens 15 Sekunden, gar nicht, wenn dieser Browser nicht läuft, und ein Fehler wird ins Protokoll geschrieben (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`), hält aber das Abmelden nie auf. Seit v0.76.0 ist die im Folgenden genannte Markierungsdatei schon vorher geschrieben (`mark()`), damit nicht als geschlossen aufgezeichnet wird, was sich schließt. Dann schreibt `leave()` eine Markierungsdatei, `$XDG_RUNTIME_DIR/osyr/logout` (Modus 0600, nie über einen Link), und führt `swaymsg exit` aus; nimmt sway es nicht an, wird die Markierung wieder entfernt, und ein Hinweis sagt, dass die Sitzung noch offen ist. Ein fehlgeschlagenes `exit` gilt trotzdem als angenommen, wenn sway gleich danach nicht mehr antwortet (`sway_answers()` fragt bis zu dreimal `swaymsg -t get_version`): sway endet oft, bevor es seine Antwort auf `exit` sendet, und ohne das würde die Markierung entfernt, obwohl die Sitzung endete. `osyr-logout --now` überspringt die Frage. Außerhalb des Desktops lehnt es ab (Exit 2, `NOT_IN_DESKTOP`).
 
 Wenn sway endet, entscheidet `osyr-session`, was geschehen ist. Es entfernt jede alte Markierung, bevor sway startet, und misst, wie lange sway lief:
 
@@ -226,7 +226,7 @@ Wenn sway endet, entscheidet `osyr-session`, was geschehen ist. Es entfernt jede
 | auf einem installierten Computer (`/etc/osyr/install.conf` ist da): sway lief mindestens 10 Sekunden und scheiterte dann (ein Absturz) | es meldet „the desktop stopped“ mit dem Pfad des Protokolls, schreibt eine Spur (`session crash-end`), wartet 5 Sekunden und beendet sich: Die Sitzung endet, das Home wird gesperrt und der Anmeldebildschirm kommt zurück |
 | sway ließ sich nicht starten oder endete innerhalb von 10 Sekunden, oder jeder Fehler auf dem USB-Stick | eine Shell auf tty1 mit dem Pfad des Protokolls und „Type 'exec osyr-session' to retry“ (Tippen Sie 'exec osyr-session' zum erneuten Versuch), der einzige Weg zur Reparatur, nie eine Anmeldeschleife |
 
-Ein Desktop, der ohne `osyr-logout` endete (die zweite und dritte Zeile), hat den anderen Browser nicht zuerst geschlossen. Dieser
+Ein Desktop, der ohne `osyr-logout` endete (die zweite und dritte Zeile), hat den Browser nicht zuerst geschlossen. Dieser
 Browser beendet sich dann selbst und schreibt seine offenen Fenster auf, deshalb wartet `osyr-session` auf ihn (`browser_quit`,
 höchstens dieselben 15 Sekunden), bevor es sich beendet, weil das Ende der Sitzung jedes Programm sofort stoppt. Nach
 `osyr-logout` wartet es kein zweites Mal. Wird der Computer ausgeschaltet oder neu gestartet, erledigt das eine Systemunit,
@@ -276,10 +276,12 @@ Man könnte swaylock patchen, damit es eine Uhr und Text zeichnet. Die Begründu
 Wenn einem Laptop der Speicher ausgeht, beendet der Kernel das Programm mit der höchsten Punktzahl: seine Größe plus
 sein `oom_score_adj`. Auf einem Laptop mit 7 GB und sieben Browser-Tabs beendete er einmal den Ton und den
 Nachrichtenbus der Sitzung vor der großen Webseite, die den Speicher belegte, weil systemd jedem Benutzerdienst 200
-gibt. Jetzt hat jede Art von Programm ihren Platz, festgehalten in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: zuerst die Browser-Tabs (900 für einen Tab,
-der nicht angezeigt wird, 800 für den angezeigten, [[falken-apps#tabbar]]), dann die Box (700), die Modelle (600 und
+gibt. Jetzt hat jede Art von Programm ihren Platz, festgehalten in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}}: zuerst OSYR Browser (800, das setzt sein Starter, wie die Engine des Diagrammeditors und das Embedding-Modell), dann die Box (700), die Modelle (600 und
 500), die gewöhnlichen Benutzerdienste und was die Person oder der Assistent startet (100), die Systemdienste (0) und zuletzt die Sitzung (-100) und die
-Bildschirmsperre (-200).
+Bildschirmsperre (-200). Der Browser schreibt beim Start 0 für seinen eigenen Hauptprozess, deshalb bekommt er seine
+800 ein zweites Mal, sobald er läuft: der Browser der Person vom Native Host der Erweiterung
+([[falken-apps#firefox]]), die Kopie des Diagramm-Editors von einem kleinen Programm des Editors
+([[falken-apps#drawio]]). Spätere Änderungen durch den Browser selbst sind per Richtlinie abgeschaltet.
 
 Ein Programm darf seinen Wert erhöhen und ihn nur bis zu einem Boden senken, den root einem seiner Eltern gab. Deshalb
 werden die Böden von der Systemseite gesetzt: die Anmeldung auf tty1 auf -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), der Benutzer-Manager der
@@ -290,9 +292,7 @@ Sperre übernimmt.
 
 Alles, was sway startet, erbt dessen -100; deshalb heben sich die Programme, die die Person oder der Assistent startet, beim Start auf 100 (`memorder.at_least`): das Terminal (`osyr-term`, außer dem, in dem der Chat läuft), der Starter (`osyr-menu`), jeder `osyr`-Befehl, die Befehlszeilen des Assistenten und die Falken-Anwendungen. Ein außer Kontrolle geratenes Programm wird so vor den Modellen und der Sitzung beendet, nie danach.
 
-Bevor der Kernel wählen muss, handelt **systemd-oomd**, und zwar nur bei den Browser-Tabs: Jeder Tab läuft in einem
-eigenen Scope in {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, und wenn der Speicher 15 Sekunden lang knapp ist ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}), beendet oomd einen ganzen Tab. Die
-Datei `oom.txt` des Problemberichts ([[diagnostics#diag]]) nennt, was beendet wurde, mit Name und Größe.
+**systemd-oomd**, das handeln kann, bevor der Kernel wählen muss, behält seine Grenzwerte in {{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}} (Swap zu 90 % voll oder 40 % der Zeit 15 Sekunden lang auf Speicher wartend) für Units, die überwacht werden wollen. Keine Unit von OSYR verlangt das, also wählt der Kernel. Die Datei `oom.txt` des Problemberichts ([[diagnostics#diag]]) nennt, was einer der beiden beendet hat.
 
 ## Was das schützt und was nicht {#limits}
 

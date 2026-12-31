@@ -1,5 +1,9 @@
 # The Falken browser
 
+**History (30 Dec 2026).** This is the plan of the browser OSYR had up to v0.76.0, on cog and WPE WebKit. In v0.77.0
+(not released) it is removed: there is one browser, OSYR Browser ([FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md)). The
+text below is kept as written.
+
 7 December 2026. The owner asked for "a Falken browser, to be used as a browser for everything". This is the plan; the rules
 every Falken application follows are in [ARCHITECTURE.md](ARCHITECTURE.md) ("Falken applications"), and the plan of
 the others in [APPS-PLAN.md](APPS-PLAN.md).

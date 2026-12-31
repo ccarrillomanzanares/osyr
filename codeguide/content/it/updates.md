@@ -3,7 +3,7 @@ id: updates
 title: Aggiornamenti: codice firmato e nuove immagini del sistema
 short: Aggiornamenti
 summary: Come arriva una nuova versione su un computer: tag git firmati per il codice, un manifest firmato per l'immagine, la copia file per file nell'altro slot, l'avvio di prova e il modo di tornare indietro.
-commit: 6316145f
+commit: be28ecde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -40,7 +40,7 @@ root; nella chat dell'assistente la persona digita `/update`.
 | `osyr update undo` | annulla l'ultimo aggiornamento: un aggiornamento del codice se ce n'è una copia di sicurezza, altrimenti quello dell'immagine (`update_undo`) |
 | `osyr update code check\|apply\|rollback\|notify` | l'aggiornamento del codice, per passi |
 | `osyr update image check\|apply\|rollback\|status\|keep` | l'aggiornamento dell'immagine, per passi; `keep` tiene una versione nuova che non è stata tenuta al suo primo avvio |
-| `osyr update other-browser status\|now\|notice\|rollback` | l'altro browser, che si aggiorna a parte dal sistema: [[the-box#other-browser]] |
+| `osyr update browser status\|notice` | la versione del browser e se è vecchia; il browser stesso arriva con l'immagine: [[the-box#other-browser]] |
 | `osyr update image confirm\|rearm\|notice\|fallback\|accounts` | non per le persone: eseguiti dalle unità systemd e dal desktop (sotto) |
 
 `apply` e `rollback` chiedono prima: "y/N" in un terminale. Chiamati con `--json` (come fa l'assistente) rispondono
@@ -210,7 +210,8 @@ dice: qualcuno ha fatto l'accesso su [[glossary#tty1|tty1]], sway risponde sul s
 di fila (`STABLE`), entro 300 secondi (`HEALTH_WAIT`) dall'accesso. Fino all'accesso aspetta quanto serve,
 perché un disco senza cifratura chiede la password su tty1; un'uscita dalla sessione durante il controllo la fa aspettare di nuovo un accesso. Raggiungere il multi-user target non basta: con uno stack grafico
 rotto lo si raggiunge comunque, su una console di testo. Se il nuovo sistema non è sano, confirm registra
-`unkept` con il motivo, avvisa un amministratore sullo schermo e lascia grubenv com'è: il riavvio successivo torna indietro.
+`unkept` con il motivo, avvisa un amministratore sullo schermo e lascia grubenv com'è: il riavvio successivo torna indietro. Quando il controllo è finito, l'unità avvia `osyr-old-firefox.service`. Se questa versione è quella tenuta, quel servizio rimuove la
+copia del browser scaricata dalle versioni dalla v0.69.0 alla v0.76.0 ([[the-box#other-browser]]).
 
 **Uno spegnimento ordinato durante il controllo.** Una persona può spegnere il computer mentre la nuova versione è ancora sotto controllo,
 e questo non è un controllo fallito. {{file:board/osyr/rootfs-overlay/etc/systemd/system/osyr-boot-rearm.service}} non fa nulla quando parte, ma il suo `ExecStop`
@@ -326,7 +327,9 @@ Questa parte gira sul server di build e sul computer del proprietario, non sui c
    se la build settimanale occupa la cartella di build, e si fermano se è così: [[build-and-image#weekly]]; uno script del progetto, non nell'immagine.) Invia `main` e il tag, controlla la firma del manifest e che il tag
    nomini lo sha256 di questa immagine, poi pubblica l'immagine di aggiornamento, l'immagine, l'elenco e gli oggetti, e il manifest
    **per ultimo** (chi lo legge trova già ciò che nomina), controllando dall'esterno che il sito web serva gli stessi
-   byte. Una volta che la firma è buona rimuove `build/pending-release`. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip.
+   byte. Una volta che la firma è buona rimuove `build/pending-release`. `scripts/publish.sh vbox` crea poi l'`.ova` per VirtualBox. `scripts/publish.sh hyperv` crea allo stesso modo `osyr.vhdx.zip` (sperimentale, non provato su Hyper-V): un VHDX dinamico di 32 GiB, controllato con `qemu-img` e avviato in QEMU in BIOS e in UEFI, poi messo in uno zip. Prima delle immagini pubblica il pacchetto del browser (`browser_publish`, in `releases/browser/`), perché
+   il codice pubblicato si possa costruire; entrambe le esecuzioni controllano prima che il pacchetto ci sia e sia quello fissato dal commit
+   dell'immagine (`browser_check`).
 5. **Nessuna nuova versione in 90 giorni?** {{file:scripts/renew-manifest.sh}} crea lo stesso manifest con un `EXPIRES` successivo,
    firmato allo stesso modo (`sign-release.sh renew`).
 

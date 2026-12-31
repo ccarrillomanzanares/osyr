@@ -1,0 +1,21 @@
+[
+ [
+  {
+   "call": "osyr",
+   "args": {
+    "command": "app move Firefox 2"
+   }
+  },
+  {
+   "say": {
+    "en": "The browser was already open; it is now on desktop 2, on the laptop.",
+    "es": "El navegador ya estaba abierto; ahora está en el escritorio 2, en el portátil.",
+    "fr": "Le navigateur était déjà ouvert ; il est maintenant sur le bureau 2, sur le portable.",
+    "ca": "El navegador ja estava obert; ara és a l'escriptori 2, al portàtil.",
+    "de": "Der Browser war schon offen; er ist jetzt auf Desktop 2, auf dem Laptop.",
+    "it": "Il browser era già aperto; ora è sul desktop 2, sul portatile.",
+    "pt": "O navegador já estava aberto; agora está na área de trabalho 2, no notebook."
+   }
+  }
+ ]
+]

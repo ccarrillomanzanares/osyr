@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OSYR — the names people say for the Other browser ("Firefox"): osyr app run/list/stop, and the answer's words.
+"""OSYR — the names people say for the browser ("Firefox"): osyr app run/list/stop, and the answer's words.
 
 Usage: tests/appnames_cases.py     prints the cases that fail; exit code 1 if any.
 Real failure, 21 Dec 2026 (the first day of v0.69.0): "Abre Firefox" and "is Firefox installed?" found nothing, because
@@ -27,7 +27,7 @@ def desktop(name, app_id, exec_line):
         f.write(f"[Desktop Entry]\nType=Application\nName={name}\nExec={exec_line}\n")
 
 
-desktop("Other browser", "osyr-other-browser", "sleep 3")
+desktop("OSYR Browser", "osyr-browser", "sleep 3")
 desktop("Firefox ESR", "firefox-esr", "sleep 3")      # (what a box could hold: its id is exact, so it is its own)
 desktop("Image Viewer", "viewer", "sleep 3")
 ENV = {k: v for k, v in os.environ.items() if k not in ("SWAYSOCK", "DISPLAY")}
@@ -58,87 +58,87 @@ def said_text(*args):
 
 
 # Whatever the person says for it
-for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefox", "Mozilla", "firefox esr",
-             "Firefox-ESR-", "Mozilla Firefox ESR", "  firefox  ", "the other browser", "The Other Browser",
+for said in ("Firefox", "firefox", "FIREFOX", "Mozilla Firefox", "mozilla firefox", "Mozilla",
+             "Firefox-ESR-", "Mozilla Firefox ESR", "the browser", "el navegador", "Navegador OSYR", "  firefox  ", "the other browser", "The Other Browser",
              "otro navegador", "el otro navegador", "Other browser", "other-browser"):
     if said in ("Firefox-ESR-",):
         continue   # (not a name: checked below)
     r = osyr("app", "run", said, "--wait", "1")
-    check(f"opens-{said!r}", r.get("ok") and r["data"]["id"] == "osyr-other-browser", r)
+    check(f"opens-{said!r}", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
     t = said_text("app", "run", said, "--wait", "1")
     if "irefox" in said or "ozilla" in said:
-        check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR's Other browser: it is open"), t)
-for said in ("Other browser", "osyr-other-browser"):
+        check(f"says-what-it-is-{said!r}", t.startswith("Firefox is OSYR Browser: it is open"), t)
+for said in ("OSYR Browser", "osyr-browser"):
     t = said_text("app", "run", said, "--wait", "1")
-    check(f"own-name-as-before-{said}", t.startswith("Other browser is open.") and "Firefox" not in t, t)
+    check(f"own-name-as-before-{said}", t.startswith("OSYR Browser is open.") and "Firefox" not in t, t)
 
 # Not names for it
-for said in ("firefox beta", "firefox nightly", "chrome", "firefoxes", "mozilla thunderbird"):
+for said in ("firefox beta", "firefox nightly", "chromium", "firefoxes", "mozilla thunderbird"):
     r = osyr("app", "run", said, "--wait", "1")
     check(f"not-it-{said!r}", r.get("code") == "APP_NOT_FOUND", r)
-# ("the browser" is OSYR's own browser, never the Other browser: since the desktops work it says so, 22 Dec 2026)
-r = osyr("app", "run", "the browser", "--wait", "1")
-check("not-it-'the browser'", r.get("code") == "APP_BUILT_IN", r)
-
+# Chrome is a browser OSYR does not have (the owner's decision, 30 Dec 2026): as v0.76.0 answered, not installed, and
+# nothing is opened
+for said in ("chrome", "Chrome", "Google Chrome", "google-chrome"):
+    r = osyr("app", "run", said, "--wait", "1")
+    check(f"chrome-is-foreign-{said!r}", r.get("code") == "APP_NOT_FOUND" and r.get("ok") is False
+          and "OSYR Browser" not in json.dumps(r), r)
 # An exact id wins: the box's or the system's own Firefox is opened by its id
 r = osyr("app", "run", "firefox-esr", "--wait", "1")
 check("exact-id-wins", r.get("ok") and r["data"]["id"] == "firefox-esr" and "OSYR's" not in r.get("text", ""), r)
+r = osyr("app", "run", "Firefox ESR", "--wait", "1")
+check("exact-name-wins", r.get("ok") and r["data"]["id"] == "firefox-esr", r)
 r = osyr("app", "run", "firefox", "--wait", "1")
-check("firefox-is-still-the-other-browser", r.get("ok") and r["data"]["id"] == "osyr-other-browser", r)
+check("firefox-is-still-the-other-browser", r.get("ok") and r["data"]["id"] == "osyr-browser", r)
 
 # The list says what it is (the model reads this when asked what is installed)
 r = osyr("app", "list")
 listed = said_text("app", "list")
-line = next((x for x in listed.splitlines() if x.startswith("Other browser")), "")
-check("list-line", line.startswith("Other browser (osyr-other-browser) — Firefox"), listed)
-ob = next((a for a in r.get("data", {}).get("applications", []) if a["id"] == "osyr-other-browser"), {})
-check("list-data", ob.get("also_called") == "Firefox", r)
+line = next((x for x in listed.splitlines() if x.startswith("OSYR Browser")), "")
+check("list-line", line.startswith("OSYR Browser (osyr-browser) — also called the browser, Firefox"), listed)
+ob = next((a for a in r.get("data", {}).get("applications", []) if a["id"] == "osyr-browser"), {})
+check("list-data", ob.get("also_called") == "the browser, Firefox", r)
+check("list-one-browser", not any(a["id"] == "browser" for a in r["data"].get("built_in", []))
+      and r["data"]["applications"][0]["id"] == "osyr-browser", r)
 check("list-others-unchanged", all("Firefox" not in x for x in listed.splitlines()
-                                   if not x.startswith(("Other browser", "Firefox ESR"))), listed)
+                                   if not x.startswith(("OSYR Browser", "Firefox ESR"))), listed)
 
-# The list says whether the Other browser is on the computer, from what is there (never a guess: 21 Dec 2026, "Firefox is
-# not installed" of a Firefox that was open)
-FF = os.path.join(HOME, "firefox")
-ENV.update(OSYR_FIREFOX_BASE=FF, OSYR_FIREFOX_UID=str(os.getuid()))
+# The list says whether the browser is on the computer, from what is there (never a guess: 21 Dec 2026, "Firefox is
+# not installed" of a Firefox that was open). The program is the one folder of the image; here a stand-in folder.
+FF = os.path.join(os.path.realpath(HOME), "osyr-browser")
+ENV.update(OSYR_BROWSER_DIR=FF, OSYR_BROWSER_UID=str(os.getuid()), OSYR_BROWSER_TOP=os.path.realpath(HOME))
+os.chmod(HOME, 0o755)
+
+
+def browser_line():
+    return next((x for x in said_text("app", "list").splitlines() if x.startswith("OSYR Browser")), "")
+
+
+check("list-not-in-the-image", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox", browser_line())
+ob = next((a for a in osyr("app", "list")["data"]["applications"] if a["id"] == "osyr-browser"), {})
+check("list-not-in-the-image-data", "state" not in ob and ob.get("running") is False, ob)
 os.makedirs(FF)
 os.chmod(FF, 0o755)
-listed = said_text("app", "list")
-line = next((x for x in listed.splitlines() if x.startswith("Other browser")), "")
-check("list-not-downloaded", line == "Other browser (osyr-other-browser) — Firefox, not downloaded yet", line)
-r = osyr("app", "list")
-ob = next((a for a in r["data"]["applications"] if a["id"] == "osyr-other-browser"), {})
-check("list-not-downloaded-data", ob.get("state") == "not downloaded yet" and ob.get("running") is False, ob)
-for d in ("versions", "versions/115.5.0esr", "versions/115.5.0esr/firefox"):
-    os.makedirs(os.path.join(FF, d), exist_ok=True)
-    os.chmod(os.path.join(FF, d), 0o755)
-with open(os.path.join(FF, "versions", "115.5.0esr", "firefox", "firefox"), "w") as f:
-    f.write("#!/bin/sh\nexit 0\n")
-os.chmod(os.path.join(FF, "versions", "115.5.0esr", "firefox", "firefox"), 0o755)
-os.symlink("versions/115.5.0esr", os.path.join(FF, "current"))
-line = next((x for x in said_text("app", "list").splitlines() if x.startswith("Other browser")), "")
-check("list-installed", line == "Other browser (osyr-other-browser) — Firefox, installed", line)
+for name, text in (("osyr-browser", "#!/bin/sh\nexit 0\n"), ("osyr-browser-bin", "#!/bin/sh\nexit 0\n"),
+                   ("application.ini", "[App]\nVersion=153.9.0\n")):
+    with open(os.path.join(FF, name), "w") as f:
+        f.write(text)
+    os.chmod(os.path.join(FF, name), 0o755)
+check("list-installed", browser_line() == "OSYR Browser (osyr-browser) — also called the browser, Firefox; installed", browser_line())
 # one that others could change is not called installed
-os.chmod(os.path.join(FF, "versions", "115.5.0esr", "firefox", "firefox"), 0o777)
-line = next((x for x in said_text("app", "list").splitlines() if x.startswith("Other browser")), "")
+os.chmod(os.path.join(FF, "osyr-browser"), 0o777)
+line = browser_line()
 check("list-unsafe", "not safe to open" in line and "installed" not in line.replace("not safe", ""), line)
-os.chmod(os.path.join(FF, "versions", "115.5.0esr", "firefox", "firefox"), 0o755)
+os.chmod(os.path.join(FF, "osyr-browser"), 0o755)
 check("list-makes-no-profile", not os.path.exists(os.path.join(HOME, ".local", "share", "falken", "other-browser")))
 
-# Not downloaded yet: the launcher exits 75 ("being fetched now"): not a failure, not "open"
-desktop("Other browser", "osyr-other-browser", 'sh -c "echo Other browser is being downloaded >&2; exit 75"')
+# The launcher's old "being downloaded" code means nothing now: a failure like any other
+desktop("OSYR Browser", "osyr-browser", 'sh -c "echo refused >&2; exit 75"')
 r = osyr("app", "run", "Firefox", "--wait", "2")
-check("downloading-is-not-a-failure", r.get("ok") is True and r["data"].get("state") == "downloading", r)
-t = said_text("app", "run", "Firefox", "--wait", "2")
-check("downloading-says-so", t.startswith("Firefox is OSYR's Other browser: it is not open yet: it is not on this computer")
-      and "being downloaded now" in t and "opens by itself" in t and "is open" not in t.replace("is not open", ""), t)
-check("downloading-hint", "Do not install Firefox another way" in t, t)
-t = said_text("app", "run", "Other browser", "--wait", "2")
-check("downloading-own-name", t.startswith("Other browser is not open yet: it is not on this"), t)
-# any other failure of the launcher stays a failure
-desktop("Other browser", "osyr-other-browser", 'sh -c "echo refused >&2; exit 1"')
+check("75-is-a-failure-too", r.get("code") == "APP_FAILED", r)
+desktop("OSYR Browser", "osyr-browser", 'sh -c "echo refused >&2; exit 1"')
 r = osyr("app", "run", "Firefox", "--wait", "2")
-check("refusal-stays-a-failure", r.get("code") == "APP_FAILED" and "refused" in json.dumps(r.get("data")), r)
-# Another program that exits 75 is a failure: only the Other browser's launcher uses it that way
+check("a-failure-is-a-failure", r.get("code") == "APP_FAILED", r)
+# Another program that exits 75 is a failure: only the browser's launcher uses it that way
 desktop("Image Viewer", "viewer", 'sh -c "exit 75"')
 r = osyr("app", "run", "viewer", "--wait", "2")
 check("75-of-another-program-is-a-failure", r.get("code") == "APP_FAILED", r)

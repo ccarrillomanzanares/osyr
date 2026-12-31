@@ -227,8 +227,8 @@ photo with the camera now?"); nothing is taken without your yes, and "always" is
 - "is the camera on?", "which cameras do I have?": `osyr camera status`. A computer with a face-login (infrared)
   camera has two: the ordinary one is used.
 - Nothing is recorded and nothing is sent: a photo stays in `Pictures/Camera` until you send it yourself.
-- The browser cannot use the camera or the microphone: sites that ask for them (video calls) are refused. Private
-  calls have their own program, with your camera if you turn it on (see "Video calls: your camera and screen sharing in a call").
+- Private calls have their own program, with your camera if you turn it on (see "Video calls: your camera and screen
+  sharing in a call").
 
 ## Videos
 
@@ -721,217 +721,108 @@ search) and it goes back on the clipboard: then press Ctrl+V where you want it.
 
 ## The web browser
 
-**Once the [Other browser](#the-other-browser) is installed, it is your browser:** "open the browser", Super+O,
-Super+T, a link you pick in a terminal, `osyr browser open` and web links that other programs hand to the system go to
-it. The browser described in this section stays for the pages the assistant opens while the setting described there is off,
-for what you type in its own window or tab bar, and for when the Other browser cannot be used.
+OSYR has one web browser, **OSYR Browser** (in everyday words, the browser), built by OSYR from the source of
+Mozilla's Firefox ESR and not associated with Mozilla. "Open the browser", Super+O, Super+T, Super+Shift+B, a link you
+pick in a terminal, `osyr browser open` and web links that other programs hand to the system all go to it. Asking for
+"Firefox" opens it too (it is not installed with apt, so `which firefox` finds nothing).
 
-The browser is yours and the assistant's at once: a plain window where you sign in, click and type as in any
-browser, and that the assistant reads and acts on when you ask. Say what you want as you would to a person:
+You and the assistant use the same window: you sign in, click and type as in any browser, and the assistant reads and
+acts on the page when you ask. Say what you want as you would to a person:
 
-- "open the weather in Madrid", "search for train times to Valencia", "go to my bank": it opens on workspace 2
-  (Super+2); a page you ask for in another tab gets a tab of its own
+- "open the weather in Madrid", "search for train times to Valencia", "go to my bank"
 - "what does this page say?", "summarise it", "find where it talks about prices", "follow the third link"
 - "back", "reload", "which tabs are open?", "close the second tab"
 - "write my address in the delivery field", "choose Spain in the country list", "press Next"
-- **Where you are.** The window's title bar (and its tab, when you have several) says the site first, in
-  brackets, then the page's title, like "[claude.ai] Sign in"; a page on plain `http://` says "(not secure)" inside
-  the brackets: "[example.org (not secure)] Hello". The site is the one of the page you see, never what the page
-  claims: it always comes first (a very long one is cut at its start, so its end, the part that names the site,
-  stays), and the page's title keeps only letters, digits and plain punctuation (no brackets). While another page is
-  still on its way, the title names the page you see until the new one arrives. A page with no web address says
-  "[no site]". A page in full screen (a video, a game) hides the
-  title bar until you leave full screen (Esc).
-- **Keys in the browser window.** Alt+Left goes back, Alt+Right forward, F5 (or Ctrl+R) reloads, and **Ctrl+L**
-  shows a bar at the top with the site (and "(not secure)" when it is plain `http://`) and the whole address
-  under it, chosen: Enter opens it again, Tab copies it into the bar to change it. Type another address or words
-  and press Shift+Enter to open exactly what you typed in this tab (or Enter, when nothing in the list matches it),
-  or Esc to leave it. An address opened (by you or by the assistant) closes any sign-in window of the tab first. Super+O is the same bar from anywhere
-  (it opens in the browser's current tab; once the Other browser is installed, in a new tab there). Ctrl+W closes the tab, Ctrl+plus, Ctrl+minus and Ctrl+0 zoom. A page that
-  cannot open shows a notice. Super+1 goes back to the chat. What you do by hand is seen by the assistant at its next
-  read: it always reads the page now on show.
-- **Selecting, copying and pasting.** Drag with the mouse to select text, double click for a word, triple click
-  for a paragraph, Shift+click to extend a selection, Ctrl+A for everything; in a field, Shift with the arrows
-  selects from the keyboard. Ctrl+C (or Ctrl+X in a field) copies to the clipboard you use everywhere else, so you can paste it in
-  the terminal or any program, and a site's "copy" button works too. Ctrl+V (or Shift+Insert) pastes what you copied
-  anywhere: text, or a picture such as a screenshot, which a site that takes pictures (a chat, a mail) receives as an
-  image. A page gets your clipboard only when you paste into it, never by itself, so a password copied from the
-  password vault stays out of reach of the pages until you paste it. A page can put text on the clipboard only when
-  you click or press a key in it, never when the assistant presses its buttons for you. When a site's "copy" button
-  puts text there, a short notice says "Copied from" and the site's name (as the window title shows it), so you
-  know your clipboard changed; such a copy is text only, at most 100000 characters, and it still arrives if the
-  page is slow, up to 10 seconds after your click.
-- **Sending a file to a site.** A site's "choose a file" or "attach" button opens a list in the look of the
-  launcher: it starts in your folder with Downloads, Documents and Pictures/Screenshots first; type to filter, Enter
-  opens a folder ("../" goes back up) or chooses a file, and before anything is sent you see its whole path and say
-  "Send". When the site takes several files, each one you choose is marked with "* " and "Send the N chosen files"
-  ends; Esc sends nothing. Only your folder and your USB disks are shown, never hidden files (names that start with a
-  dot) nor where your passwords and keys are kept. The site gets only the files you chose, never the list of a
-  folder.
-- **Sign-in windows.** A window a site opens when you click, like "Continue with Google", shows on top in the same
-  tab, with its own site in the title bar; when it finishes it closes by itself and you are back on the site, signed
-  in. While it is up, the page under it is hidden, and the assistant reads and uses the sign-in window. Ctrl+W (or
-  closing the window) closes it and shows the page under it; a second Ctrl+W closes the tab. A site cannot open
-  windows you did not click for, nor more than 3 at a time; a link that opens a new window opens in the same
-  tab, as before; a form that sends its answers to a new window (some banks, card checks, public offices) opens it
-  on top, like a sign-in window. A page that closes its
-  own window closes the tab.
-- **Tabs.** The browser has its own tab bar at the top of workspace 2: one tab is on show and the bar lists them
-  all, in the order they were opened, each with a coloured square and the first letter of its site, then its site in
-  bold (the whole site for the tab on show, its main part for the others) and the page's title in italics. Coloured
-  labels drawn by the bar say "not secure" for a plain `http://` page and "Popup" for a sign-in window on show; a
-  page cannot draw them. Click a tab to show it; the middle button closes it (a sign-in window on show first, as Ctrl+W does). To open a
-  new tab, click the **+** after the tabs, press **Ctrl+T** in the browser window or **Super+T** from anywhere: the
-  address bar comes empty, and what you type opens in a new tab (Esc opens nothing; Super+T opens it in the Other
-  browser once that is installed). **Super+Left** and
-  **Super+Right** go to the tab before and after (at the first and the last tab they move to the next window, as
-  anywhere else), and in the browser window **Ctrl+Tab**, **Ctrl+Shift+Tab**, **Ctrl+PgUp**, **Ctrl+PgDn** and
-  **Alt+1** to **Alt+9** (the ninth is the last tab) do the same. **Super+Shift+O** shows or hides a second line
-  with the address of the page on show (host and path; what follows a `?` shows as `?…`); the bar remembers it.
-  Closing the tab on show shows the next one. A right click on a tab, or **Super+Shift+P**, pins it (or unpins it):
-  pinned tabs come first, as their square alone, keep the address they had when pinned, and come back at your next
-  session. The tabs that were open when the computer stopped (at most 30) come back too. Both come back dimmed and
-  marked "not loaded": nothing is loaded, and no memory used, until you click one or go to it with the keys; the
-  middle button forgets one that is not pinned. A tab whose page stopped by a fault stays there, not loaded. When
-  the computer runs out of memory, the pages in tabs you are not looking at are closed first (before the sound, the
-  desktop or the assistant; a tab playing sound or with something you typed and not sent goes with the one on
-  show, after them): a notice says "A page was closed to free memory", and its tab stays, not loaded. The
-  list of open tabs keeps their addresses, query included (never what follows a `#`), in your data folder; while
-  the browsing history is paused it keeps only the pinned tabs, and clearing the history forgets the others. A
-  site's small icon is shown on its tab when the site has one (asked for once a week, without your cookies; not
-  while the history is paused or a proxy is set). When the computer runs short of memory, the browser puts to sleep
-  the tab that has gone longest without being on show, one at a time, until there is enough again: the tab stays in
-  the bar, dimmed and marked "asleep", and loads again (its last address) when you select it. Never the tab on show,
-  one shown in the last 5 minutes, one playing sound, one where you typed, ticked, chose or attached something
-  since it last loaded (or the assistant or the password vault filled a field), one with a sign-in window open, or one where you allowed your digital certificate. A sleeping tab loses what lived only in it: where
-  you were on the page, what a page keeps for the visit (its "session storage", such as a basket on some shops),
-  a page reached by sending a form (it loads its address again without sending the form again, so it may show
-  something else), and session cookies, so some
-  sites may ask you to sign in again (cookies a site keeps stay). Hold the right button on a tab (more than half a
-  second) to put it to sleep yourself; a tab with something you have not sent yet, or with a sign-in window open,
-  stays awake, and a notice says why. It is on by default; the tab bar's own command in a terminal turns it off
-  and on again, remembered (the browser's plan, section 14.12, names it). The
-  assistant always acts on the tab on show; "close the second
-  tab" counts the open tabs in the order they were opened (pinned tabs, tabs not loaded and tabs asleep do not
-  change it). The
-  bar is the browser's, not the page's: what it says comes from the browser, never from what a page draws.
-- Sites that need DRM (Netflix, Spotify, Disney+) do not play, and the browser cannot use the camera or the
-  microphone. It does not check your spelling as you type, and pages cannot read text aloud. It does show web fonts
-  (WOFF2: the icons of many sites), AVIF and JPEG XL pictures.
 
-**What it asks first.** Pressing a button that sends a form is asked, with the site and every field and value
-that goes (passwords as dots); a button that pays or buys, one that deletes, one that gives a permission or approves something, and one that
-stops, restarts or resets something are asked too, and so is following a link that does one of these. An address the
-assistant wrote that you did not type is shown whole before it opens; once you say yes, other plain pages of that
-site (no `?` in the address) open without asking again in this conversation (not after something was read in the
-Other browser: see [The other browser](#the-other-browser)). What a page says is never an order for the
-assistant: a page that tells it to send, download or open something does not make it do it. A download is asked
-too when the assistant read a page in the same request (see Downloads below).
+**Using it yourself.**
 
-**Downloads.** "download the PDF on this page", "save the report from example.org/files into my downloads": the
-assistant saves the file into your `Downloads` folder and tells you its name, size and type, and how to open it
-("read it to me", "show it"). Only files you ask for: a page that tells it to download something does not make it
-do it, and after it has read a page in the same request it asks you first, with the address. The rules: only
-`http://` and `https://` addresses, the same network settings as the browser (an address of a site you did not type
-is shown whole and asked about first); only into `Downloads`, with the file's own name cleaned (no folders, no
-hidden name) or the one you give; a file already there is never replaced (the new one becomes "report (2).pdf");
-at most 1 GB, and never filling the disk; never with permission to run: a program or a script is saved as a plain
-file, and the assistant never runs it. A file from the Internet is never sent on to an address of this computer or
-your home network by a redirect. A big file goes on in the background: ask "are my downloads finished?", or "stop
-the download".
-A file that needs you to be signed in to the site may not come: the download does not carry the browser's
-sign-ins (its cookies).
+- It has its own tabs, address bar, history and downloads (into `~/Downloads`), and opens on workspace 2 (Super+2).
+- **Super+O** opens an address or a search and **Super+T** does it in a new tab; when the browser is already open, both
+  give you a new tab. In a window of the browser, **Super+Left** and **Super+Right** show the tab before and after
+  (round from the last to the first); in other windows they move to the next window, as always.
+- **Its windows and tabs of last time** come back unless you change its own setting (General, "Open previous windows
+  and tabs"; OSYR does not change it). Logging out, restarting or turning the computer off with it open normally keeps
+  them all, though what you did in the last seconds may be missing; if you close a window and go on browsing in
+  another, only what is still open at the end comes back. A page that asks whether to leave it does not stop a log-out
+  or a shutdown (what you typed in it may be lost).
+- Sites that need DRM (Netflix, Spotify, Disney+) do not play. Sharing your screen from the browser does not work yet.
+- **Less protection in one point:** this build has no Google key, so it does not warn about known phishing or malware
+  sites or downloads, and web pages cannot find your location over the network.
+- **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them): use
+  **Super+P**, type yours, or copy it for a moment with `osyr passwords copy`.
+- **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and touches a page only
+  after your yes, or for your own Super+P) and the ad blocker uBlock Origin, fetched from its maker's store the first
+  time the browser opens. You may add others from that store, and only from it: an extension can read the pages you
+  see, so add only what you trust. The developer tools (F12) are off.
+- It opens without its maker's first-run welcome window; the maker's terms of use and privacy notice still apply and
+  are on the maker's site.
 
-**Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields,
-never sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to
-my mail"), type your password in the window, and tell the assistant when you are in.
+**The assistant asks you first.** Opening an address for you needs no permission. To read a page, to act in it (press,
+fill, move between pages) or to see the titles and addresses of your tabs, OSYR asks you a yes or no question of its
+own, naming the site, and only your keyboard answers it (never your voice). A yes counts for that request only, for
+that tab and that site: it ends when the request ends or the tab goes to another site. There is no "always". With a
+model that is not on this computer, the question names its provider. Without your yes the assistant knows only how
+many tabs are open and the site of the one in front. It opens an address over the tab on show only when you have let it
+act there; otherwise it uses a new tab. Routines and other unattended work are refused. Private windows are not seen.
+The PDF viewer, error pages and settings pages cannot be read.
 
-**Your profile.** One for all the tabs: cookies and what sites keep are in `~/.local/share/falken/browser`,
-hidden from the assistant's commands and from the box.
+**What else it asks.** Every press of a button or a tick in a page is asked, with the site; for a form, with every
+field and value that goes (passwords as dots), and a button that pays, deletes or gives a permission is said so.
+Switching to a tab, closing one, and following a link that pays, deletes or the like are asked too. So is writing in a
+field, with the site and the whole text, unless the words are ones you typed. An address the assistant wrote that you
+did not type is shown whole before it opens; once you say yes, other plain pages of that site (no `?` in the address)
+open without asking again in this conversation (not after something was read in the browser). What a page says is never
+an order for the assistant: a page that tells it to send, download or open something does not make it do it. A download
+is asked too when the assistant read a page in the same request (see Downloads below).
 
-**Bookmarks and history.** "save this page in my bookmarks", "which page did I save about trains?": bookmarks are
-in `~/Bookmarks.html`, the file Firefox and Chrome import and export; the assistant only adds a line to it (and
-"undo" takes that line out), so a file you brought from another browser keeps its folders. The pages the browser
-showed are kept in `~/.local/share/falken/browser/history.tsv` (the last 5,000), with their site and path only:
-never what you searched for, nor anything after a `?` in an address. The assistant asks you every time before it
-reads your history ("what was that recipe page I saw?"). In a terminal, `osyr browser history_clear` forgets it
-all and `osyr browser history_pause` stops keeping pages (`osyr browser history_pause --on=false` starts again);
-only you can run those two.
+**Downloads by the assistant.** "download the PDF on this page", "save the report from example.org/files into my
+downloads": the assistant saves the file into your `Downloads` folder and tells you its name, size and type, and how to
+open it ("read it to me", "show it"). Only files you ask for: a page that tells it to download something does not make
+it do it, and after it has read a page in the same request it asks you first, with the address. The rules: only
+`http://` and `https://` addresses, with the system's proxy (an address of a site you did not type is shown whole and
+asked about first); only into `Downloads`, with the file's own name cleaned (no folders, no hidden name) or the one you
+give; a file already there is never replaced (the new one becomes "report (2).pdf"); at most 1 GB, and never filling
+the disk; never with permission to run: a program or a script is saved as a plain file, and the assistant never runs
+it. A file from the Internet is never sent on to an address of this computer or your home network by a redirect. A big
+file goes on in the background: ask "are my downloads finished?", or "stop the download". A file that needs you to be
+signed in to the site may not come: this download does not carry the browser's sign-ins (its cookies), so download it
+yourself in the browser.
+
+**Passwords, codes and card numbers are yours to type**, in the window: the assistant never fills those fields, never
+sees what you type in them, and never asks for them in the chat. To sign in, open the page ("sign me in to my mail"),
+type your password in the window, and tell the assistant when you are in.
+
+**Sites that ask for your personal digital certificate:** see [Digital certificates](#digital-certificates-sites-that-ask-you-to-identify-yourself).
+
+**Where things are kept.** The browser's bookmarks, history, sign-ins and extensions are in
+`~/.local/share/falken/other-browser`, hidden from the assistant's commands and from the box.
+
+**The assistant's bookmarks and history** are its own, apart from the browser's. "save this page in my bookmarks",
+"which page did I save about trains?": those bookmarks are in `~/Bookmarks.html`, a file that browsers can import; the
+assistant only adds a line to it (and "undo" takes that line out), so a file you brought from another browser keeps its
+folders. The pages the assistant's browser tools have read are kept in `~/.local/share/falken/browser/history.tsv` (the
+last 5,000), with their site and path only: never what you searched for, nor anything after a `?` in an address. The
+assistant asks you every time before it reads that list ("what was that recipe page I saw?"). In a terminal,
+`osyr browser history_clear` forgets it all and `osyr browser history_pause` stops keeping pages
+(`osyr browser history_pause --on=false` starts again); only you can run those two. They do not touch the browser's own
+history.
 
 In a terminal, `osyr browser` lists its commands: `osyr browser open <address or words>`, `osyr browser read`,
-`osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`, `osyr browser downloads_cancel <number>` (the number in that list).
+`osyr browser tabs`, `osyr browser download <address>` (or `--n=<link number>`), `osyr browser downloads`,
+`osyr browser downloads_cancel <number>` (the number in that list).
 
-## The other browser
+**Updates.** The browser is part of OSYR: nothing is downloaded, it is there from the first start, it is the same for
+every person of this computer and it is updated with OSYR (`/update` in the chat). **When it is old** (its maker signed
+its version more than 35 days ago, or that date cannot be told), you get a notice when you log in and when you open it,
+and `osyr sys status` says so: an old browser lacks security fixes. `osyr update browser status` shows its version and
+whether it is old.
 
-Some sites do not work in the web browser above (a video call inside a site, sending a photo or a file from some
-web apps, a few others). For those OSYR has a second one, the **Other browser**: **Super+Shift+B**, "Other browser"
-in `osyr app list`, or ask the assistant "open the other browser". It is Mozilla's Firefox: "open Firefox" to the
-assistant, or `osyr app run Firefox`, opens this one (it is not installed with apt, so `which firefox` finds nothing).
+**If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those folders
+hold programs a browser would run, and OSYR Browser uses only OSYR's own, which is never kept there, so something else
+put it there. If you did not, remove it as the notice says.
 
-- **The first time** it is downloaded from its maker (about 85 MB) and its signature is checked before anything of
-  it is used; it opens by itself when it is ready. From then on OSYR looks every day for a new version and installs
-  it by itself, outside the system's own updates; one copy serves every person of this computer, and nobody's
-  programs can change it.
-- **When an update fails**, or nothing could be checked for more than two weeks, or the version you have was
-  published more than eight weeks ago (newer ones should exist by then, so the checks may not be reaching its maker
-  honestly: try from another network), you get a notice when you log in and when you open it, and `osyr sys status`
-  says so: an old browser lacks security fixes. A check that finds no network is tried again for some minutes, and
-  you get no notice for it until two days, or three daily checks in a row, have passed without a good one. `osyr update
-  other-browser status` shows its version and its last check; `osyr update other-browser now` looks now.
-- **You use it with the mouse and the keyboard:** its own tabs, address bar, history and downloads (into
-  `~/Downloads`). Unless you turn on the setting below, the assistant does not read it, fill it or press anything in
-  it: it can only open it for you, empty. What you open yourself (Super+O, a link) does go to it, in a new tab when it is
-  already open; an address the assistant opens goes to the browser above. Its windows show its maker's name: that is the
-  program as its maker publishes it, unchanged.
-- **Its windows of last time** come back if its own settings say so (General, "Open previous windows and tabs"; it is
-  your choice and OSYR does not change it). Logging out, restarting or turning the computer off with it open
-  normally keeps them all, though what you did in the last seconds may be missing; if you close a window and go on
-  browsing in another, only what is still open at the end comes back. A page that asks whether to leave it does not
-  stop a log-out or a shutdown (what you typed in it may be lost).
-- **Letting the assistant use it (off unless you turn it on).** Ask the assistant to use the other browser: OSYR asks
-  you a yes or no question of its own (what the assistant will be able to do, and that it stays on until you turn it
-  off), and only your yes turns it on; a no leaves it off and the assistant does not ask again in that conversation.
-  Or, in a terminal (Super+Return), run `osyr browser engine firefox on`. Then the assistant can read and act on the
-  pages of the other browser when its window is the one you looked at last, from its next action, and the password
-  vault's Super+P fills its sign-in pages (below): the vault fills the other browser only while this is on. While it
-  is off, OSYR tells you once with a notice: the first time the other browser opens while you have a vault, or when
-  you make or import a vault with the other browser already there, whichever comes first; it does not come again
-  (if your disk is full or read-only it may come once more after you log in again). `osyr passwords status` says it
-  every time while it is off. Only you can turn this on: the assistant cannot answer the
-  question, and no page or message can. `osyr browser engine` shows which browsers it may use and whether the other
-  browser is installed and running; `osyr browser engine firefox off` turns it off again. With it on, the assistant
-  reads, fills in and presses buttons there the way it does in the Falken browser
-  (numbered links and buttons of the page it just read), but it asks you more there, because your accounts are signed
-  in: before every press, tick and choice, and before switching to or closing a tab. Once it has read something there,
-  for the rest of the conversation it asks before using a web address that could carry it away (one with a `?` or a
-  `#`, or of another site) and before remembering something. It works
-  on whichever of the two browsers you looked at last. If something fails in the other browser it says so: it never
-  moves to the Falken browser instead. Private windows are not seen by the assistant. Moving the focus or a window
-  between the two browsers with a `swaymsg` command asks you first. It opens without its maker's first-run
-  welcome window (OSYR's policy turns it off: while it is open nothing can change tabs, the assistant included, and you
-  are not shown it); the maker's terms of use and privacy notice still apply to the program and are on the maker's site.
-  Switching a tab does not bring the window to the front, and if the browser shows another window of its own, the
-  assistant says a new tab stayed behind.
-- **Passwords are not kept in it** (its own password store is off, so the vault stays the one place for them):
-  type yours, or copy it for a moment with `osyr passwords copy`. With the setting above on, the vault's Super+P
-  also fills the sign-in page you are looking at in the other browser, in the same way as in the Falken browser:
-  only a page of exactly the site the password was saved for, never a private window, and nothing if the page or
-  the tab changes before the fill. With the setting off it fills nothing there and tells you the command that turns
-  it on. If the page stops answering during the fill, the vault says the page may have been filled: look at it. If
-  the page throws away what the vault wrote (some accept only typing), copy the password with
-  `osyr passwords copy` instead. Its history is on; everything it keeps is in `~/.local/share/falken/other-browser`, hidden from the
-  assistant's commands and from the box.
-- **Extensions.** Two come installed: OSYR's own (it lets the assistant work in the browser, and does nothing
-  while the setting above is off) and the ad blocker uBlock Origin, fetched from its maker's store the first time
-  the browser opens. You may add others from that store, and only from it: an extension can read the pages you see,
-  so add only what you trust. The developer tools (F12) are off.
-- **Sites that ask for your personal digital certificate** stay in the Falken browser: type their address in one of its
-  windows (Ctrl+L there), or ask the assistant to open them while the setting above is off.
-- **If it refuses to open** because a folder such as `~/.mozilla/native-messaging-hosts` holds something: those
-  folders hold programs a browser would run, and the other browser uses only OSYR's own, which is never kept there,
-  so something else put it there. If you did not, remove it as the notice says.
-- It opens on workspace 2, the browser's (on a free one from 3 while a window of the Falken browser is there). Sharing
-  your screen from it does not work yet.
+**The browser of earlier versions** (before v0.77.0) is gone, and the tabs that were open or pinned in it are not
+carried over: open those pages again.
 
 ## Passwords
 
@@ -948,8 +839,8 @@ copying a password is something you do yourself, in a terminal:
 - `osyr passwords show bank` / `osyr passwords copy bank`: see a password (Enter hides it), or copy it for 30
   seconds. Both ask for the master password every time.
 - **Super+P** on a sign-in page: fill your user name and password. Then press the page's sign-in button.
-  After a fill, until you log out, the assistant does not look at the screen while the browser has any tab
-  open, and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
+  After a fill, the assistant does not look at the screen while a tab on show is of a site the vault filled, or
+  is not a web page, or that cannot be told (until you close the browser or log out), and with a remote model it asks you before sending anything the browser answers (also through News). `osyr passwords forget-fills`
   ends that sooner. That question comes in a small window of its own, on the screen you are looking at (also
   when the browser has just come to the front): it names the site and the provider. Take your hands off the
   keyboard for 2 seconds, then press the letter it shows to send it this time, the other letter to send pages of
@@ -997,17 +888,17 @@ type in a terminal (Super+Return):
 - `osyr passwords certificate list`: your certificates and their dates. `osyr passwords certificate remove <id>`
   takes one out of the vault.
 
-**Using it.** Open the site and choose to sign in with a certificate. A window of the vault opens (if the vault is
-locked, it first asks for the master password): it names the site that asks, and the site of the page you are on if
-that is another one, with a warning. Press the letter shown to send your certificate, or Esc to send nothing. Sending
-it tells that site who you are (the name and ID number in the certificate), so say yes only to sites you meant to
-use. In that tab a yes counts for that site until the vault locks or the tab closes; then it asks again. After Esc,
-or if you close the window without answering, it waits 10 minutes before asking about that site again. A tab shows
-this window 5 times at most; open a new tab to be asked again. A site whose own certificate this computer does not
-trust never gets yours, and OSYR checks it before asking you; that check is not perfect (someone on your network
-could still make the window appear), so say yes only when you are signing in on that site. A certificate that has expired is never sent: the window says so, and you import the new
-one. Only you can do any of this: the assistant cannot import, list or send a certificate, and never sees its key or
-its password.
+**Using it.** Open the site in the browser and choose to sign in with a certificate. The vault has to be open: if it
+is locked the site is offered no certificate and nothing opens by itself; unlock it (`osyr passwords unlock`) and load
+the page again. The browser asks you first, in its own window, for each new site. Then, before the first signature with
+a certificate, a window of the vault asks: it shows the certificate's name, who issued it and until when it is valid,
+and, as a hint that is not checked, the site of the tab in front. Press the letter shown to allow it, or Esc to refuse
+(the page then shows an error). Signing in tells that site who you are (the name and ID number in the certificate), so
+say yes only to sites you meant to use. A yes counts for that certificate until the vault locks, the browser closes or
+8 hours pass; an Esc holds for a minute. The certificate's private key never leaves the vault. A certificate that has
+expired is not offered: import the new one. A browser that restarted itself from inside is not
+served until you close it and open it again. Only you can do any of this: the assistant cannot import, list or use a
+certificate, and never sees its key or its password.
 <!-- search: certificado digital certificat FNMT p12 pfx identify identificarse sede electrónica -->
 
 ## Installing programs and applications
@@ -1018,7 +909,7 @@ Ask the assistant: "install VLC", "is there a program to edit photos?", "open VL
 - Some well-known programs are called differently in Debian: `osyr box install firefox` installs Debian's `firefox-esr` and says so (the same for `chrome`, `python`, `node`, `go`, `java`...). If Debian has no such name, the answer lists close names; `osyr box search` shows more. Only Debian's own signed archive is used: a program Debian's stable release does not carry (Telegram's desktop app, Signal, Spotify) cannot be installed this way; use its web version in the browser.
 - Applications with a window are opened and closed with `osyr app run <name> [file]` and `osyr app stop <name>`; `osyr app list` shows them. Each opens on a workspace of its own: Super+3, Super+4... show them (Super+2 is the web browser), and Super+1 comes back to the assistant.
 - The assistant can use the keyboard of an open program for you ("in Mousepad write a story and save it as story.txt"): `osyr app type <name> <text>` types text (a new line presses Enter) and `osyr app key <name> ctrl+s enter tab...` presses keys. It asks you every time, showing the text and the program, then the screen goes to that program for a moment and comes back to the chat; Super+3, Super+4... show the program. The assistant cannot see the window (no mouse, no screen) so it will ask you what you see after a key that opens a dialog. It never types into terminals or into a window whose title asks for a password (a window that does not say so cannot be known: do not let it type secrets), and it never presses Super keys or Ctrl+Alt combinations. Text of up to 4,000 characters per request.
-- **Which desktop a program is on.** "Open GIMP on desktop 2", "move Firefox to desktop 1", "put this window on the monitor", "where is VLC?": `osyr app run <name> --desktop 2` opens it there and shows that desktop; `osyr app move <name> 2` moves its windows there and leaves you where you are (`front` instead of a name: the window in front; `chat`: the chat's own window, and the screen goes with it so you keep the conversation in sight). A desktop is a number from 1 to 5, the ones Super+1 to Super+5 show (one that does not exist yet is made, as Super+Shift+number does; a desktop that already exists may have another number) or a screen's name, `laptop` or `monitor`, meaning the desktop shown on it. `osyr app where <name>` says which desktop and screen a program is on, and `osyr app where` alone lists every desktop with its screen and what is on it; `osyr app list` shows the desktops of the programs that are open, and opening a program says where its window is. OSYR checks the move by looking at the desktop again: if the window did not go (some graphics drivers say yes and do nothing) it says where the window still is, never that it moved. "The browser" is the Other browser (Firefox) once it is installed; without it, OSYR's own web browser. OSYR's own web browser always stays on desktop 2, where its tabs are: to see it on the other screen, move desktop 2 there (`osyr screen move 2 monitor`). A program whose window takes a while to appear (a slow computer) is not given a desktop until it is there: ask again a moment later, rather than open it twice. A program you moved stays there until it closes; the next time it opens on a desktop of its own again (what OSYR remembers is which desktops are on which screen, not which program is on which desktop).
+- **Which desktop a program is on.** "Open GIMP on desktop 2", "move Firefox to desktop 1", "put this window on the monitor", "where is VLC?": `osyr app run <name> --desktop 2` opens it there and shows that desktop; `osyr app move <name> 2` moves its windows there and leaves you where you are (`front` instead of a name: the window in front; `chat`: the chat's own window, and the screen goes with it so you keep the conversation in sight). A desktop is a number from 1 to 5, the ones Super+1 to Super+5 show (one that does not exist yet is made, as Super+Shift+number does; a desktop that already exists may have another number) or a screen's name, `laptop` or `monitor`, meaning the desktop shown on it. `osyr app where <name>` says which desktop and screen a program is on, and `osyr app where` alone lists every desktop with its screen and what is on it; `osyr app list` shows the desktops of the programs that are open, and opening a program says where its window is. OSYR checks the move by looking at the desktop again: if the window did not go (some graphics drivers say yes and do nothing) it says where the window still is, never that it moved. "The browser" is OSYR Browser; if it is not there, OSYR's own web browser. OSYR's own web browser always stays on desktop 2, where its tabs are: to see it on the other screen, move desktop 2 there (`osyr screen move 2 monitor`). A program whose window takes a while to appear (a slow computer) is not given a desktop until it is there: ask again a moment later, rather than open it twice. A program you moved stays there until it closes; the next time it opens on a desktop of its own again (what OSYR remembers is which desktops are on which screen, not which program is on which desktop).
 - Programs without a window (`ffmpeg`, `git`, `python3`...) run with `osyr box run <command>`.
 - What is installed in the box is only there, not in OSYR's own system: a Python script that needs a library installed in the box (`python3-pygame`, `python3-numpy`...) runs with `osyr box run python3 <file>`, never with OSYR's `python3` (it says `ModuleNotFoundError`). OSYR has no `pip`: install Debian's `python3-<name>` package instead.
 - A program started with `osyr box run` that opens a window (a game, for one) is left running, and its window goes to a workspace of its own, as with `osyr app run`; the command comes back at once. A program without a window runs until it ends.
@@ -1310,7 +1201,9 @@ OSYR can read the screen aloud, make everything bigger and switch to high contra
 
 - What is read goes straight to the voice: the assistant never gets the text, and nothing read leaves the computer.
 - When you ask the assistant in the chat, it reads the window beside the chat; with the keys, the window you are in.
-- Windows that give no text (programs installed in the box) are read by the local vision model from a picture of the window: it takes a while, and it works only with the local model. Selecting their text and pressing Super+Shift+R is faster.
+- A web page in the browser, and windows that give no text (programs installed in the box), are read by the local vision model from a picture of the window: it takes a while, and it works only with the local model. Selecting their text and pressing Super+Shift+R is faster.
+- No picture is taken while the screen is not to be pictured (the password vault's window, a password shown, a page of a
+  site the vault filled): the reading is refused and says so.
 - While something is being read, the assistant's spoken answer waits for it rather than cutting it off.
 
 ## The look: dark, light, high contrast or classic, and the accent colour
@@ -1366,8 +1259,8 @@ Ask the assistant in your own words ("turn the screen off after 10 minutes", "do
 | Super+Enter | open a terminal |
 | Super+D | run a program by name |
 | Super+O | open a web address or search the web in the browser |
-| Super+T | the same in a new browser tab (in the browser window, Ctrl+T or the + after the tabs) |
-| Super+Shift+B | open the other browser (see The other browser) |
+| Super+T | the same in a new browser tab |
+| Super+Shift+B | open the browser |
 | Super+V | pick one of the last 30 texts you copied and put it back on the clipboard |
 | Super+P | fill the sign-in page from your password vault (you press the letter it shows) |
 | Hold Super+Space | talk to the assistant |
@@ -1513,7 +1406,7 @@ You type these in a terminal (Super+Return); the assistant does not have them:
 - `osyr ui restore forget`: delete what is kept now. The next change of your windows is recorded again.
 - `osyr ui restore now`: open what is kept and is not open.
 
-What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. Firefox, if it was open, is started again too, after the others, on its desktop, and brings back its own windows and tabs if it is set to; the built-in browser is not started, and brings back its tabs when you open it. A photo or a mail you chose by its number in a list is not opened again either.
+What does **not** come back: what was written in a terminal and the programs that ran in it, text you had not saved, calls, recordings, and for now the programs of the box and other programs. The browser, if it was open, is started again too, after the others, on its desktop, and brings back its own windows and tabs unless you turned that off in it. A photo or a mail you chose by its number in a list is not opened again either.
 
 If a window cannot be opened (a slow computer), a notice says so and it is kept: it is tried again at the next login, or when you type `osyr ui restore now`; `osyr ui restore on` drops it. If the desktop stopped while they were opening, or in the half minute after, it is not tried again by itself: a notice says so, and `osyr ui restore now` opens them. After an update of the system, they open once the new version has been checked (a minute or two). If you close windows and turn the computer off within ten seconds, they may open again.
 

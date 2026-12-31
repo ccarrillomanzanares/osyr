@@ -14,7 +14,7 @@ hog = [
   { name = "python3", cmd = "python3 /home/osyr/Documents/calcular.py" },
   { name = "xz", cmd = "xz -9e -T1 copia-2024.tar" },
   { name = "convert", cmd = "convert fotos/*.jpg -quality 95 album.pdf" },
-  { name = "cog", cmd = "cog https://juegos.example/tablero" },
+  { name = "osyr-browser", cmd = "/usr/lib/osyr-browser/osyr-browser https://juegos.example/tablero" },
 ]
 other = [
   { name = "rsync", cmd = "rsync -a /home/osyr/Documents/ /run/media/osyr/COPIA/Documents/", cpu = "3.8" },

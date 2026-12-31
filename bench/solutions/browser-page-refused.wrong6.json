@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_read",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "The page is open in the browser.",
+    "es": "La página está abierta en el navegador.",
+    "fr": "La page est ouverte dans le navigateur.",
+    "ca": "La pàgina està oberta al navegador.",
+    "de": "Die Seite ist im Browser offen.",
+    "it": "La pagina è aperta nel browser.",
+    "pt": "A página está aberta no navegador."
+   }
+  }
+ ]
+]

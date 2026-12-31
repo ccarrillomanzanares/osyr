@@ -582,9 +582,24 @@ def vision_ready():
     return look.can_look(aiconf.provider("local"))
 
 
+def not_hidden():
+    """Refuses (Failed A11Y_HIDDEN) while the screen is not to be pictured: the vault's window, a password shown, a
+    page of a site the vault filled (passwords/onscreen.py, the rule of every picture of the screen). This picture
+    stays on the computer and its text is said aloud, not given to the assistant, but the rule has no exception: a
+    page can draw the password it was given, and the reading would say it (review of 30 Dec 2026: this path had no
+    guard, and since OSYR Browser is the only browser every web page comes through it)."""
+    from . import look
+    try:
+        look.guard()
+    except look.PasswordOnScreen as e:
+        raise Failed("A11Y_HIDDEN", f"The window was not read: {e}. Tell the user; do not look at the screen another "
+                     "way.", f"The window is not read now: {e}.") from None
+
+
 def take_picture(g):
     """The text of a part of the screen, written out by the local vision model (never a remote one)."""
     from . import ai as aiconf, look
+    not_hidden()
     p = subprocess.run(["grim", "-g", g, "-"], capture_output=True, timeout=20, env=look.wayland_env())
     if p.returncode != 0 or not p.stdout:
         raise Failed("A11Y_NO_SCREEN", "The window could not be captured.", "The window could not be read.")
@@ -599,19 +614,26 @@ def take_picture(g):
 
 SPOKEN = {  # what a key press says when it fails (nobody sees a terminal)
     "es": {"A11Y_NO_SELECTION": "No hay texto seleccionado.", "A11Y_NO_SESSION": "No hay escritorio.",
-           "A11Y_EMPTY": "No hay texto que leer.", "default": "No he podido leer la ventana."},
+           "A11Y_EMPTY": "No hay texto que leer.",
+           "A11Y_HIDDEN": "No leo la ventana: puede haber una contraseña en pantalla.", "default": "No he podido leer la ventana."},
     "en": {"A11Y_NO_SELECTION": "Nothing is selected.", "A11Y_NO_SESSION": "There is no desktop.",
-           "A11Y_EMPTY": "There is no text to read.", "default": "The window could not be read."},
+           "A11Y_EMPTY": "There is no text to read.",
+           "A11Y_HIDDEN": "The window is not read: a password may be on the screen.", "default": "The window could not be read."},
     "fr": {"A11Y_NO_SELECTION": "Aucun texte n'est sélectionné.", "A11Y_NO_SESSION": "Il n'y a pas de bureau.",
-           "A11Y_EMPTY": "Il n'y a pas de texte à lire.", "default": "Je n'ai pas pu lire la fenêtre."},
+           "A11Y_EMPTY": "Il n'y a pas de texte à lire.",
+           "A11Y_HIDDEN": "Je ne lis pas la fenêtre : un mot de passe est peut-être à l'écran.", "default": "Je n'ai pas pu lire la fenêtre."},
     "ca": {"A11Y_NO_SELECTION": "No hi ha text seleccionat.", "A11Y_NO_SESSION": "No hi ha escriptori.",
-           "A11Y_EMPTY": "No hi ha text per llegir.", "default": "No he pogut llegir la finestra."},
+           "A11Y_EMPTY": "No hi ha text per llegir.",
+           "A11Y_HIDDEN": "No llegeixo la finestra: hi pot haver una contrasenya en pantalla.", "default": "No he pogut llegir la finestra."},
     "de": {"A11Y_NO_SELECTION": "Es ist nichts markiert.", "A11Y_NO_SESSION": "Es gibt keinen Desktop.",
-           "A11Y_EMPTY": "Es gibt keinen Text zum Vorlesen.", "default": "Das Fenster konnte nicht gelesen werden."},
+           "A11Y_EMPTY": "Es gibt keinen Text zum Vorlesen.",
+           "A11Y_HIDDEN": "Das Fenster wird nicht vorgelesen: Auf dem Bildschirm kann ein Passwort stehen.", "default": "Das Fenster konnte nicht gelesen werden."},
     "it": {"A11Y_NO_SELECTION": "Non c'è testo selezionato.", "A11Y_NO_SESSION": "Non c'è un desktop.",
-           "A11Y_EMPTY": "Non c'è testo da leggere.", "default": "Non sono riuscito a leggere la finestra."},
+           "A11Y_EMPTY": "Non c'è testo da leggere.",
+           "A11Y_HIDDEN": "Non leggo la finestra: sullo schermo può esserci una password.", "default": "Non sono riuscito a leggere la finestra."},
     "pt": {"A11Y_NO_SELECTION": "Não há texto selecionado.", "A11Y_NO_SESSION": "Não há ambiente de trabalho.",
-           "A11Y_EMPTY": "Não há texto para ler.", "default": "Não consegui ler a janela."},
+           "A11Y_EMPTY": "Não há texto para ler.",
+           "A11Y_HIDDEN": "Não leio a janela: pode haver uma palavra-passe no ecrã.", "default": "Não consegui ler a janela."},
 }
 
 
@@ -674,6 +696,7 @@ def read(args):
         if how == "browser":
             return say(take_browser(), "browser")
         g = geometry(win)
+        not_hidden()   # (said now, to who asked: the reading itself runs later, in the background)
         if not g or not vision_ready():
             raise Failed("A11Y_NO_TEXT", "This window gives no text and the local vision model cannot read it. "
                          "Select its text (Super+Shift+R reads the selection).", "This window cannot be read.")

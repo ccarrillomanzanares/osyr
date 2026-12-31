@@ -16,13 +16,18 @@ Steps (each one written to the run's job.log):
   3. choose the last good commit: one whose boot check passed (STATE/last-good.json, or the published image), and
      the folder's own build when it is that one;
   4. review the packages (no CVE scan: the daily review does that) and take the SAFE updates only;
-  5. branch weekly-YYYYMMDD from main and commit each update there (Buildroot's point release: Makefile + its signed
+     and when the review says OSYR Browser is due, build it first (browser-build/build.sh in a container without root:
+     OSYR_BROWSER_CONTAINER, default podman), in a user unit of its own (osyr-weekly-browser.service: this job keeps
+     NoNewPrivileges); skipped, and said, when that cannot be; nothing is committed if the tree changed meanwhile;
+  5. branch weekly-YYYYMMDD from main and commit each update there (a built browser: its files into Buildroot's download folder,
+     package/osyr-browser's version and sha256; Buildroot's point release: Makefile + its signed
      tag, the same tag object the review checked, checked out in build/buildroot; the kernel's patch level: defconfig
      + its sha256 in board/osyr/hashes/);
   6. look again for other work, then build: with a base update, the whole folder from scratch; without one, the normal
      build (every changed package of package/ and every hook-patched package dircleaned, the Firefox extension's XPI
      removed, per-package-stale --fix);
-  7. the short boot check: ONLY=firstboot,system,falken tests/run.py vm, within the time left;
+  7. the short boot check: ONLY=firstboot,system,falken,other-browser tests/run.py vm (the last one opens the browser
+     with the network off), within the time left;
   8. on failure, build back: the last good commit and its Buildroot, build, boot-check; the tree back on main;
   9. result.json, report.txt, a mail (~/lambda-run/mail.py: at night it waits until 08:30).
 
@@ -30,22 +35,26 @@ Steps (each one written to the run's job.log):
   --status       whether a weekly build runs now (exit 0: none, 1: running).
   --restore      tree back to main and build/buildroot to main's version, after a kept weekly branch.
   --clear-broken forget the broken-folder mark (after a person rebuilt the folder).
+  --browser-step, --browser-cleanup  what osyr-weekly-browser.service runs (not for a person).
 Exit: 0 built and booted (also: a dry run with nothing that would refuse), 1 failed and the folder was built back,
 2 failed and the folder is not in a working state, 3 refused (nothing changed), 4 built but the boot was not checked.
 """
 import argparse
 import datetime
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE = os.environ.get("OSYR_WEEKLY_STATE", os.path.expanduser("~/.local/state/osyr-weekly"))
@@ -60,15 +69,71 @@ BOOT_MIN_SECONDS = 15 * 60          # less time than this left for the update's 
 QEMU_WAIT = 30 * 60
 HALFWAY_DAYS = 7                    # a publish waiting for its signature longer than this no longer blocks
 BOOT_ONLY = "firstboot,system,falken"
+BROWSER_PART = "other-browser"      # the vm-checks section that opens OSYR Browser with the network off
+BROWSER_HOURS = float(os.environ.get("OSYR_WEEKLY_BROWSER_HOURS", "0.77"))   # 45 min 40 s on 28 Dec 2026
+BROWSER_MIN_FREE_GB = float(os.environ.get("OSYR_WEEKLY_BROWSER_MIN_FREE_GB", "25"))   # its work folder, when full
+BROWSER_CONTAINER_NAME = "osyr-browser-build"   # (build.sh's --name)
+BROWSER_UNIT = "osyr-weekly-browser.service"
+BROWSER_REQUEST, BROWSER_RESULT, BROWSER_LOG = "browser-request.json", "browser-result.json", "browser-build.log"
+FULL_HOURS = 3.67                   # a build from scratch, until durations.json has a measure
+INCREMENTAL_HOURS = 1.0             # kept for a normal image build after the browser's
 DEFCONFIG = "osyr_x86_64_defconfig"
 MARKER = "WEEKLY-BUILD-RUNNING"
-XPI = "usr/share/osyr/firefox/falken-browser.xpi"
+XPIS = ("usr/lib/osyr-browser/browser/extensions/falken-browser@osyr.org.xpi",)
 HASH_DIR = "board/osyr/hashes"
 GLOBAL_PATCH_DIR = 'BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/hashes"'
 
 _spec = importlib.util.spec_from_file_location("weekly_review", os.path.join(ROOT, "scripts", "weekly-review.py"))
 review_mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(review_mod)
+
+
+def reachable(url):
+    """Whether the server has the file (a HEAD; our own name, as Cloudflare refuses urllib's)."""
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "osyr-weekly/1"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status == 200
+    except (OSError, ValueError):
+        return False
+
+
+def browser_file_problems(tree, dl_dir, offline=False, reach=reachable):
+    """OSYR Browser's two pinned files (package/osyr-browser) are not built by Buildroot: each must be in the download
+    folder with its sha256, or on the server. A line for each that is neither, so that no build starts that would
+    stop for it hours later."""
+    pkg = os.path.join(tree, "package", "osyr-browser")
+    try:
+        with open(os.path.join(tree, "configs", DEFCONFIG)) as fh:
+            if "\nBR2_PACKAGE_OSYR_BROWSER=y\n" not in "\n" + fh.read():
+                return []
+    except OSError:
+        return []
+    try:
+        with open(os.path.join(pkg, "osyr-browser.mk")) as fh:
+            mk = fh.read()
+        with open(os.path.join(pkg, "osyr-browser.hash")) as fh:
+            pins = {f[2]: f[1] for f in (line.split() for line in fh) if len(f) == 3 and f[0] == "sha256"}
+        var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE|SITE) = (\S+)$", mk, re.M))
+        stem = f"osyr-browser-{var['MOZILLA_VERSION']}-{var['RELEASE']}"
+        names = [(n, pins[n]) for n in (stem + ".tar.xz", stem + ".json")]
+    except (OSError, KeyError) as e:
+        return [f"OSYR Browser: package/osyr-browser cannot be read ({type(e).__name__}: {e})"]
+    out = []
+    for name, want in names:
+        path = os.path.join(dl_dir, "osyr-browser", name)
+        try:
+            with open(path, "rb") as fh:
+                if hashlib.file_digest(fh, "sha256").hexdigest() == want:
+                    continue
+            there = "has another sha256"
+        except OSError:
+            there = "is not there"
+        url = f"{var.get('SITE')}/{name}"
+        if offline or not reach(url):
+            out.append(f"OSYR Browser: {path} {there} and {url} {'was not asked (offline)' if offline else 'cannot be reached'}"
+                       f": put the recipe's file in that folder")
+    return out
 
 
 class Stopped(Exception):
@@ -130,6 +195,8 @@ def busy_reasons(procs, tree, skip=()):
         elif any(os.path.basename(a) in ("publish.sh", "release.sh", "renew-manifest.sh", "publish-prune.sh",
                                          "sign-release.sh") for a in argv[:3]):
             what = "publishing"
+        elif any(a.endswith("browser-build/build.sh") for a in argv[:3]):
+            what = "a browser build"
         elif any(a.endswith("tests/run.py") for a in argv[:3]):
             what = "the image tests (tests/run.py)"
         elif any(a.endswith("bench/run.py") for a in argv[:3]):
@@ -270,16 +337,19 @@ def package_targets(tree):
 def dirclean_plan(changed, targets):
     """The dirclean targets for an incremental build, from the files changed since the folder's commit: every package
     of package/ whose folder changed (a local package's source, a patch, a .mk; Buildroot notices none of these by
-    itself for a package already built), cog for its patches, a package patched by a hook in board/osyr/patches/.
+    itself for a package already built), a package patched by a hook in board/osyr/patches/.
     Returns (targets, notes); the notes are what it cannot handle."""
     pk, notes = set(), []
     for path in changed:
         parts = path.split("/")
         if parts[0] == "package" and len(parts) > 2:
-            pk.update(targets.get(parts[1]) or [parts[1]])
-            if parts[1] == "falken-browser-ext" and parts[2] == "cog":
-                pk.add("cog")
-            if parts[2] == parts[1] + ".mk":
+            # (falken-browser-ext is no package: only the sources of osyr-browser-ext's XPI)
+            if parts[1] != "falken-browser-ext":
+                pk.update(targets.get(parts[1]) or [parts[1]])
+            # osyr-browser-ext packs its XPI from this folder's firefox/ and src/reader.js
+            if parts[1] == "falken-browser-ext" and (parts[2] == "firefox" or parts[2:] == ["src", "reader.js"]):
+                pk.add("osyr-browser-ext")
+            if parts[2] == parts[1] + ".mk" and parts[1] != "osyr-browser":   # (nothing is built against it)
                 notes.append(f"{path} changed: the packages built against {parts[1]} are not rebuilt (a new version "
                              f"may need their dirclean too)")
         elif parts[:3] == ["board", "osyr", "patches"] and len(parts) > 4:
@@ -341,6 +411,262 @@ def exit_code(result):
     return 1 if result.get("folder_ok") else 2
 
 
+# --- OSYR Browser ---------------------------------------------------------------------------------------------------
+
+def container_problem(setting, run=subprocess.run, which=shutil.which, status="/proc/self/status"):
+    """Why the container tool cannot build the browser without root, or None."""
+    try:
+        words = shlex.split(setting or "")
+    except ValueError:
+        words = []
+    if not words:
+        return "OSYR_BROWSER_CONTAINER is empty"
+    if any(os.path.basename(w) in ("sudo", "doas", "pkexec", "su") for w in words):
+        return f"OSYR_BROWSER_CONTAINER is '{setting}': the weekly build never uses sudo"
+    if not which(words[0]):
+        return f"{words[0]} is not installed (docs/WEEKLY-BUILD.md, the browser)"
+    docker = "docker" in os.path.basename(words[0])
+
+    def ask(*args):
+        try:
+            r = run([*words, *args], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return False, str(e)
+        return r.returncode == 0, (r.stdout if r.returncode == 0 else r.stderr).strip()
+
+    def cannot(why):
+        try:
+            with open(status) as fh:
+                if re.search(r"^NoNewPrivs:\s*1$", fh.read(), re.M):
+                    why += " (it runs with NoNewPrivileges, which stops newuidmap: docs/WEEKLY-BUILD.md)"
+        except OSError:
+            pass
+        return f"{setting} cannot run without root: {why}"
+
+    ok, out = ask("info", "--format", "{{.SecurityOptions}}" if docker else "{{.Host.Security.Rootless}}")
+    if not ok:
+        return cannot(out[-200:] or "'info' failed")
+    if (("rootless" not in out) if docker else (out != "true")):
+        return cannot("it is not rootless")
+    if not docker:
+        # apt inside the container needs other users than root: one line in the map means no /etc/subuid range
+        ok, out = ask("unshare", "cat", "/proc/self/uid_map")
+        if not ok or len(out.splitlines()) < 2:
+            return cannot("no subordinate user ids" + ("" if ok else f": {out[-200:]}"))
+    return None
+
+
+def edit_browser_pins(mk, hashes, version, release, tar_sha, json_sha):
+    """(osyr-browser.mk, osyr-browser.hash) naming the new release."""
+    if not review_mod.RE_ESR.fullmatch(version) or not re.fullmatch(r"[1-9][0-9]{0,3}", str(release)) \
+            or not all(re.match(r"^[0-9a-f]{64}$", x) for x in (tar_sha, json_sha)):
+        raise ValueError("bad browser version, number or sha256")
+    for var, value in (("MOZILLA_VERSION", version), ("RELEASE", str(release))):
+        mk, n = re.subn(rf"^(OSYR_BROWSER_{var} = )\S+$", lambda m: m.group(1) + value, mk, count=1, flags=re.M)
+        if n != 1:
+            raise ValueError(f"osyr-browser.mk: no OSYR_BROWSER_{var} line")
+    stem = f"osyr-browser-{version}-{release}"
+    for suffix, sha in ((".tar.xz", tar_sha), (".json", json_sha)):
+        hashes, n = re.subn(rf"^sha256  [0-9a-f]{{64}}  osyr-browser-\S+{re.escape(suffix)}$",
+                            f"sha256  {sha}  {stem}{suffix}", hashes, count=1, flags=re.M)
+        if n != 1:
+            raise ValueError(f"osyr-browser.hash: no line for the {suffix}")
+    return mk, hashes
+
+
+def browser_output(work, version, after):
+    """(number, tarball, .json) of the newest release of `version` above number `after` in work/out, or None."""
+    best = None
+    try:
+        names = os.listdir(os.path.join(work, "out"))
+    except OSError:
+        return None
+    for name in names:
+        m = re.fullmatch(rf"osyr-browser-{re.escape(version)}-([0-9]+)\.tar\.xz", name)
+        if m and int(m.group(1)) > after and (best is None or int(m.group(1)) > best[0]):
+            tar = os.path.join(work, "out", name)
+            manifest = tar[:-len(".tar.xz")] + ".json"
+            if os.path.isfile(manifest):
+                best = (int(m.group(1)), tar, manifest)
+    return best
+
+
+def manifest_problem(manifest, version, tarball, main):
+    """Why a built release must not be pinned, or None: only a clean one, of main's recipe, without PGO."""
+    m = manifest or {}
+    for what, ok in (("version", m.get("version") == version),
+                     ("file", m.get("file") == tarball),
+                     ("recipe_commit", bool(main) and m.get("recipe_commit") == main),
+                     ("incremental", m.get("incremental") is False),
+                     ("pgo_lto", m.get("pgo_lto") is False)):
+        if not ok:
+            return f"its {what} is {m.get(what)!r}: not a clean release of main {str(main)[:8]}"
+    return None
+
+
+def browser_work(state):
+    return os.path.abspath(os.environ.get("OSYR_BROWSER_WORK") or os.path.join(state, "browser"))
+
+
+def prune_work(work, keep=2):
+    """Old things of the browser's work folder: the releases below the newest `keep` in out/, the downloads and sources
+    of other versions, left-over result and stage folders. Only names the recipe makes; links are never followed."""
+    def names(sub):
+        try:
+            return os.listdir(os.path.join(work, sub))
+        except OSError:
+            return []
+
+    def remove(*parts):
+        path = os.path.join(work, *parts)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    release = re.compile(r"osyr-browser-([0-9.]+esr)-([0-9]+)(-pgo)?\.(tar\.xz|tar\.xz\.sha512|json|checks)")
+    found = [(m, n) for n in names("out") if (m := release.fullmatch(n))]
+    kept = sorted({int(m[2]) for m, _ in found})[-keep:]
+    versions = {m[1] for m, _ in found if int(m[2]) in kept}
+    for m, n in found:
+        if int(m[2]) not in kept:
+            remove("out", n)
+    for sub_dir in ("dl", "src"):
+        for n in names(sub_dir):
+            if versions and review_mod.RE_ESR.fullmatch(n) and n not in versions:
+                remove(sub_dir, n)
+    for n in names("src"):
+        if re.fullmatch(r"stage\.\w+", n):
+            remove("src", n)
+    for n in names("."):
+        if re.fullmatch(r"result\.\w+", n):
+            remove(n)
+
+
+def browser_tool():
+    return os.environ.get("OSYR_BROWSER_CONTAINER", "podman")
+
+
+def remove_container(tool, run=subprocess.run):
+    """Removes a container of the recipe's name, and only that name (none there: nothing happens)."""
+    try:
+        run([*shlex.split(tool), "rm", "-f", BROWSER_CONTAINER_NAME], capture_output=True, text=True, timeout=120)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        print(f"could not remove the container: {e}", flush=True)
+
+
+def browser_step(tree, state, problem_of=None, run=subprocess.run):
+    """What osyr-weekly-browser.service runs: the request (a version and the packaged number, both checked) from the
+    state folder, build.sh, the result back. The container tool comes from this unit's environment only."""
+    req = load_json(os.path.join(state, BROWSER_REQUEST)) or {}
+    version, after = str(req.get("version") or ""), req.get("release_after")
+    if not review_mod.RE_ESR.fullmatch(version) or not isinstance(after, int) or not 0 <= after < 10000:
+        print(f"{BROWSER_REQUEST}: no valid request", flush=True)
+        return 1
+    tool, work = browser_tool(), browser_work(state)
+    res = {"token": req.get("token")}
+    problem = (problem_of or container_problem)(tool)
+    if problem:
+        res.update(status="unavailable", why=problem)
+    else:
+        remove_container(tool, run)          # (left over from a run that was cut)
+        env = dict(os.environ, DOCKER=tool, OSYR_BROWSER_CONTAINER=tool, RELEASE_AFTER=str(after))
+        for k in ("KEEP_OBJ", "UPDATE_LOCK", "PGO"):   # (a release: clean, against the lock)
+            env.pop(k, None)
+        with open(os.path.join(state, BROWSER_LOG), "w") as log:
+            r = run([os.path.join(tree, "browser-build", "build.sh"), version, work], env=env, cwd=tree, stdout=log,
+                    stderr=subprocess.STDOUT)
+        res.update(status="ran", rc=r.returncode)
+        if r.returncode == 0:
+            prune_work(work)
+    save_json(os.path.join(state, BROWSER_RESULT), res)
+    return 0
+
+
+def browser_unit_problem(run=subprocess.run, which=shutil.which):
+    """Why the browser's step is not available on this server, or None (asked without running Podman: this job cannot)."""
+    try:
+        words = shlex.split(browser_tool())
+        if not words or not which(words[0]):
+            return f"no rootless container tool ({browser_tool() or 'none'} is not installed)"
+        r = run(["systemctl", "--user", "cat", BROWSER_UNIT], capture_output=True, text=True, timeout=60)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        return f"cannot ask for {BROWSER_UNIT}: {e}"
+    return None if r.returncode == 0 else f"{BROWSER_UNIT} is not installed (docs/WEEKLY-BUILD.md, the browser)"
+
+
+def file_sha256(path):
+    with open(path, "rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def browser_latest_end(deadline, rollback_hours, boot_hours, image_hours):
+    """The latest moment the browser's build may still run: after it the image could not be built before its own cut."""
+    return cut_time(deadline, rollback_hours, boot_hours) - datetime.timedelta(hours=image_hours)
+
+
+def waiting_days(seen, published_version, today, signed=None):
+    """(Mozilla's version, days, since) of the longest-waiting release newer than the published one, or None. seen:
+    browser-seen.json; signed: (version, date) of a signature known from a built .json."""
+    newer = {}
+    for v, e in (seen or {}).items():
+        if published_version and review_mod.version_key(v) <= review_mod.version_key(published_version):
+            continue
+        dates = [e.get("first_seen") if isinstance(e, dict) else None]
+        if signed and signed[0] == v:
+            dates.append((signed[1] or "")[:10])
+        for d in dates:
+            try:
+                day = datetime.date.fromisoformat(d)
+            except (TypeError, ValueError):
+                continue
+            newer[v] = min(day, newer.get(v, day))
+    if not newer:
+        return None
+    since = min(newer.values())
+    latest = max(newer, key=review_mod.version_key)
+    return latest, max(0, (today - since).days), since.isoformat()
+
+
+def boot_parts(tree):
+    """The boot check's parts: with the browser's section when this tree's image has OSYR Browser (a tree built back
+    to from before it has neither)."""
+    try:
+        with open(os.path.join(tree, "configs", DEFCONFIG)) as fh:
+            conf = "\n" + fh.read()
+        with open(os.path.join(tree, "tests", "vm-checks.sh"), errors="replace") as fh:
+            checks = "\n" + fh.read()
+    except OSError:
+        return BOOT_ONLY
+    if "\nBR2_PACKAGE_OSYR_BROWSER=y\n" in conf and f"\n# --- [{BROWSER_PART}]" in checks:
+        return f"{BOOT_ONLY},{BROWSER_PART}"
+    return BOOT_ONLY
+
+
+def browser_lines(r):
+    """The report's lines about OSYR Browser."""
+    b = r.get("browser") or {}
+    L = []
+    if b.get("status") == "unavailable":
+        L.append(f"Browser step not available: no rootless container tool ({b.get('why')}). The image has the previous "
+                 f"browser.")
+    elif b.get("status"):
+        said = {"built": "built", "failed": "FAILED", "skipped": "skipped", "due": "would be built"}[b["status"]]
+        L.append(f"Browser build ({b.get('to')}): {said}" + (f", {b['minutes']} min" if b.get("minutes") is not None
+                                                            else "") + (f": {b['why']}" if b.get("why") else ""))
+    if b.get("candidate") or b.get("published") or b.get("waiting"):
+        line = (f"Browser: in the candidate {b.get('candidate') or 'none of ours'}, published "
+                f"{b.get('published') or 'none of ours'}")
+        w = b.get("waiting")
+        if w:
+            line += f"; Mozilla's {w[0]} has been waiting {w[1]} day{'' if w[1] == 1 else 's'} (since {w[2]})"
+        L.append(line + ".")
+    return L
+
+
 # --- the report -----------------------------------------------------------------------------------------------------
 
 def subject_of(r):
@@ -365,6 +691,10 @@ def render_report(r):
     if r.get("refused"):
         L.append(f"OSYR weekly build {r.get('date', '')}: NOT STARTED.")
         L += [f"  - {x}" for x in r["refused"]]
+        b = r.get("browser") or {}
+        if b.get("kept"):
+            L.append(f"The browser {b.get('to')} was built in this run and is kept in {b['kept']} (not committed to any "
+                     f"branch used).")
         L.append("Nothing was changed by this run (tree, Buildroot and build folder as they were).")
     else:
         head = {"success": "built and booted", "unchecked": "built, but the boot was NOT CHECKED",
@@ -374,6 +704,8 @@ def render_report(r):
             head = "dry run (nothing changed, built, booted or mailed)"
         if r.get("left_on_branch"):
             head += f"; the tree is LEFT ON {r['branch']}"
+        if (r.get("browser") or {}).get("status") in ("failed", "skipped"):
+            head += "; THE BROWSER WAS NOT BUILT (the image has the previous one)"
         L.append(f"OSYR weekly build {r.get('date', '')}: {head}.")
         if r.get("stopped_half_built"):
             L.append("THE RUN WAS STOPPED WHILE BUILDING: THE FOLDER IS HALF BUILT. Rebuild it before any other use.")
@@ -382,6 +714,7 @@ def render_report(r):
                      f"{len(r.get('applied') or [])} update commits). Not merged, not pushed, not published.")
         L.append("Updated: " + (", ".join(f"{a['kind']} {a['from']} -> {a['to']}" for a in r.get("applied") or [])
                                 or "nothing (main as it is: the week's fixes)"))
+        L += browser_lines(r)
         if r.get("planned") is not None and r.get("dry_run"):
             L.append("Would update: " + (", ".join(f"{a['kind']} {a['from']} -> {a['to']}" for a in r["planned"])
                                          or "nothing"))
@@ -392,7 +725,7 @@ def render_report(r):
                      (" (stopped: no time left to build back before the deadline)" if b.get("stopped") else ""))
         if k:
             state = "ok" if k.get("ok") else ("NOT CHECKED" if k.get("not_run") else "FAILED")
-            L.append(f"Boot check ({BOOT_ONLY}): {state}" + (f", exit {k.get('rc')}" if not k.get("not_run") else "")
+            L.append(f"Boot check ({k.get('parts') or BOOT_ONLY}): {state}" + (f", exit {k.get('rc')}" if not k.get("not_run") else "")
                      + (f": {k['summary']}" if k.get("summary") else ""))
         rb = r.get("rollback")
         if rb:
@@ -576,6 +909,8 @@ class Job:
                          else default_deadline(self.start))
         self.r["deadline"] = self.deadline.strftime("%a %Y-%m-%d %H:%M")
         self.child = None
+        self.unit_running = False    # (the browser's unit, while this job waits for it)
+        self.browser_new = None      # (number, tarball, .json) of a browser built in this run
         self.mailed_late = False
         self.touched_folder = False   # (set before the first step that changes build/output)
         self.mode = None
@@ -680,6 +1015,18 @@ class Job:
         except ProcessLookupError:
             pass
         p.wait()
+
+    def stop_browser_unit(self):
+        """A stopped wait leaves the unit running: stop it (its ExecStopPost removes the container)."""
+        if not self.unit_running:
+            return
+        try:
+            r = subprocess.run(["systemctl", "--user", "stop", BROWSER_UNIT], capture_output=True, text=True,
+                               timeout=420)
+            self.log(f"stopped {BROWSER_UNIT}: exit {r.returncode}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.log(f"could not stop {BROWSER_UNIT}: {e}")
+        self.unit_running = False
 
     def mail(self, subject, body):
         if self.a.dry_run or self.a.no_mail:
@@ -814,6 +1161,8 @@ class Job:
         if subprocess.run(["git", "-C", self.br, "status", "--porcelain"], capture_output=True,
                           text=True).stdout.strip():
             why.append("build/buildroot has local changes")
+        why += browser_file_problems(self.tree, os.environ.get("BR2_DL_DIR") or os.path.join(self.br, "dl"),
+                                     self.a.offline)
         free = review_mod.free_gb(self.build)
         if free < MIN_FREE_GB:
             why.append(f"only {free:.0f} GB free (at least {MIN_FREE_GB:.0f})")
@@ -824,6 +1173,191 @@ class Job:
     def rollback_hours(self):
         d = load_json(os.path.join(self.state, "durations.json")) or {}
         return max(ROLLBACK_HOURS, d.get("full_hours", 0) * 1.15)
+
+    # --- the browser ---
+
+    def dl_dir(self):
+        return os.environ.get("BR2_DL_DIR") or os.path.join(self.br, "dl")
+
+    def durations(self):
+        return load_json(os.path.join(self.state, "durations.json")) or {}
+
+    def save_duration(self, **kw):
+        try:
+            save_json(os.path.join(self.state, "durations.json"), dict(self.durations(), **kw))
+        except OSError as e:
+            self.log(f"could not record the duration: {e}")
+
+    def build_browser(self, item, base_updates):
+        """browser-build/build.sh for the review's item, on main, in the browser's own unit. Sets r['browser']; on
+        success keeps the files in self.browser_new for commit_browser(). Never stops the image build."""
+        b = self.r["browser"]
+
+        def end(status, why=None):
+            b.update(status=status, why=why)
+            self.log(f"browser build {status}" + (f": {why}" if why else ""))
+
+        try:
+            version = item["to"]
+            if not review_mod.RE_ESR.fullmatch(version):
+                return end("skipped", f"not an ESR version: {version!r}")
+            problem = browser_unit_problem()
+            if problem:
+                return end("unavailable", problem)
+            with open(os.path.join(self.tree, "package", "osyr-browser", "osyr-browser.mk")) as fh:
+                _, number, _ = review_mod.browser_pin(fh.read())
+            number = int(number)
+            if item.get("note"):
+                return end("skipped", item["note"])
+            work = browser_work(self.state)
+            free = review_mod.free_gb(work)
+            if free < BROWSER_MIN_FREE_GB + MIN_FREE_GB:
+                return end("skipped", f"only {free:.0f} GB free (the browser needs {BROWSER_MIN_FREE_GB:.0f} and the "
+                                      f"image {MIN_FREE_GB:.0f})")
+            d = self.durations()
+            hours = d.get("browser_hours", BROWSER_HOURS) * 1.15
+            image = d.get("full_hours", FULL_HOURS) if base_updates else INCREMENTAL_HOURS
+            last = browser_latest_end(self.deadline, self.rollback_hours(), BOOT_HOURS, image)
+            now = datetime.datetime.now().astimezone()
+            if now + datetime.timedelta(hours=hours) > last:
+                return end("skipped", f"no time: it takes about {int(hours * 60)} min and would have to end by "
+                                      f"{last.strftime('%a %H:%M')} to leave the image build its "
+                                      f"{image:.1f} h ({'from scratch' if base_updates else 'incremental'})")
+            result_path = os.path.join(self.state, BROWSER_RESULT)
+            for old in (result_path, os.path.join(self.state, BROWSER_LOG)):
+                if os.path.exists(old):
+                    os.unlink(old)
+            save_json(os.path.join(self.state, BROWSER_REQUEST),
+                      {"version": version, "release_after": number, "token": self.token})
+            self.unit_running = True
+            t0 = time.time()
+            rc, stopped = self.run_logged(["systemctl", "--user", "start", "--wait", BROWSER_UNIT], "browser-unit.log",
+                                          cut=last)
+            b["minutes"] = int((time.time() - t0) / 60)
+            if stopped:
+                self.stop_browser_unit()
+            self.unit_running = False
+            try:
+                shutil.copyfile(os.path.join(self.state, BROWSER_LOG), os.path.join(self.run_dir, "browser.log"))
+            except OSError:
+                pass
+            if stopped:
+                return end("failed", f"stopped at {last.strftime('%H:%M')} to leave time for the image (browser.log)")
+            res = load_json(result_path) or {}
+            if rc != 0 or res.get("token") != self.token:
+                return end("failed", f"{BROWSER_UNIT} ended with {rc} and no result (journalctl --user -u "
+                                     f"{BROWSER_UNIT})")
+            if res.get("status") == "unavailable":
+                return end("unavailable", res.get("why"))
+            if res.get("rc") != 0:
+                return end("failed", f"build.sh ended with {res.get('rc')} (browser.log)")
+            out = browser_output(work, version, number)
+            if not out:
+                return end("failed", f"build.sh ended 0 but left no new release of {version} in {work}/out")
+            manifest = load_json(out[2])
+            wrong = manifest_problem(manifest, version, os.path.basename(out[1]), self.r.get("main"))
+            if wrong:
+                return end("failed", f"{out[2]}: {wrong}")
+            b["signed"] = manifest.get("mozilla_signature_date")
+            b["to"] = f"{version}-{out[0]}"
+            b["kept"] = os.path.join(work, "out")
+            self.browser_new = (version, *out)
+            self.save_duration(browser_hours=round((time.time() - t0) / 3600, 2))
+            end("built")
+        except Stopped:
+            raise
+        except Exception as e:
+            self.kill_child()
+            self.stop_browser_unit()
+            end("failed", f"{type(e).__name__}: {e}")
+
+    def tree_changed(self):
+        """Why the live tree is no longer what this run started from (a person worked in it), or None."""
+        branch = self.git("branch", "--show-current")
+        if branch != "main":
+            return f"the tree is on '{branch or 'a detached commit'}', not main"
+        head = self.git("rev-parse", "HEAD")
+        if head != self.r["main"]:
+            return f"main moved ({self.r['main'][:8]} -> {head[:8]})"
+        dirty = self.git("status", "--porcelain")
+        return f"the tree has uncommitted or untracked files: {dirty.splitlines()[0]} ..." if dirty else None
+
+    def keep_work(self):
+        """Before a forced checkout: changes of tracked files (a person's, made while this job built) go to the stash
+        list, where they can be applied again."""
+        if not self.git("status", "--porcelain", "--untracked-files=no", check=False):
+            return
+        sha = self.git("stash", "create", check=False)
+        if sha:
+            what = f"weekly-build {self.start.strftime('%Y-%m-%d %H:%M')}: uncommitted changes set aside"
+            self.git("stash", "store", "-m", what, sha, check=False)
+            self.r["notes"].append(f"uncommitted changes in the tree were set aside: git stash apply {sha[:12]}")
+
+    def commit_browser(self):
+        """The built browser into the download folder and package/osyr-browser, committed on the week's branch; then
+        the files are asked for again as before any build. True when committed; else the previous browser stays."""
+        version, number, tar, manifest = self.browser_new
+        b = self.r["browser"]
+        pkg = os.path.join(self.tree, "package", "osyr-browser")
+        committed = None
+        try:
+            if self.git("status", "--porcelain", "--", "package/osyr-browser"):
+                b.update(status="failed", why="package/osyr-browser has uncommitted changes: left as they are")
+                return False
+            dest = os.path.join(self.dl_dir(), "osyr-browser")
+            os.makedirs(dest, exist_ok=True)
+            shas = []
+            for src in (tar, manifest):
+                to = os.path.join(dest, os.path.basename(src))
+                shutil.copyfile(src, to + ".tmp")
+                os.replace(to + ".tmp", to)
+                shas.append(file_sha256(to))
+            mk_path, hash_path = os.path.join(pkg, "osyr-browser.mk"), os.path.join(pkg, "osyr-browser.hash")
+            with open(mk_path) as f, open(hash_path) as g:
+                mk, hashes = edit_browser_pins(f.read(), g.read(), version, number, *shas)
+            write(mk_path, mk)
+            write(hash_path, hashes)
+            self.git("add", "package/osyr-browser")
+            self.git("commit", "-q", "-m", f"weekly: OSYR Browser {version}-{number}\n\nBuilt by "
+                     "scripts/weekly-build.py with browser-build/; not reviewed by a person yet.", "--",
+                     "package/osyr-browser")
+            committed = self.git("rev-parse", "HEAD")
+            problems = browser_file_problems(self.tree, self.dl_dir(), offline=True)
+            if problems:
+                raise RuntimeError("; ".join(problems))
+            return True
+        except Stopped:
+            raise
+        except Exception as e:
+            # (only our commit and only that folder are undone: whatever else is in the tree stays)
+            if committed and self.git("rev-parse", "HEAD") == committed:
+                self.git("reset", "-q", "--soft", "HEAD~1")
+            self.git("reset", "-q", "HEAD", "--", "package/osyr-browser", check=False)
+            self.git("checkout", "-q", "--", "package/osyr-browser", check=False)
+            b.update(status="failed", why=f"it was built but could not be put in the package: {type(e).__name__}: {e}")
+            self.log(f"browser: {b['why']}")
+            return False
+
+    def browser_report(self):
+        """Which browser the candidate and the published image have, and how long Mozilla's release has waited."""
+        if "browser" not in self.r:
+            return
+        b = self.r["browser"]
+        try:
+            rel = load_json(os.path.join(self.out, "target", "usr", "share", "osyr", "browser", "release.json"))
+            b["candidate"] = f"{rel['version']}-{rel['release']}" if rel else None
+            published = read_kv(os.path.join(RELEASES, "osyr.img.xz.info")).get("COMMIT")
+            version = None
+            if published:
+                r = subprocess.run(["git", "-C", self.tree, "show", f"{published}:package/osyr-browser/osyr-browser.mk"],
+                                   capture_output=True, text=True)
+                if r.returncode == 0:
+                    version, number, _ = review_mod.browser_pin(r.stdout)
+                    b["published"] = f"{version}-{number}"
+            signed = (b["to"].rsplit("-", 1)[0], b["signed"]) if b.get("signed") else None
+            b["waiting"] = waiting_days(review_mod.seen_load(self.state), version, self.start.date(), signed)
+        except (OSError, KeyError, TypeError, ValueError) as e:
+            self.r["notes"].append(f"the browser's versions could not be read: {type(e).__name__}: {e}")
 
     # --- the update ---
 
@@ -871,7 +1405,7 @@ class Job:
                 write(path, edit_makefile(open(path).read(), new))
                 self.git("add", "Makefile")
                 self.git("commit", "-q", "-m", f"weekly: Buildroot {s['from']} -> {new} (same stable branch; its tag "
-                         f"signature checked: {why})\n\nscripts/weekly-build.py; not reviewed by a person yet.")
+                         f"signature checked: {why})\n\nscripts/weekly-build.py; not reviewed by a person yet.", "--", "Makefile")
                 applied.append(s)
             elif s["kind"] == "kernel":
                 k = review["kernel"]
@@ -884,7 +1418,7 @@ class Job:
                 self.git("add", f"configs/{DEFCONFIG}", HASH_DIR)
                 self.git("commit", "-q", "-m", f"weekly: kernel {s['from']} -> {s['to']} (same series; sha256 from "
                          f"kernel.org's signed list: {k.get('sums_why')})\n\nscripts/weekly-build.py; not reviewed by a "
-                         f"person yet.")
+                         f"person yet.", "--", f"configs/{DEFCONFIG}", HASH_DIR)
                 applied.append(s)
         return applied
 
@@ -915,11 +1449,11 @@ class Job:
         rc, stopped = 0, False
         self.touch()
         for cmd in steps:
-            if cmd[0] == sys.executable and "falken-browser-ext" in res.get("dirclean", []):
-                x = os.path.join(self.out, "target", XPI)
-                if os.path.lexists(x):
-                    self.log(f"removing the old {x}")
-                    os.unlink(x)
+            if cmd[0] == sys.executable and "osyr-browser-ext" in res.get("dirclean", []):
+                for x in (os.path.join(self.out, "target", p) for p in XPIS):
+                    if os.path.lexists(x):
+                        self.log(f"removing the old {x}")
+                        os.unlink(x)
             if cmd[0] == sys.executable and mode == "full":
                 continue   # (nothing old in a folder built from scratch)
             rc, stopped = self.run_logged(cmd, logname, cut=cut)
@@ -938,9 +1472,7 @@ class Job:
                           f"(expected {head[:8]}), image {'new' if fresh else 'not rebuilt'}")
             self.log(res["why"])
         if mode == "full" and res["ok"]:
-            save_json(os.path.join(self.state, "durations.json"),
-                      dict(load_json(os.path.join(self.state, "durations.json")) or {},
-                           full_hours=round((time.time() - t0) / 3600, 2)))
+            self.save_duration(full_hours=round((time.time() - t0) / 3600, 2))
         return res
 
     def qemu_busy(self):
@@ -961,7 +1493,8 @@ class Job:
             if self.qemu_busy():
                 return {"ok": False, "rc": None, "not_run": "qemu", "summary": "not run: another QEMU kept running"}
         timeout = BOOT_TIMEOUT if budget is None else min(BOOT_TIMEOUT, budget - (time.time() - t0))
-        env = dict(os.environ, ONLY=BOOT_ONLY, OSYR_WEEKLY_TOKEN=self.token)
+        parts = boot_parts(self.tree)
+        env = dict(os.environ, ONLY=parts, OSYR_WEEKLY_TOKEN=self.token)
         rc, stopped = self.run_logged([sys.executable, os.path.join(self.tree, "tests", "run.py"), "vm"], logname,
                                       env=env, timeout=timeout)
         summary = None
@@ -972,7 +1505,8 @@ class Job:
                     summary = m.group(1)[:120]
         except OSError:
             pass
-        return {"ok": rc == 0 and not stopped, "rc": rc, "summary": summary or ("timed out" if stopped else None)}
+        return {"ok": rc == 0 and not stopped, "rc": rc, "parts": parts,
+                "summary": summary or ("timed out" if stopped else None)}
 
     def record_good(self):
         """After a passed boot check: the folder's commit is the new last good state."""
@@ -990,6 +1524,7 @@ class Job:
         try:
             if subprocess.run(["git", "-C", self.tree, "branch", "--show-current"], capture_output=True,
                               text=True).stdout.strip() != "main":
+                self.keep_work()
                 self.git("checkout", "-q", "-f", "main")
             want, _ = review_mod.current_pins(self.tree)
             if want and self.br_tag() != want:
@@ -1018,6 +1553,7 @@ class Job:
         self.log(f"building back to the last good commit {good[:8]} (Buildroot {br_old})")
         try:
             weekly_head = self.git("rev-parse", "HEAD")
+            self.keep_work()
             self.git("checkout", "-q", "-f", "--detach", good)
             if self.br_tag() != br_old:
                 self.git("checkout", "-q", "--detach", f"refs/tags/{br_old}", where=self.br)
@@ -1093,24 +1629,43 @@ class Job:
                 n = sum(len(v["affects"]) for v in prev["cves"].values())
                 self.r["cve_line"] = f"CVEs (daily review of {prev.get('date', '?')[:16]}): {n} known in " \
                                      f"{len(prev['cves'])} packages; details in {os.path.join(self.state, 'review.txt')}"
+            browser = next((s for s in safe if s["kind"] == "browser"), None)
+            base = [s for s in safe if s["kind"] != "browser"]   # (only these make the image a build from scratch)
+            if rv.get("browser"):
+                self.r["browser"] = {"status": None, "to": browser["to"] if browser else None}
             for s in safe:
                 self.log(f"safe update: {s['kind']} {s['from']} -> {s['to']}")
             for p in person:
                 self.log(f"needs a person: {p['kind']}{' ' + p['name'] if p.get('name') else ''} {p.get('from')} -> "
                          f"{p.get('to')}: {p['why']}")
             if a.dry_run:
-                mode = "full" if safe else "incremental"
+                if browser:
+                    why = browser_unit_problem()
+                    status = "unavailable" if why else "skipped" if browser.get("note") else "due"
+                    self.r["browser"].update(status=status, why=why or browser.get("note"))
+                self.browser_report()
+                mode = "full" if base else "incremental"
                 self.log(f"dry run: would branch weekly-{self.start.strftime('%Y%m%d')} from main, apply "
-                         f"{len(safe)} updates, build {mode} ({' '.join(self.br_make(DEFCONFIG))} ... -j"
-                         f"{os.cpu_count()}), boot-check with ONLY={BOOT_ONLY}, and mail the report")
+                         f"{len(base)} updates, build {mode} ({' '.join(self.br_make(DEFCONFIG))} ... -j"
+                         f"{os.cpu_count()}), boot-check with ONLY={boot_parts(self.tree)}, and mail the report")
                 folder = read_kv(os.path.join(self.out, "target", "etc", "osyr", "build-info")).get("COMMIT")
-                if not safe and folder:
+                if not base and folder:
                     pkgs, notes = dirclean_plan(self.git("diff", "--name-only", folder, "HEAD", check=False)
                                                 .splitlines(), package_targets(self.tree))
                     self.log(f"dry run: would dirclean {', '.join(pkgs) or 'nothing'}" +
                              (f"; notes: {'; '.join(notes)}" if notes else ""))
                 return self.finish()
-            self.r["applied"] = self.apply_updates(safe, rv)
+            if browser:
+                self.build_browser(browser, bool(base))   # (on main: the .json names main's commit as the recipe's)
+                # (it takes about an hour: a person may have worked in the tree meanwhile)
+                changed = self.tree_changed()
+                if changed:
+                    self.log(f"refused after the browser's step: {changed}")
+                    self.r["refused"] = [f"the tree changed while the browser was built: {changed}; nothing in it was "
+                                         f"touched"]
+                    return self.finish()
+            self.r["applied"] = self.apply_updates(base, rv)
+            browser_in = bool(self.browser_new) and self.commit_browser()
             self.r["commit"] = self.git("rev-parse", "HEAD")
             if self.r["applied"]:
                 old = [x["from"] for x in self.r["applied"]]
@@ -1145,7 +1700,7 @@ class Job:
                 else:
                     self.r["notes"].append("the boot check did not run (another QEMU kept running): the build is "
                                            "kept but is not recorded as good; boot-check it by hand")
-                if not self.r["applied"]:
+                if not self.r["applied"] and not browser_in:
                     self.git("checkout", "-q", "main")
                     self.git("branch", "-q", "-d", self.r["branch"])
                     self.r["notes"].append("no base update: the folder holds main's build; no branch was kept")
@@ -1158,9 +1713,11 @@ class Job:
                 self.r["tree_state"] = self.describe_state()
             else:
                 self.rollback(mode)
+            self.browser_report()
         except Stopped as e:
             self.log(f"stopped: {e}")
             self.kill_child()
+            self.stop_browser_unit()
             self.r["outcome"] = "stopped"
             if self.touched_folder:
                 self.r["folder_ok"] = False
@@ -1259,12 +1816,20 @@ def main(argv=None):
     ap.add_argument("--restore", action="store_true", help="tree back to main after a kept weekly branch")
     ap.add_argument("--clear-broken", action="store_true", help="forget the broken-folder mark")
     ap.add_argument("--no-mail", action="store_true")
+    ap.add_argument("--browser-step", action="store_true", help="osyr-weekly-browser.service's work")
+    ap.add_argument("--browser-cleanup", action="store_true", help="remove the browser's container")
     ap.add_argument("--offline", action="store_true", help="no network (then nothing is safe to update)")
     ap.add_argument("--deadline", default=None, help="ISO time (default: the next Monday 08:00)")
     ap.add_argument("--skip-night-test-guard", action="store_true")
     ap.add_argument("--ignore-linger", action="store_true", help="for a run by hand while logged in")
     a = ap.parse_args(argv)
     a.state = os.path.abspath(a.state)
+    if a.browser_step:
+        return browser_step(os.path.abspath(a.tree), a.state)
+    if a.browser_cleanup:
+        if shutil.which((browser_tool().split() or [""])[0]):
+            remove_container(browser_tool())
+        return 0
     if a.status:
         h = lock_holder(os.path.join(a.state, "lock"))
         print(f"weekly build running: {h}" if h else "no weekly build running")

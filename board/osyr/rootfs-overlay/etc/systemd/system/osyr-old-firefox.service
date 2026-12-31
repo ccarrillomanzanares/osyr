@@ -1,0 +1,31 @@
+[Unit]
+Description=OSYR: remove the old downloaded copy of Firefox, once this version is kept
+Documentation=file:/usr/lib/osyr/osyr/oldfirefox.py
+# Started by osyr-boot-ok.service when its check ends; the program looks for itself whether this version is kept.
+ConditionPathExists=/etc/osyr/install.conf
+ConditionPathIsDirectory=/home/.osyr/firefox
+RequiresMountsFor=/home
+
+[Service]
+# one run that ends
+Type=oneshot
+ExecStart=/usr/lib/osyr/osyr-old-firefox
+# hundreds of MB to delete: never in the way of the desktop or the model
+Nice=10
+IOSchedulingClass=idle
+# only two powers of root's: mount and unmount the start-up partition (which version is kept), and remove files in
+# folders that belong to the account osyr-firefox
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_DAC_OVERRIDE
+# no program it starts gains more than that
+NoNewPrivileges=yes
+# everything read-only but what follows
+ProtectSystem=strict
+# /home: the old copy (/home/.osyr/firefox) and the update log; /run: the update lock and the mount point of the
+# start-up partition (that mount is seen by this unit alone, and goes with it)
+ReadWritePaths=/home /run
+# it needs none of these
+RestrictRealtime=yes
+LockPersonality=yes
+# Unix sockets (the journal) and no network
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any

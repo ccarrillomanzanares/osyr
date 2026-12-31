@@ -353,43 +353,22 @@ def describing():
                      "argv": ["sh", "-c", "evil", "mail"]})]))
     check("view-spoof-child-own", res["code"] == "FRONT_OWN" and not r.calls, res)
 
-    # the Falken browser: the tab's engine, and the browser's own current tab
-    bdir = os.path.join(runtime, "browser")
-    os.makedirs(bdir, mode=0o700, exist_ok=True)
-    with open(os.path.join(bdir, "tabs.json"), "w") as f:
-        json.dump({"next": 4, "current": "t3", "tabs": [{"id": "t1", "pid": 120, "start": 5},
-                                                         {"id": "t3", "pid": 121, "start": 6}]}, f)
-    tab_procs = [(120, "cog", {"start": 5}), (121, "cog", {"start": 6})]
-    tabs = lambda cur: {"ok": True, "code": "OK", "data": {"tabs": [   # noqa: E731
-        {"tab": 1, "title": "Weather", "current": cur == 1}, {"tab": 2, "title": "Tides", "current": cur == 2}]}}
-    res, r, _ = one((win(40, 121, "falken-browser.t3", "Tides"), tab_procs), answers={("browser", "tabs"): tabs(2)})
-    check("browser-reads", r.calls == [["browser", "tabs"], ["browser", "read"]] and res.get("ok")
-          and res["data"]["window"] == {"kind": "browser", "app": "browser"}, (r.calls, res))
-    res, r, _ = one((win(40, 121, "falken-browser.t3", "Tides"), tab_procs), answers={("browser", "tabs"): tabs(1)})
-    check("browser-mismatch", res["code"] == "FRONT_MISMATCH" and r.calls == [["browser", "tabs"]], (r.calls, res))
-    t = tabs(2)
-    t["data"]["engine"] = "firefox"
-    res, r, _ = one((win(40, 121, "falken-browser.t3", "Tides"), tab_procs), answers={("browser", "tabs"): t})
-    check("browser-other-engine-mismatch", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
-    res, r, _ = one((win(41, 122, "falken-browser.t3", "Tides"), tab_procs + [(122, "evil")]))
-    check("browser-spoof-own", res["code"] == "FRONT_OWN" and not r.calls, res)
-    proc(121, "cog", start=77)
-    res, r, _ = one((win(40, 121, "falken-browser.t3", "Tides"), []), answers={("browser", "tabs"): tabs(2)})
-    check("browser-engine-reused-own", res["code"] == "FRONT_OWN" and not r.calls, res)
+    # a window that calls itself a tab of the old browser: OSYR's own by its prefix, never read
+    res, r, _ = one((win(41, 122, "falken-browser.t3", "Tides"), [(122, "evil")]))
+    check("old-browser-id-own", res["code"] == "FRONT_OWN" and not r.calls, res)
 
-    # Firefox: the browser on Firefox, the link's last looked window the same pid, the title's start
-    ff = (win(42, 130, "osyr-other-browser", "Tide tables for Cape Varela — Mozilla Firefox"), [(130, "firefox")])
+    # OSYR Browser: the link's browser is the same pid, the title's start
+    ff = (win(42, 130, "osyr-browser", "Tide tables for Cape Varela — Mozilla Firefox"), [(130, "firefox")])
 
     def fx(**kw):
-        d = {"tabs": [{"tab": 1, "title": "Tide tables for Cape Varela", "current": True}], "engine": "firefox",
-             "firefox": True, "looked_pid": 130}
+        d = {"tabs": [{"tab": 1, "title": "Tide tables for Cape Varela", "current": True}], "looked_pid": 130}
         d.update(kw)
         return {("browser", "tabs"): {"ok": True, "code": "OK", "data": d},
                 ("browser", "read"): {"ok": True, "code": "OK", "data": {"title": "Tide tables for Cape Varela",
                                                                           "text": PAGE_TEXT}}}
     res, r, _ = one(ff, answers=fx())
     check("firefox-reads", res.get("ok") and r.calls == [["browser", "tabs"], ["browser", "read"]]
-          and res["data"]["window"] == {"kind": "firefox", "app": "firefox"}, (r.calls, res))
+          and res["data"]["window"] == {"kind": "browser", "app": "browser"}, (r.calls, res))
     res, r, _ = one(ff, answers=fx(looked_pid=131))
     check("firefox-other-looked-window", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
     res, r, _ = one(ff, answers=fx(looked_pid=None))
@@ -398,11 +377,14 @@ def describing():
     check("firefox-title-mismatch", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
     res, r, _ = one(ff, answers=fx(tabs=[{"tab": 1, "title": "Tide tables for Cape Varela", "current": False}]))
     check("firefox-private-window", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
-    res, r, _ = one(ff, answers=fx(engine="cog", firefox=False))
-    check("firefox-not-allowed", res["code"] == "FRONT_NOT_ALLOWED" and "osyr browser engine" in res["hint"], res)
+    needs = {"ok": False, "code": "NEEDS_GRANT", "data": {"tab": "f4", "kind": "read"}}
+    for call, n in (("tabs", 1), ("read", 2)):   # (nobody to give the yes: the chat's own no is USER_DECLINED)
+        res, r, _ = one(ff, answers={**fx(), ("browser", call): needs})
+        check(f"firefox-not-allowed-{call}", res["code"] == "FRONT_NOT_ALLOWED" and len(r.calls) == n
+              and "did not allow reading this tab" in res["hint"], (r.calls, res))
     res, r, _ = one(ff, answers={("browser", "tabs"): {"ok": True, "code": "OK", "data": {"tabs": [
         {"tab": 1, "title": "Tide tables for Cape Varela", "current": True}]}}})
-    check("firefox-no-engine-said-mismatch", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
+    check("firefox-no-pid-said-mismatch", res["code"] == "FRONT_MISMATCH" and len(r.calls) == 1, res)
     a = fx()
     a[("browser", "read")]["data"]["title"] = "Another page"
     res, r, _ = one(ff, answers=a)
@@ -502,7 +484,7 @@ def remote():
     os.chmod(os.path.join(os.environ["XDG_RUNTIME_DIR"], "osyr"), 0o700)
     with open(os.path.join(noted, "filled"), "w") as fh:
         fh.write('"https://shop.example"\n')
-    ff = win(42, 130, "osyr-other-browser", "Shop — Mozilla Firefox", focused=True)
+    ff = win(42, 130, "osyr-browser", "Shop — Mozilla Firefox", focused=True)
     proc(130, "firefox")
     serve(tree([ff], [42]))
     me, ui, ran = agent_with(["yes", "no"])
@@ -512,7 +494,7 @@ def remote():
         if args[:2] == ["browser", "tabs"]:
             return {"ok": True, "code": "OK", "data": {"tabs": [{"tab": 1, "title": "Shop", "current": True,
                                                                "url": "https://shop.example/"}],
-                                                     "engine": "firefox", "firefox": True, "looked_pid": 130}}, True
+                                                     "looked_pid": 130}}, True
         return {"ok": True, "code": "OK", "data": {"title": "Shop", "url": "https://shop.example/", "text": PAGE_TEXT}}, True
     me.exec_app = exec_app
     sess = me.session(provider)
@@ -564,11 +546,10 @@ def bench_checks():
     check("bench-workspace-changed", not verify.state(run, "no workspace change"))
 
 
-def engine_cases():
-    """The browser's own answer (browser_app.tabs, the real one, its engine layer replaced) with FALKEN_FRONT=1, as the
-    chat's front tool asks it: which browser, whether Firefox is allowed, the pid of the Firefox looked at last (the
-    vault's notion: the link's "last", else sway's focus order); and front.describe on it. Without the flag: nothing
-    new in the answer (the model's tools and the sealed run see the same bytes)."""
+def browser_answer_cases():
+    """The browser's own answer (browser_app.tabs, the real one, its view of the link replaced) with FALKEN_FRONT=1, as
+    the chat's front tool asks it: the pid of the browser the list is of; and front.describe on it. Without the flag:
+    nothing new in the answer (the model's tools see the same bytes)."""
     app_dir = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken", "apps", "browser")
     saved_env = dict(os.environ)
     os.environ.update(FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"), FALKEN_STATE=os.path.join(HOME, "state"),
@@ -577,16 +558,15 @@ def engine_cases():
     sys.path[:0] = [os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr", "lib", "falken"), app_dir]
     import browser_app as B
     TITLE_FX = "Tide tables for Cape Varela"
-    state = {"on": True, "view": None}
-    B.firefox_on = lambda: state["on"]
-    B.in_use = lambda need_page=True: ("firefox", state["view"], None)
+    state = {"view": None}
+    B.in_use = lambda need_page=True: state["view"]
     B.fx_view = lambda: state["view"]
-    B.sway_last = lambda pid, loose=False: None
-    B.cog_tabs = lambda action, tab, screen: B.ok({"tabs": []}, say="The browser is not open.")
+    none = {"tabs": [], "current": None, "pid": None, "limited": False, "count": 0}
 
-    def view(current="fx1", last="firefox", pid=130):
-        return {"tabs": [{"tab": "fx1", "window": 1, "index": 0, "title": TITLE_FX, "url": "https://tides.example/",
-                          "active": True, "discarded": False}], "current": current, "last": last, "pid": pid}
+    def view(current="f1", pid=130):
+        return {"tabs": [{"tab": "f1", "window": 1, "index": 0, "title": TITLE_FX, "url": "https://tides.example/",
+                          "active": True, "discarded": False}], "current": current, "last": "firefox", "pid": pid,
+                "limited": False, "count": 1}
 
     def tabs_answer(probe=True):
         if probe:
@@ -604,7 +584,7 @@ def engine_cases():
 
     def described(win_pid):
         proc(win_pid, "firefox")
-        n = win(42, win_pid, "osyr-other-browser", TITLE_FX + " — Mozilla Firefox", focused=True)
+        n = win(42, win_pid, "osyr-browser", TITLE_FX + " — OSYR Browser", focused=True)
         serve(tree([n], [42]))
         patched()
         run.calls = []
@@ -613,30 +593,25 @@ def engine_cases():
     try:
         state["view"] = view()
         plain = tabs_answer(probe=False)
-        check("engine-no-flag-no-new-fields", not set(plain["data"]) & {"engine", "firefox", "looked_pid"}, plain)
+        check("probe-no-flag-no-new-fields", not set(plain["data"]) & {"engine", "firefox", "looked_pid"}, plain)
         got = tabs_answer()
-        check("engine-firefox-looked", got["data"].get("engine") == "firefox" and got["data"].get("looked_pid") == 130
-              and got["data"].get("firefox") is True, got)
+        check("probe-the-pid-only", got["data"].get("looked_pid") == 130
+              and not set(got["data"]) & {"engine", "firefox"}, got)
         res = described(130)
-        check("engine-firefox-in-front-and-looked-reads", res.get("ok") and run.calls == [["browser", "tabs"],
+        check("browser-in-front-reads", res.get("ok") and run.calls == [["browser", "tabs"],
               ["browser", "read"]] and PAGE_TEXT in json.dumps(res), (run.calls, res))
         res = described(131)
-        check("engine-another-firefox-window-mismatch", res.get("code") == "FRONT_MISMATCH"
+        check("another-process-in-front-mismatch", res.get("code") == "FRONT_MISMATCH"
               and run.calls == [["browser", "tabs"]], (run.calls, res))
-        state["view"] = view(last="cog")
-        got = tabs_answer()
-        check("engine-firefox-not-looked-no-pid", "looked_pid" not in got["data"], got)
-        res = described(130)
-        check("engine-firefox-not-looked-mismatch", res.get("code") == "FRONT_MISMATCH", res)
         state["view"] = view(current=None)
         res = described(130)
-        check("engine-private-window-mismatch", res.get("code") == "FRONT_MISMATCH"
+        check("private-window-mismatch", res.get("code") == "FRONT_MISMATCH"
               and run.calls == [["browser", "tabs"]], (run.calls, res))
-        state.update(on=False, view=None)
+        state["view"] = none
         got = tabs_answer()
-        check("engine-setting-off-said", got["data"].get("engine") == "cog" and got["data"].get("firefox") is False, got)
+        check("no-browser-no-pid", "looked_pid" not in got["data"], got)
         res = described(130)
-        check("engine-setting-off-not-allowed", res.get("code") == "FRONT_NOT_ALLOWED", res)
+        check("no-browser-mismatch", res.get("code") == "FRONT_MISMATCH", res)
     finally:
         os.environ.clear()
         os.environ.update(saved_env)
@@ -649,7 +624,7 @@ def main():
     describing()
     remote()
     traces()
-    engine_cases()
+    browser_answer_cases()
     print(f"front: {TOTAL - len(FAILED)}/{TOTAL} passed")
     return 1 if FAILED else 0
 

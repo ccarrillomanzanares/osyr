@@ -2,7 +2,7 @@
 id: glossary
 title: Glosario
 summary: Las palabras que usa esta guía, cada una explicada en una o dos frases, con el capítulo donde más importa.
-commit: af94d714
+commit: c938481d
 ---
 
 Cada término tiene su propia ancla, así que un capítulo puede enlazarlo como `[[glossary#term]]`. Los términos están en el orden alfabético del inglés original. Unas pocas palabras significan dos cosas en OSYR (ranura, espacio, manifiesto, token, guardia); sus entradas dicen ambas.
@@ -313,6 +313,11 @@ Una marca en el archivo de clave de una persona, fijada cuando un administrador 
 
 El filtro de paquetes de Linux. El cortafuegos de OSYR es un conjunto de reglas de nftables que deja salir todo y entrar solo las respuestas. Mira [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+El navegador web de OSYR: su propia compilación del código de Firefox, incluida en el sistema (app id `osyr-browser`) y
+actualizada solo con una actualización de la imagen. Mira [[falken-apps#firefox]] y [[the-box#other-browser]].
+
 ### Overlay {#overlay}
 
 La carpeta `board/osyr/rootfs-overlay/`: los archivos propios de OSYR (scripts, ajustes, unidades, el código de `osyr`) copiados tal cual encima del sistema construido. Las actualizaciones de código sustituyen estos archivos. Mira [[build-and-image#overlay]].
@@ -340,6 +345,12 @@ Las voces de sonido natural con las que habla OSYR, ejecutadas por el programa s
 ### PipeWire {#pipewire}
 
 El servidor de sonido: toda grabación y reproducción pasa por él. Mira [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Una interfaz estándar con la que un programa usa una clave que guarda otro. OSYR Browser se identifica con un
+certificado personal mediante un módulo PKCS#11 de OSYR, mientras la clave se queda en la bóveda de contraseñas. Mira
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -558,10 +569,6 @@ Una pequeña tabla «dispositivo: cuántos cambios hizo», guardada con cada ele
 ### Vista {#view}
 
 Una ventana que muestra a la persona el documento o la lista de una aplicación Falken y se actualiza sola; el asistente recibe solo un resumen corto. Mira [[falken-apps#views]].
-
-### Aviso de la caja de contraseñas {#vault-reminder}
-
-La línea de una sola vez que se muestra al crear o importar una caja de contraseñas, y que dice que Firefox solo se rellena mediante el uso que el asistente hace de la caja. Novedad de la v0.72.0. Mira [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

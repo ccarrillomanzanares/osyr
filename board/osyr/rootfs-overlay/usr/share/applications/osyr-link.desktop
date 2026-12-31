@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Web link
-Comment=A web link another program opens: Firefox, once it is installed
+Comment=A web link another program opens, in the browser
 Exec=/usr/lib/osyr/osyr-other-browser --link %u
 Terminal=false
 NoDisplay=true

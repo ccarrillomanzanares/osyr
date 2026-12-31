@@ -3,7 +3,7 @@
 
 Lists every package of the image with its version and, where it can be known, the newest version of the same stable
 line and the known CVEs; and what OSYR pins outside Buildroot's own packages: Buildroot's point release on its stable
-branch, the kernel's patch level, the packages in package/, Firefox's floor, the models and Python wheels. It sorts the
+branch, the kernel's patch level, the packages in package/, OSYR Browser, the models and Python wheels. It sorts the
 updates into SAFE (applied by scripts/weekly-build.py on Sunday night) and NEEDS A PERSON (only reported).
 
 SAFE is only:
@@ -15,6 +15,9 @@ SAFE is only:
     kernel.org's sha256sums.asc with a good signature of a pinned key. weekly-build.py writes that sha256 into
     board/osyr/hashes/, so Buildroot refuses any other file (today the kernel download is not checked at all: a custom
     version has no hash in Buildroot).
+  - OSYR Browser (package/osyr-browser): Mozilla's current Firefox ESR when it is newer and of the SAME series (major
+    number), or the same version when browser-build/ changed since the commit the pinned .json names. Mozilla's
+    signature is not checked here: browser-build/build.sh checks it before it compiles anything.
 Everything else (a new series, a package of package/ with a newer version, a check that could not be done) is reported.
 
 How it reads the package list: Buildroot's own 'make show-info' with our defconfig, in a scratch output folder of its
@@ -33,6 +36,7 @@ Exit: 0 when the review ran (whatever it found), 2 when it could not read the pa
 import argparse
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -660,6 +664,133 @@ def wheel_pins(tree):
     return out
 
 
+# --- OSYR Browser -----------------------------------------------------------------------------------------------------
+
+SEEN = "browser-seen.json"     # (in the state folder: {Mozilla's version: {first_seen, named}})
+RE_ESR = re.compile(r"[0-9]{1,4}(\.[0-9]{1,4}){1,2}esr")   # (always fullmatch)
+RE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+
+
+def browser_pin(mk_text):
+    """(Mozilla's version, our number, the server folder) from osyr-browser.mk's text; None where missing."""
+    var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE|SITE) = (\S+)$", mk_text or "", re.M))
+    return var.get("MOZILLA_VERSION"), var.get("RELEASE"), var.get("SITE")
+
+
+def browser_manifest(tree, dl_dir, net):
+    """(the pinned release's .json, None) or (None, why): from the download folder, else from the server, and only with
+    the sha256 the package pins."""
+    pkg = os.path.join(tree, "package", "osyr-browser")
+    try:
+        with open(os.path.join(pkg, "osyr-browser.mk")) as fh:
+            version, number, site = browser_pin(fh.read())
+        name = f"osyr-browser-{version}-{number}.json"
+        with open(os.path.join(pkg, "osyr-browser.hash")) as fh:
+            want = {f[2]: f[1] for f in (line.split() for line in fh) if len(f) == 3 and f[0] == "sha256"}[name]
+    except (OSError, KeyError) as e:
+        return None, f"package/osyr-browser cannot be read ({type(e).__name__}: {e})"
+    try:
+        with open(os.path.join(dl_dir, "osyr-browser", name), "rb") as fh:
+            body = fh.read(MAX_BODY)
+    except OSError:
+        body = net.get(f"{site}/{name}", binary=True)
+    if body is None:
+        return None, f"{name} is neither in the download folder nor on the server"
+    if hashlib.sha256(body).hexdigest() != want:
+        return None, f"{name} does not have the pinned sha256"
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = None
+    return (data, None) if isinstance(data, dict) else (None, f"{name} is not the recipe's .json")
+
+
+def recipe_changes(tree, commit):
+    """(files of browser-build/ that differ between `commit` and HEAD, None) or (None, why). Its .md files and build.sh
+    do not count: build.sh only starts the container, what is built is in the rest. A release built from uncommitted
+    changes ("+changes") is never the same recipe."""
+    commit, dirty = (commit or "").removesuffix("+changes"), (commit or "").endswith("+changes")
+    if not RE_COMMIT.match(commit):
+        return None, "the pinned .json names no recipe commit"
+    r = subprocess.run(["git", "-C", tree, "diff", "--name-only", commit, "HEAD", "--", "browser-build",
+                        ":(exclude)browser-build/*.md",
+                        ":(exclude)browser-build/build.sh"], capture_output=True, text=True)
+    if r.returncode != 0:
+        return None, f"the recipe commit {commit[:8]} of the pinned .json is not in this repository"
+    return r.stdout.split() + (["(the pinned release was built from uncommitted changes)"] if dirty else []), None
+
+
+def seen_load(state):
+    try:
+        with open(os.path.join(state, SEEN)) as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def seen_save(state, data):
+    path = os.path.join(state, SEEN)
+    with open(path + ".tmp", "w") as fh:
+        json.dump(data, fh, indent=1, sort_keys=True)
+    os.replace(path + ".tmp", path)
+
+
+def browser_state(tree, state, dl_dir, esr, net, not_checked, today=None):
+    """What the review knows of OSYR Browser, or None when the tree has no such package."""
+    try:
+        with open(os.path.join(tree, "package", "osyr-browser", "osyr-browser.mk")) as fh:
+            version, number, _ = browser_pin(fh.read())
+    except OSError:
+        return None
+    if not version or not number:
+        return None
+    b = {"current": f"{version}-{number}", "version": version, "esr": esr if esr and RE_ESR.fullmatch(esr) else None}
+    if b["esr"] and version_key(b["esr"]) > version_key(version):
+        seen = seen_load(state)
+        entry = seen.get(b["esr"])
+        if not isinstance(entry, dict):
+            entry = seen[b["esr"]] = {"first_seen": (today or datetime.date.today()).isoformat(), "named": False}
+            seen_save(state, seen)
+        b["first_seen"], b["unnamed"] = entry.get("first_seen"), not entry.get("named")
+    try:
+        with open(os.path.join(tree, "browser-build", "toolchains.lock")) as fh:
+            b["locked"] = (b["esr"] or version) in json.load(fh)
+    except (OSError, ValueError, TypeError):
+        b["locked"] = False
+    if b["esr"] == version:
+        data, why = browser_manifest(tree, dl_dir, net)
+        changed = None
+        if data is not None:
+            changed, why = recipe_changes(tree, str(data.get("recipe_commit") or ""))
+        if changed is None:
+            not_checked.append(f"whether OSYR Browser's recipe changed: {why}")
+        b["recipe_changed"] = changed or []
+    return b
+
+
+def classify_browser(b):
+    """(safe, needs_person) for OSYR Browser."""
+    b = b or {}
+    version, esr = b.get("version"), b.get("esr")
+    if not version or not esr:
+        return [], []
+    item = {"kind": "browser", "from": b.get("current"), "to": esr}
+    if version_key(esr) > version_key(version):
+        if esr.split(".")[0] != version.split(".")[0]:
+            return [], [dict(item, why="a new ESR series: the recipe and the person's profile may need work, a person "
+                                       "decides (docs/FIREFOX-MAIN-PLAN.md 1.6)")]
+        item["due"] = "a new ESR of the same series"
+    elif esr == version and b.get("recipe_changed"):
+        item["due"] = "browser-build/ changed: " + ", ".join(b["recipe_changed"][:5])
+    else:
+        return [], []
+    if not b.get("locked"):
+        item["note"] = (f"browser-build/toolchains.lock has no entry for {esr}: the build waits until a person runs "
+                        "UPDATE_LOCK=1 (browser-build/README.md)")
+    return [item], []
+
+
 # --- the decision ---------------------------------------------------------------------------------------------------
 
 def classify(r):
@@ -732,7 +863,8 @@ def classify(r):
             person.append({"kind": "package", "name": p["name"], "from": p.get("version"),
                            "to": p.get("newest_same_line") or p.get("newest"),
                            "why": "a package of OSYR's package/ folder: its .mk, .hash and licence are ours to check"})
-    return safe, person
+    bsafe, bperson = classify_browser(r.get("browser"))
+    return safe + bsafe, person + bperson
 
 
 # --- the report -----------------------------------------------------------------------------------------------------
@@ -769,6 +901,9 @@ def render_text(r):
     L.append("")
     L.append("Safe updates (applied on Sunday night): " + (", ".join(f"{s['kind']} {s['from']} -> {s['to']}"
                                                                      for s in safe) or "none"))
+    for s in safe:
+        if s["kind"] == "browser":
+            L.append(f"  browser: {s.get('due')}" + (f"; {s['note']}" if s.get("note") else ""))
     L.append(f"Needs a person: {len(person)}")
     for p in person[:25]:
         L.append(f"  - {p['kind']} {p.get('name', '')} {p.get('from')} -> {p.get('to')}: {p['why']}".replace("  ", " "))
@@ -789,7 +924,7 @@ def render_text(r):
         L.append(f"CVEs: NOT CHECKED ({r.get('cve_why') or 'disabled'})")
     ff = r.get("firefox") or {}
     if ff:
-        L.append(f"Firefox ESR (downloaded by the computer, not in the image): floor {ff.get('floor')}, "
+        L.append(f"OSYR Browser (Firefox ESR, our build, package/osyr-browser): {ff.get('ours') or 'unknown'}, "
                  f"current ESR {ff.get('esr') or 'unknown'}")
     L.append(f"Models: {len(r.get('models') or [])} pinned downloads (not checked for updates: models change by a "
              f"person's decision). Python wheels pinned: {len(r.get('wheels') or [])}.")
@@ -914,17 +1049,23 @@ def _review(tree, buildroot, state, net, cve, info_file, log):
                 r["not_checked"].append("CVEs: " + r["cve_why"])
 
     # pinned outside Buildroot
-    floor = None
+    ours = None
     try:
-        floor = open(os.path.join(tree, "board/osyr/rootfs-overlay/usr/share/osyr/firefox/min-version")).read().strip()
-    except OSError:
-        pass
+        with open(os.path.join(tree, "package/osyr-browser/osyr-browser.mk")) as fh:
+            var = dict(re.findall(r"^OSYR_BROWSER_(MOZILLA_VERSION|RELEASE) = (\S+)$", fh.read(), re.M))
+        ours = f"{var['MOZILLA_VERSION']}-{var['RELEASE']}"
+    except (OSError, KeyError):
+        r["not_checked"].append("OSYR Browser's version: package/osyr-browser cannot be read")
     ffv = net.json(FIREFOX_VERSIONS)
     esr = ffv.get("FIREFOX_ESR") if isinstance(ffv, dict) and isinstance(ffv.get("FIREFOX_ESR"), str) \
         and RE_VERSION.match(ffv["FIREFOX_ESR"]) else None
-    r["firefox"] = {"floor": floor, "esr": esr}
+    r["firefox"] = {"ours": ours, "esr": esr}
     if esr is None:
         r["not_checked"].append("Firefox ESR's current version: " + ("no network" if net.offline else "no answer"))
+    dl_dir = os.environ.get("BR2_DL_DIR") or os.path.join(buildroot, "dl")
+    b = browser_state(tree, state, dl_dir, esr, net, r["not_checked"])
+    if b:
+        r["browser"] = b
     r["models"] = model_pins(tree)
     r["wheels"] = wheel_pins(tree)
     r["network_errors"] = net.errors[:50]
@@ -1088,14 +1229,19 @@ def kernel_sums(net, version, signers, state):
 
 
 def news(prev, cur):
-    """What is new in `cur` against the previous review: safe updates and CVE identifiers not seen before."""
+    """What is new in `cur` against the previous review: safe updates and CVE identifiers not seen before; and a new
+    Firefox ESR of Mozilla's that no mail has named yet (once)."""
     def safe_keys(r):
-        return {(s["kind"], s.get("to")) for s in (r or {}).get("safe") or []}
+        return {(s["kind"], s.get("to")) for s in (r or {}).get("safe") or [] if s["kind"] != "browser"}
 
     def cve_keys(r):
         c = (r or {}).get("cves")
         return {(n, i) for n, v in c.items() for i in v.get("affects", [])} if isinstance(c, dict) else set()
     out = [f"safe update: {k} -> {t}" for k, t in sorted(safe_keys(cur) - safe_keys(prev))]
+    b = (cur or {}).get("browser") or {}
+    if b.get("unnamed"):
+        out.append(f"Mozilla's Firefox ESR {b['esr']} is out, first seen {b.get('first_seen')} (OSYR Browser has "
+                   f"{b.get('current')})")
     if isinstance((prev or {}).get("cves"), dict):   # (the first scan is not "news": everything would be)
         out += [f"CVE {i} in {n}" for n, i in sorted(cve_keys(cur) - cve_keys(prev))]
     return out
@@ -1143,7 +1289,13 @@ def main(argv=None):
     print(f"(JSON: {js})")
     if a.mail_on_change and "error" not in r:
         items = news(prev, r)
-        print(f"news: {len(items)}" + (" (mailed)" if mail_news(items, text) else ""))
+        mailed = mail_news(items, text)
+        if mailed and (r.get("browser") or {}).get("unnamed"):
+            seen = seen_load(a.state)
+            if isinstance(seen.get(r["browser"]["esr"]), dict):
+                seen[r["browser"]["esr"]]["named"] = True
+                seen_save(a.state, seen)
+        print(f"news: {len(items)}" + (" (mailed)" if mailed else ""))
     return 2 if "error" in r else 0
 
 

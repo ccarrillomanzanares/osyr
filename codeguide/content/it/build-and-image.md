@@ -3,7 +3,7 @@ id: build-and-image
 title: La build: da questo repository a un'immagine
 short: Build e immagine
 summary: Come Buildroot, il defconfig, i nostri pacchetti e gli script di post-build trasformano questo repository in osyr.img, e quali controlli fermano una build sbagliata.
-commit: 5847060c
+commit: c938481d
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -51,8 +51,20 @@ Un **defconfig** è la forma breve di una configurazione Buildroot: solo le opzi
 - **Incolla delimitato** in [[glossary#readline|readline]] (`BR2_PACKAGE_READLINE_BRACKETED_PASTE`), così che
   un'interruzione di riga incollata non esegua un comando ([[desktop#editkeys]]).
 - **Lingue:** vengono generate sette lingue (`BR2_GENERATE_LOCALE`), le stesse sette del resto di OSYR.
-- **Librerie per un programma che OSYR non costruisce:** GTK 3 (Wayland e X11, niente Broadway), tre piccole librerie X
-  e GnuPG 2, per l'altro browser, che viene scaricato più tardi ([[the-box#other-browser]]).
+- **Il browser** ([[build-and-image#browser|OSYR Browser]]): `BR2_PACKAGE_OSYR_BROWSER` e
+  `BR2_PACKAGE_OSYR_BROWSER_EXT`, le librerie che gli servono e che l'immagine non aveva (GTK 3 con Wayland e X11, tre
+  piccole librerie X, le icone Adwaita di GTK), il modulo PKCS#11 della cassaforte per i certificati personali
+  (`BR2_PACKAGE_OSYR_VAULT_PKCS11`) e `BR2_STRIP_EXCLUDE_DIRS`, perché lo `strip` di Buildroot lasci la cartella del
+  browser com'è stata fissata.
+- **Le librerie che prima arrivavano con il vecchio motore del browser** (v0.77.0): `cog` e WPE WebKit, il motore del
+  browser che OSYR aveva prima, sono usciti dalla configurazione. Alcune delle loro librerie servivano anche ad altri
+  programmi, quindi ora ne sono nominate quattro: `BR2_PACKAGE_NGHTTP2` (HTTP/2) e `BR2_PACKAGE_LIBPSL` (l'elenco dei
+  suffissi pubblici, che dice quali cookie un sito può impostare) per `curl` e `git`, `BR2_PACKAGE_BROTLI` (compressione:
+  `curl`, `git`, i font WOFF2 di FreeType, GnuTLS, libass) e `BR2_PACKAGE_DAV1D` (video AV1 in `ffmpeg` e `mpv`).
+- **Uno strumento per i test** (`BR2_PACKAGE_HOST_OSYR_QJS`): {{dir:package/osyr-qjs/}} costruisce una piccola shell
+  JavaScript solo per la macchina di compilazione (QuickJS dietro `osyr-qjs.c`, installata come
+  `build/output/host/bin/osyr-qjs`; nell'immagine non entra nulla). Vi si prova il JavaScript dell'estensione del
+  browser ([[tests-and-bench]]).
 
 ## La configurazione del kernel {#kernel}
 
@@ -100,8 +112,34 @@ Due file fanno vedere le cartelle a Buildroot. {{file:Config.in}} elenca il `Con
   richiede `make bash-dirclean` e `make readline-dirclean`.
 - **SQLite** con la ricerca a testo pieno (`-DSQLITE_ENABLE_FTS5`), di cui ha bisogno la ricerca nei documenti e che Buildroot non offre.
 - **CUPS e SANE** (stampa e scansione) vengono ridotti dopo l'installazione: pagine web, backend e il demone dello scanner di rete sono cancellati, lasciando solo la stampa e la scansione senza driver.
-- **Il browser Falken:** le patch del browser `cog` (`package/falken-browser-ext/cog/*.patch`, in ordine: il percorso della sandbox, il titolo della finestra, i popup come viste a sé, il certificato client, il file e i tasti della barra delle schede, Ctrl+T per una nuova scheda, il segno di un sì a un certificato tenuto, i pulsanti premuti negli eventi del puntatore, gli appunti della scrivania, il selettore di file di una pagina) vengono applicate quando `falken-browser-ext` è abilitato. Lo stesso pacchetto impacchetta anche l'estensione dell'altro browser: `falken-browser-ext.mk` esegue `firefox/pack.py` su `firefox/src` e `reader.js`, e installa l'unico file `falken-browser.xpi` in `/usr/share/osyr/firefox/` ([[falken-apps#firefox]]).
 - **Firmware** per un chip wifi viene aggiunto all'elenco di Buildroot.
+
+## OSYR Browser: compilato a parte, fissato con l'hash {#browser}
+
+Il browser di OSYR è **OSYR Browser**, la nostra compilazione del codice sorgente di Firefox ESR (le versioni a supporto
+lungo) di Mozilla, con il nome e i disegni di OSYR. Non è associato a Mozilla né approvato da Mozilla. Buildroot non lo
+compila: ha una sua ricetta, {{dir:browser-build/}}, e la build dell'immagine si limita a installare il risultato.
+
+- **La ricetta.** {{file:browser-build/build.sh}} compila dentro un contenitore. Controlla la firma OpenPGP di Mozilla
+  del sorgente con una chiave fissata, poi lo SHA-512; i compilatori scaricati sono fissati in
+  `browser-build/toolchains.lock`. Le patch in {{dir:browser-build/patches}} e i file in `browser-build/branding/osyr/`
+  cambiano il nome, i disegni e alcuni valori predefiniti. Il risultato è un tarball,
+  `osyr-browser-<version>-<number>.tar.xz`, e un `.json` che dice da che cosa è stato compilato.
+  `browser-build/README.md` ha i dettagli ed elenca dove restano marchi di Mozilla.
+- **Il pacchetto.** {{file:package/osyr-browser/osyr-browser.mk}} indica la versione di Mozilla
+  (`OSYR_BROWSER_MOZILLA_VERSION`, 153.9.0esr) e il nostro numero (`OSYR_BROWSER_RELEASE`, 4). Buildroot cerca i due file
+  nella sua cartella di download e poi su `https://ccmai.org/osyr/releases/browser`, e li rifiuta se i loro SHA-256 non
+  corrispondono a `osyr-browser.hash`. Il browser va in `/usr/lib/osyr-browser`, senza collegamenti in `/usr/bin` (lo
+  avvia il lanciatore di OSYR); `release.json`, la licenza (MPL-2.0) e una nota che dice dov'è il sorgente vanno in
+  `/usr/share/osyr/browser/`.
+- **L'estensione di Falken.** {{file:package/osyr-browser-ext/osyr-browser-ext.mk}} impacchetta
+  `package/falken-browser-ext/firefox/src` e `reader.js` in un solo XPI con
+  {{file:package/falken-browser-ext/firefox/pack.py}}, gli stessi byte su qualsiasi macchina, e lo mette nella cartella
+  `browser/extensions/` del browser. Non dipende dal pacchetto del browser: con una cartella per pacchetto, una dipendenza
+  porterebbe con sé una copia vecchia dell'intero browser. `falken-browser-ext` non è più un pacchetto, sono solo queste
+  sorgenti ([[falken-apps#firefox]]).
+- **Il controllo.** Poi {{file:board/osyr/post-build.sh}} esegue {{file:scripts/check-osyr-browser.py}} (passo 8
+  [[build-and-image#postbuild|dei controlli]]).
 
 ## L'overlay e le due tabelle {#overlay}
 
@@ -109,7 +147,7 @@ L'**overlay** è una cartella, `board/osyr/rootfs-overlay/`, copiata sopra la ra
 
 Due tabelle gestiscono ciò che una copia di file non sa dire:
 
-- {{file:board/osyr/users.txt}} elenca gli account e i gruppi dell'immagine, una riga ciascuno: nome, uid, gruppo, gid, password, cartella personale, shell, gruppi extra. Crea l'unica persona della chiavetta USB, `osyr`, con numero fisso 1000 (un numero sotto 1000 farebbe trattare l'account a logind come un account di sistema); il gruppo `osyr-people`, numero 990, a cui si unisce ogni persona del computer ([[people-and-homes]]); l'account dello schermo `osyr-greeter`, senza password, senza cartella personale e senza shell ([[login-and-session]]); e l'account del cercatore di wifi `osyr-wififind`, un account di sistema in nessun gruppo (un file di politica D-Bus gli lascia chiamare solo ciò che usa), anch'esso senza password, cartella personale né shell ([[everyday-tools#wififind]]); e l'installatore dell'altro browser `osyr-firefox`, numero 971, fisso perché la cartella che possiede su `/home` sopravvive all'immagine che l'ha creata ([[the-box#other-browser]]). Nessuno è nei gruppi `audio`, `video` o `render`: la persona davanti allo schermo riceve scheda audio, fotocamera e GPU da logind.
+- {{file:board/osyr/users.txt}} elenca gli account e i gruppi dell'immagine, una riga ciascuno: nome, uid, gruppo, gid, password, cartella personale, shell, gruppi extra. Crea l'unica persona della chiavetta USB, `osyr`, con numero fisso 1000 (un numero sotto 1000 farebbe trattare l'account a logind come un account di sistema); il gruppo `osyr-people`, numero 990, a cui si unisce ogni persona del computer ([[people-and-homes]]); l'account dello schermo `osyr-greeter`, senza password, senza cartella personale e senza shell ([[login-and-session]]); e l'account del cercatore di wifi `osyr-wififind`, un account di sistema in nessun gruppo (un file di politica D-Bus gli lascia chiamare solo ciò che usa), anch'esso senza password, cartella personale né shell ([[everyday-tools#wififind]]); e `osyr-firefox`, numero 971, l'account dell'installatore del browser delle versioni da v0.69.0 a v0.76.0 (ora il browser è nell'immagine): possiede ancora `/home/.osyr/firefox`, che lo slot precedente richiede se il computer torna a esso. Nessuno è nei gruppi `audio`, `video` o `render`: la persona davanti allo schermo riceve scheda audio, fotocamera e GPU da logind.
 - {{file:board/osyr/permissions.txt}} imposta proprietari e permessi. La build gira senza root, quindi non può fare `chown`; la tabella è applicata quando l'immagine viene impacchettata. Rende `unix_chkpwd` setuid (il blocco dello schermo ne ha bisogno), tiene il token di diagnostica leggibile solo dalle persone (gruppo 990), rende 0700 la cartella personale della persona della chiavetta e **toglie il setuid** ai programmi che non ne hanno bisogno (`chfn`, `chage`, `newgrp`, BusyBox stesso, `passwd`...). Ogni riga porta il suo motivo. `tests/hardening_cases.py` legge l'elenco.
 
 {{file:board/osyr/busybox.fragment}} è la stessa idea per BusyBox, il piccolo insieme di comandi di base: attiva `chpasswd` (il programma del primo avvio imposta una password senza metterla su una riga di comando) e `tar` con `-z`, `-j` e `-J`, perché persone e modelli scrivono `tar -czf` per primo.
@@ -118,22 +156,23 @@ Due tabelle gestiscono ciò che una copia di file non sa dire:
 
 Buildroot esegue {{file:board/osyr/post-build.sh}} quando la cartella radice è completa e prima che sia impacchettata. Fa due lavori: finisce il sistema e **ferma la build quando qualcosa non va**. I controlli esistono perché ciascuno ha scoperto un'immagine vera costruita male. Più o meno nell'ordine dello script:
 
-1. **Fine riga e permessi.** Gli script modificati su Windows possono arrivare con fine riga CRLF, e allora la loro prima riga fallisce. Lo script toglie `\r` dai programmi `osyr`, dai file Python del pacchetto `osyr` e dal profilo della shell, e solo dopo imposta il bit di esecuzione. I programmi compilati sono saltati in questo passaggio: togliere i byte 0x0d ne ha rotto uno nelle versioni 0.54 e 0.55. Le cartelle `__pycache__` vecchie vengono cancellate. Installa anche `scripts/sign-release.sh` come `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]).
+1. **Fine riga e permessi.** Gli script modificati su Windows possono arrivare con fine riga CRLF, e allora la loro prima riga fallisce. Lo script toglie `\r` dai programmi `osyr`, dai file Python del pacchetto `osyr` e dal profilo della shell, e solo dopo imposta il bit di esecuzione. I programmi compilati sono saltati in questo passaggio: togliere i byte 0x0d ne ha rotto uno nelle versioni 0.54 e 0.55. Le cartelle `__pycache__` vecchie vengono cancellate. Installa anche `scripts/sign-release.sh` come `/usr/lib/osyr/sign-release.sh` ([[updates#publishing]]). Cancella anche i file del vecchio aggiornatore del browser (rimosso nella v0.77.0) che una cartella di build conservata da una versione precedente avrebbe ancora, perché l'overlay viene copiato sul target senza cancellare. Poi **ferma la compilazione se il vecchio motore del browser è ancora nella destinazione** (`cog`, `cogctl`, `WPEWebDriver`, `libcog*`, `libwpe*`, `libWPE*` o `wpe-webkit-*` sotto `/usr/bin` o `/usr/lib`). Buildroot non cancella i file di un pacchetto tolto dalla configurazione, quindi una cartella di compilazione fatta prima della v0.77.0 non si può riusare: la prima compilazione parte da una destinazione pulita (`make clean`, poi `make`).
 2. **I file della shell di ogni persona.** Copia `usr/share/osyr/skel/` in `/home/osyr` (la persona della chiavetta) e in `/etc/skel` (da cui parte la cartella personale di ogni nuova persona). Si ferma se manca `/etc/skel/.bash_profile`. Vedi [[install-and-first-start]].
 3. **Le varianti CPU di llama.cpp** vengono spostate in `/usr/lib/ggml`, dove il programma le cerca. Se non ne trova nessuna, avvisa che bisogna controllare `external.mk`.
 4. **I modelli** (vedi [[build-and-image#models|Modelli]]). Il modello vocale viene controllato: lo script legge i nomi dei file e le somme SHA-256 fissati in `scripts/download-model.sh` e copia entrambi i file in `/usr/share/osyr/models/stt`. Se uno manca o ha la somma sbagliata, la build si ferma, perché un'immagine senza di essi non può ascoltare affatto. `OSYR_NO_STT=1` costruisce un'immagine di sviluppo senza di essi, con un avviso.
 5. **SQLite ha FTS5.** Se la libreria non ha `fts5vocab`, la build si ferma.
 6. **systemd è stato costruito con ACL.** Il controllo cerca ` +ACL ` nella libreria di systemd e la regola `uaccess` in `73-seat-late.rules`. Senza di essi nessuno ha audio, fotocamera o GPU. Altrimenti la build si ferma.
 7. **Nessuna copia vecchia** di alcun pacchetto ricostruito: esegue `scripts/per-package-stale.py` e si ferma se fallisce.
-8. **/home contiene solo `osyr`.** Il `/home` del target può contenere solo la cartella della persona della chiavetta USB. Qualsiasi altra cosa è un residuo (una volta un programma di test vi scrisse una cartella estranea e finì in un'immagine), e la build si ferma nominandola. Il controllo si limita a guardare; non cancella nulla (`tests/buildchecks_cases.py`). Lo stesso controllo ferma la build davanti a una voce inattesa al livello superiore del target (una cartella estranea come un `/h` vuoto, o nascosta; è ammesso solo ciò che vi mettono Buildroot e questo albero) e davanti a qualsiasi cartella `/run/user`, perché la cartella di sessione di nessuno viene distribuita.
-9. **Le cartelle dei font vengono datate adesso**, così la cache dei font di ogni persona viene riletta dopo un aggiornamento.
-10. **La versione.** Legge la voce più recente di `web/changelog.html` (per esempio `v0.60.0`). Se il commit porta un tag `v*` che è un numero diverso, la build si ferma: c'è un'unica fonte di verità. Scrive la versione, il commit, la data e se l'albero era pulito (`DIRTY=`) in `/etc/osyr/build-info`, e mette il nome e la versione di OSYR in `os-release`. L'aggiornatore del codice parte da quel commit ([[updates]]).
-11. **Il token di diagnostica.** Se `local/diag.token` esiste (non è in git) viene installato; se no, viene creato un file vuoto e lo script avvisa che i rapporti non si possono caricare.
-12. **Audio.** Collegamenti che avviano PipeWire (il server audio) con la sessione di ogni persona, e il vecchio demone PulseAudio spento.
-13. **Servizi e sicurezza.** Abilita il servizio del modello, la pulizia dei file linger, `cron`, i servizi di rete e Bluetooth; maschera il socket di stampa (trovato aperto in un test); fa puntare `/etc/resolv.conf` a systemd-resolved; scrive una regola del firewall perché solo Avahi possa inviare mDNS; rende SSH solo con chiavi e senza accesso come root, nel caso venga mai attivato (è spento); e si assicura che `sudo` legga `/etc/sudoers.d`.
-14. **GRUB.** Cancella il `grub.cfg` generico di Buildroot, che confondeva la ricerca del nostro.
-15. **Le opzioni del kernel.** Copia le righe `CONFIG_` del kernel costruito in `/usr/share/osyr/kernel.config`, così un aggiornamento o un ripristino della versione precedente può rifiutare un sistema il cui kernel non sa aprire le cartelle personali cifrate ([[updates]]).
-16. **GRUB per il disco interno.** Con `grub-mkimage` costruisce un secondo GRUB, per BIOS e per UEFI, che cerca `/osyr/grub/grub.cfg` invece del `/boot/grub/grub.cfg` della chiavetta USB. Finiscono in `/usr/lib/osyr/boot`, e `osyr-install` li copia sul disco. Con una chiavetta e un disco installato collegati insieme, ciascuno avvia il proprio sistema. Vedi [[boot-and-slots]] e [[install-and-first-start]].
+8. **OSYR Browser è completo.** Se il browser è attivato, lo script rende di nuovo `/usr/lib/osyr-browser` uguale al pacchetto scompattato (il passo RPATH di Buildroot aveva riscritto una libreria), conservando l'XPI di Falken, ed esegue {{file:scripts/check-osyr-browser.py}}. La build si ferma se la cartella non è esattamente questo; se manca una libreria o una versione di simbolo di cui il browser ha bisogno (anche quelle che carica solo in esecuzione, per immagine, audio e video); se l'estensione, `release.json`, il file delle policy o il manifest della messaggistica nativa manca o non concorda con il resto; o se il modulo PKCS#11 della cassaforte non è configurato.
+9. **/home contiene solo `osyr`.** Il `/home` del target può contenere solo la cartella della persona della chiavetta USB. Qualsiasi altra cosa è un residuo (una volta un programma di test vi scrisse una cartella estranea e finì in un'immagine), e la build si ferma nominandola. Il controllo si limita a guardare; non cancella nulla (`tests/buildchecks_cases.py`). Lo stesso controllo ferma la build davanti a una voce inattesa al livello superiore del target (una cartella estranea come un `/h` vuoto, o nascosta; è ammesso solo ciò che vi mettono Buildroot e questo albero) e davanti a qualsiasi cartella `/run/user`, perché la cartella di sessione di nessuno viene distribuita.
+10. **Le cartelle dei font vengono datate adesso**, così la cache dei font di ogni persona viene riletta dopo un aggiornamento.
+11. **La versione.** Legge la voce più recente di `web/changelog.html` (per esempio `v0.60.0`). Se il commit porta un tag `v*` che è un numero diverso, la build si ferma: c'è un'unica fonte di verità. Scrive la versione, il commit, la data e se l'albero era pulito (`DIRTY=`) in `/etc/osyr/build-info`, e mette il nome e la versione di OSYR in `os-release`. L'aggiornatore del codice parte da quel commit ([[updates]]).
+12. **Il token di diagnostica.** Se `local/diag.token` esiste (non è in git) viene installato; se no, viene creato un file vuoto e lo script avvisa che i rapporti non si possono caricare.
+13. **Audio.** Collegamenti che avviano PipeWire (il server audio) con la sessione di ogni persona, e il vecchio demone PulseAudio spento.
+14. **Servizi e sicurezza.** Abilita il servizio del modello, la pulizia dei file linger, `cron`, i servizi di rete e Bluetooth; maschera il socket di stampa (trovato aperto in un test); fa puntare `/etc/resolv.conf` a systemd-resolved; scrive una regola del firewall perché solo Avahi possa inviare mDNS; rende SSH solo con chiavi e senza accesso come root, nel caso venga mai attivato (è spento); e si assicura che `sudo` legga `/etc/sudoers.d`.
+15. **GRUB.** Cancella il `grub.cfg` generico di Buildroot, che confondeva la ricerca del nostro.
+16. **Le opzioni del kernel.** Copia le righe `CONFIG_` del kernel costruito in `/usr/share/osyr/kernel.config`, così un aggiornamento o un ripristino della versione precedente può rifiutare un sistema il cui kernel non sa aprire le cartelle personali cifrate ([[updates]]).
+17. **GRUB per il disco interno.** Con `grub-mkimage` costruisce un secondo GRUB, per BIOS e per UEFI, che cerca `/osyr/grub/grub.cfg` invece del `/boot/grub/grub.cfg` della chiavetta USB. Finiscono in `/usr/lib/osyr/boot`, e `osyr-install` li copia sul disco. Con una chiavetta e un disco installato collegati insieme, ciascuno avvia il proprio sistema. Vedi [[boot-and-slots]] e [[install-and-first-start]].
 
 ## Modelli scaricati durante la build {#models}
 
@@ -173,7 +212,7 @@ le installa, `docs/WEEKLY-BUILD.md` dice come attivarle e disattivarle). Non fan
 progetto è in quel documento; questa è la mappa del codice.
 
 - {{file:scripts/weekly-review.py}} gira ogni giorno alle 06:00 (`osyr-weekly-review.timer`). Per ogni pacchetto dell'immagine
-  e per ciò che OSYR fissa fuori da Buildroot (Buildroot stesso, il kernel, il minimo di Firefox, i modelli) ricava
+  e per ciò che OSYR fissa fuori da Buildroot (Buildroot stesso, il kernel, OSYR Browser, i modelli) ricava
   la versione dal `make show-info` di Buildroot stesso in una cartella temporanea, la versione più recente a monte e i CVE noti,
   e scrive `review.json` e `review.txt` in `~/.local/state/osyr-weekly`. Legge soltanto l'albero. Con
   `--mail-on-change` manda una email solo quando qualcosa di nuovo richiede attenzione.
@@ -183,6 +222,11 @@ progetto è in quel documento; questa è la mappa del codice.
   e un livello di patch del kernel il cui sha256 proviene dall'elenco firmato di kernel.org. Tutto il resto è solo segnalato come
   "serve una persona". Lavora su un ramo `weekly-YYYYMMDD`, costruisce, avvia l'immagine in QEMU e manda il rapporto per email.
   Se qualcosa fallisce riporta la cartella all'ultimo commit buono. Non pubblica, firma, invia o unisce mai.
+- **OSYR Browser** è il terzo tipo di aggiornamento sicuro: una versione ESR più nuova con lo stesso numero principale,
+  oppure una modifica in `browser-build/`. Il lavoro della domenica lo compila per primo, in un contenitore senza root
+  ({{file:scripts/weekly/osyr-weekly-browser.service}}), poi registra la nuova versione e i suoi SHA-256 in
+  `package/osyr-browser/`. Una nuova serie principale, o una versione che manca in `toolchains.lock`, aspetta una persona.
+  Quando il browser non si può compilare, l'immagine tiene quello precedente e il rapporto lo dice.
 - {{file:scripts/weekly-guard.py}} è il piccolo pezzo che il resto del repository chiama: dice se la build settimanale
   occupa la cartella di build (un blocco nella cartella di stato, e il file `build/WEEKLY-BUILD-RUNNING`, che resta quando una
   esecuzione muore). `scripts/publish.sh` lo chiama per `img`, `vbox` e `hyperv` ([[updates#publishing]]) e `tests/run.py`

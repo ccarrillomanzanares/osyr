@@ -10,8 +10,9 @@ Usage: tests/passwords_cases.py     prints the cases that fail; exit code 1 if a
   programs, it locks by itself (time, screen lock, signal);
 - the commands: what shows or takes a password needs the person's terminal (none for the assistant's
   commands), and the master password; copy is marked as a password and cleared;
-- autofill end to end: the real browser link (Falken's, as OSYR ships it), the stand-in page, a stand-in for
-  the vault's window: only on the exact origin, only after the key, never to anyone but the page;
+- autofill: the vault served from this suite, a stand-in for the browser behind its link and one for the vault's
+  window: only on the exact origin, only after the key, only in OSYR Browser, never to anyone but the page (with the
+  link and the extension: tests/otherbrowser_engine_cases.py, vault B6);
 - leaks: after all of it, no test secret in any log a problem report collects (osyr-diag --local), nor in any
   file of the state folder.
 """
@@ -33,6 +34,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import tmpclean  # noqa: E402,F401  (removes this suite's temporary folders at exit)
 import time
 import types
@@ -41,7 +43,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OVERLAY = os.path.join(ROOT, "board", "osyr", "rootfs-overlay", "usr")
 LIB = os.path.join(OVERLAY, "lib", "osyr")
 FALKEN = os.path.join(OVERLAY, "lib", "falken")
-FAKE = os.path.join(ROOT, "tests", "doubles", "browser_fake.py")
 TMP = os.path.realpath(tempfile.mkdtemp(prefix="osyr-passwords-"))
 HOME = os.path.join(TMP, "home")
 RUN = os.path.join(TMP, "run")
@@ -54,12 +55,10 @@ os.environ.update(HOME=HOME, XDG_RUNTIME_DIR=RUN, XDG_DATA_HOME=os.path.join(HOM
                   XDG_STATE_HOME=os.path.join(HOME, ".local", "state"),
                   XDG_CONFIG_HOME=os.path.join(HOME, ".config"), LC_ALL="C.UTF-8",
                   OSYR_TEST_PASSWORDS_NO_SCREEN_CHECK="1",
-                  OSYR_TEST_PASSWORDS_LINK=os.path.join(OVERLAY, "lib", "falken", "apps", "browser", "browser_link.py"),
+                  OSYR_TEST_PASSWORDS_LINK=os.path.join(ROOT, "tests", "doubles", "link_ungated.py"),
                   FALKEN_APPS=os.path.join(FALKEN, "apps"), FALKEN_AUDIT=os.path.join(HOME, "audit.jsonl"),
                   FALKEN_STATE=os.path.join(HOME, ".local", "state", "falken"), FALKEN_RUNTIME=os.path.join(RUN, "fr"),
-                  FALKEN_VIEW_CMD="none", FALKEN_BROWSER_COG=FAKE, WAYLAND_DISPLAY="wayland-test",
-                  FAKE_SENT=os.path.join(TMP, "sent.jsonl"), FAKE_COGCTL=os.path.join(TMP, "cogctl.jsonl"),
-                  FAKE_COG_ARGS=os.path.join(TMP, "cog.jsonl"))
+                  FALKEN_VIEW_CMD="none", WAYLAND_DISPLAY="wayland-test")
 sys.dont_write_bytecode = True
 sys.path.insert(0, LIB)
 
@@ -1082,6 +1081,54 @@ def screen_cases():
         os.environ["PATH"] = saved
 
 
+def editor_copy_cases():
+    """The Diagrams editor's copy of the browser (docs/FIREFOX-MAIN-PLAN.md 4a): never a window the vault fills, and
+    counted by the screen guard as a browser running (the stricter answer)."""
+    from osyr.passwords import daemon, onscreen
+    editor = {"id": 7, "type": "con", "pid": 4242, "app_id": "falken-diagrams-editor.e1234abcd", "focused": True,
+              "nodes": [], "floating_nodes": [], "focus": []}
+    tree = {"id": 1, "type": "root", "nodes": [editor], "floating_nodes": [], "focus": [7]}
+    app = daemon.front_for_fill(tree)[0]
+    check("the editor's window is no browser to the vault",
+          app not in daemon.FIREFOX_APP_IDS
+          and not daemon.firefox_window_open(tree) and daemon.sway_last_browser(tree, 4242) is None, app)
+    base = tempfile.mkdtemp(prefix="osyr-editor-copy-")
+    program = os.path.join(base, "osyr-browser-bin")
+    # (the interpreter, not sleep: where sleep is one program of many names, a copy under another name ends at once
+    # and the check below passed only when it looked in time, 30 Dec 2026)
+    shutil.copy(os.path.realpath(sys.executable), program)
+    saved = onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE
+    onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE = base, os.path.join(base, "none")
+    try:
+        check("no program of the browser's folder runs: none", not onscreen.firefox_running())
+        p = subprocess.Popen([program, "-I", "-c", "import time; time.sleep(60)"])
+        try:
+            for _ in range(100):   # (until it is that program: just after the fork it is still this one)
+                try:
+                    if os.readlink(f"/proc/{p.pid}/exe") == program:
+                        break
+                except OSError:
+                    pass
+                time.sleep(0.05)
+            check("the editor's copy alone counts as the browser running", onscreen.firefox_running())
+            # the browser of earlier versions, left running by a code update: told by its program alone
+            was = onscreen.OLD_BROWSER
+            onscreen.OLD_BROWSER = os.path.join(base, "none-cog")
+            check("no old browser runs: none", not onscreen.old_browser_running())
+            onscreen.OLD_BROWSER = program
+            check("an old browser still running is seen", onscreen.old_browser_running())
+            os.unlink(program)
+            check("and seen when an update replaced its file", onscreen.old_browser_running(), str(p.poll()))
+            shutil.copy(os.path.realpath(sys.executable), program)
+            onscreen.OLD_BROWSER = was
+        finally:
+            p.kill()
+            p.wait()
+    finally:
+        onscreen.FIREFOX_BASE, onscreen.OLD_FIREFOX_BASE = saved
+        shutil.rmtree(base, ignore_errors=True)
+
+
 def link_cases():
     """The vault sends to the browser's link only: the system's Python running the link's file, started as the
     browser starts it, the process that wrote link.pid."""
@@ -1184,28 +1231,80 @@ class AnsweringUI:
         pass
 
 
-def browser_results(calls, local=True, answers=()):
-    """Each browser command as the agent's core runs it: [(result, questions asked)]."""
-    from osyr import agent
-    apps = agent.Applications("each")
-    out = []
-    for args in calls:
-        ui = AnsweringUI(answers)
-        me = agent.Agent(ui, apps)
-        me.application_allowed = lambda application, sess: True
-        sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"} if local else
-                          {"local": False, "name": "Claude", "url": "https://api.example/v1"})
-        out.append((me.run_app(args[0], list(args), sess), ui.asked))
-    return out
+FX_PID = 424242   # (the stand-in browser's process: the pid of its window and of its host)
+
+
+def browser_window(app="osyr-browser", pid=FX_PID):
+    """A sway tree whose window in front is app's."""
+    return {"type": "root", "nodes": [{"type": "con", "focused": True, "app_id": app, "pid": pid, "nodes": []}]}
+
+
+def stand_in_browser():
+    """The browser behind the vault's link, one tab on show: what the vault asks of daemon.Browser. The link's own
+    rules and the extension's are tests/otherbrowser_engine_cases.py (vault B6)."""
+    from osyr.passwords import daemon
+
+    class StandIn(daemon.Browser):
+        url, last, silent, exposed, down = "https://shop.example/login", "firefox", False, True, False
+        front = "osyr-browser"
+
+        def __init__(self):
+            super().__init__()
+            self.sent, self.noted = [], []
+
+        def request(self, req, timeout=5):
+            if self.down:
+                raise daemon.Refused("NO_BROWSER", "The browser is not open.", at="no_link")
+            if req.get("op") == "exposed":
+                return {"ok": True, "exposed": self.exposed}
+            tab = {"tab": "f1", "url": self.url, "title": "", "active": True}
+            return {"ok": True, "answer": {"tabs": [tab], "current": "f1", "last": self.last, "pid": FX_PID}}
+
+        def page_on_show(self, tab):
+            return "p1"
+
+        def pages(self, tab):
+            return ["p1"]
+
+        def ask_code(self, page, req, timeout=5):
+            if req["op"] == "login":
+                return {"ok": True, "origin": daemon.web_origin(self.url), "ticket": "t"}, None
+            self.noted.append(daemon.filled_origins())   # (what the screen guard knew when the page got it)
+            self.sent.append(req)
+            if self.silent:
+                return None, "TIMEOUT"
+            return {"ok": True, "user_filled": True}, None
+
+    return StandIn()
+
+
+def serve_here(session):
+    """The vault's process, served from this one (so that its browser can be a stand-in): the Vault and its thread."""
+    from osyr.passwords import daemon
+    v = daemon.Vault(session)
+    path = daemon.socket_path()
+    if os.path.exists(path):
+        os.unlink(path)
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(8)
+    srv.settimeout(0.2)
+
+    def run():
+        try:
+            daemon.serve(v, srv)
+        finally:
+            srv.close()
+            if os.path.exists(path):
+                os.unlink(path)
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    return v, t
 
 
 def fill_cases():
-    sys.path.insert(0, FALKEN)
-    try:
-        from falken import host
-    except ImportError as e:
-        check("Falken is in the tree", False, e)
-        return
+    from osyr import look
+    from osyr.passwords import onscreen
     prompt = os.path.join(TMP, "prompt_fake.py")
     with open(prompt, "w") as fh:
         fh.write(PROMPT_FAKE)
@@ -1219,218 +1318,204 @@ def fill_cases():
         with open(answer_file, "w") as fh:
             fh.write(answer)
 
+    def questions():
+        return [json.loads(line) for line in open(asked)] if os.path.exists(asked) else []
     s = vault.open_with(pw())
     s.change(lambda c: vault.add(c, vault.new_entry("shop.example", "ana@example.org", SECRETS[2],
                                                     url="https://shop.example/login")))
-    prompt_answers("first")
-    unlock_here(s)
-    from osyr.passwords import onscreen
-    # A page whose script spins after the fill (it does not answer in time): the fill was noted before it
-    r = host.call("browser.open", {"target": "https://shop.example/login?spin"}, None, request="test")
-    check("(a page that spins after the fill opens)", r.ok, host.as_dict(r))
-    check("no fill yet: the browser does not stop look", onscreen.reason() is None, onscreen.reason())
-    r = host.call("browser.autofill", {}, None, request="test")
-    check("the spinning page did not answer the fill", not r.ok, host.as_dict(r))
-    check("... but the vault noted its site before sending", daemon.filled_origins() == ["https://shop.example"],
-          daemon.filled_origins())
-    check("... so look does not look while the tab shows that site", onscreen.reason() == "browser",
-          onscreen.reason())
-    time.sleep(9)
-    r = host.call("browser.read", {}, None, request="test")
-    check("... and the link hides the password the spinning page got", r.ok and SECRETS[2] not in json.dumps(
-        host.as_dict(r)) and SECRETS[2][:6] not in json.dumps(host.as_dict(r)), host.as_dict(r))
-    r = host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
-    check("the stand-in browser opens the sign-in page", r.ok, host.as_dict(r))
-    r = host.call("browser.autofill", {}, None, request="test")
-    d = host.as_dict(r)
-    check("browser.autofill fills after the person's key", r.ok and d["data"].get("user") == "ana@example.org", d)
-    check("the agent is told the site and the user, never the password", SECRETS[2] not in json.dumps(d), d)
-    q = [json.loads(line) for line in open(asked)]
-    check("the vault's window is told the site and the user names only, each with a letter",
-          q and q[-1]["site"] == "https://shop.example" and q[-1]["choices"][0]["user"] == "ana@example.org"
-          and len(q[-1]["choices"][0]["key"]) == 1 and SECRETS[2] not in json.dumps(q), q)
-    filled = [json.loads(line) for line in open(os.environ["FAKE_SENT"] + ".filled")]
-    check("the page got the user name (and the password)", filled and filled[-1]["user"] == "ana@example.org", filled)
-    r = host.call("browser.read", {}, None, request="test")
-    said = json.dumps(host.as_dict(r))
-    r2 = host.call("browser.find", {"words": "typed"}, None, request="test")
-    said += json.dumps(host.as_dict(r2))
-    check("browser.read and find never show the filled password, nor a copy the page made (any case, a piece)",
-          r.ok and not any(x in said for x in (SECRETS[2], SECRETS[2].upper(), SECRETS[2][:5])) and "[hidden]" in said,
-          said[-800:])
-    from osyr import look
-    from osyr.passwords import onscreen
-    check("after a fill, the browser says the password is shown on the page: look does not look",
-          onscreen.reason() == "browser", onscreen.reason())
+    s.close()
+    b = stand_in_browser()
+    saved = daemon.Browser, daemon.sway_tree, onscreen.firefox_running
+    daemon.Browser = lambda: b
+    daemon.sway_tree = lambda: browser_window(b.front)
+    onscreen.firefox_running = lambda: True
+    v, thread = serve_here(vault.open_with(pw()))
     try:
-        look.capture()
-        check("look.capture refuses then", False)
-    except look.PasswordOnScreen:
-        pass
-    r = load_chat()._run_look("what is on the screen?", type("S", (), {"provider": {"local": True}})())
-    check("the chat's look tool says why, without the password", r.get("code") == "LOOK_PASSWORD_ON_SCREEN"
-          and SECRETS[2] not in json.dumps(r), r)
-    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
-    check("after a fill, look does not look while the browser has any tab, on any site (a page can move its tab "
-          "with the password)", onscreen.reason() == "browser", onscreen.reason())
-    host.call("browser.open", {"target": "https://shop.example/"}, None, request="test")
-    check("back on any page of the site, it does not", onscreen.reason() == "browser", onscreen.reason())
-    tabs_file = os.path.join(RUN, "falken", "browser", "tabs.json")
-    kept = open(tabs_file).read()
-    with open(tabs_file, "w") as fh:
-        fh.write("{not json")
-    check("a list of tabs that cannot be read counts as a tab running", onscreen.reason() == "browser",
-          onscreen.reason())
-    with open(tabs_file, "w") as fh:
-        fh.write(kept)
-    link_sock = os.path.join(RUN, "falken", "browser", "control.sock")
-    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
-    os.rename(link_sock, link_sock + ".away")
-    check("a browser's link that cannot be reached while tabs run counts as showing it",
-          os.path.exists(tabs_file) and onscreen.reason() == "browser", onscreen.reason())
-    os.rename(link_sock + ".away", link_sock)
-    host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
-    check("nothing was sent by the fill", not os.path.exists(os.environ["FAKE_SENT"]) or
-          open(os.environ["FAKE_SENT"]).read() == "")
-    # After a fill on shop.example, every browser result is marked, on any tab and site, for any capability
-    host.call("browser.open", {"target": "https://duckduckgo.com/"}, None, request="test")
-    calls = (["browser", "tabs"], ["browser", "read"], ["browser", "find", "--words=web"],
-             ["browser", "press", "--n=1"], ["browser", "fill", "--n=1", "--text=hello"])
-    got = browser_results(calls, local=True)
-    check("after a fill, tabs, read, find, press and fill on another site are all marked vault_filled",
-          all(isinstance(r.get("data"), dict) and r["data"].get("vault_filled") is True for r, _ in got), got)
-    got = browser_results([["browser", "read"]], local=False, answers=["no"])
-    (r, asked), = got
-    check("... and a remote model gets one only after the person's yes", r.get("code") == "NOT_SENT"
-          and r.get("data") == {"done": True}
-          and len(asked) == 1 and "password vault" in asked[0], got)
-    got = browser_results([["browser", "tabs"]], local=False, answers=["yes"])
-    check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
-    # news.open opens the story with browser.open and puts the page in its own result: marked too
-    news_state = os.path.join(os.environ["FALKEN_STATE"], "news")
-    os.makedirs(news_state, mode=0o700, exist_ok=True)
-    with open(os.path.join(news_state, "last.json"), "w") as fh:
-        json.dump({"items": [{"n": 1, "title": "A story", "source": "Search", "source_key": "search",
-                              "link": "https://duckduckgo.com/", "site": ["duckduckgo.com"]}]}, fh)
-    got = browser_results([["news", "open", "--number=1"]], local=True)
-    check("news.open after a fill: its result (with the page) is marked vault_filled",
-          isinstance(got[0][0].get("data"), dict) and got[0][0]["data"].get("vault_filled") is True, got)
-    got = browser_results([["news", "open", "--number=1"]], local=False, answers=["no"])
-    check("... and a remote model is asked first", got[0][0].get("code") == "NOT_SENT"
-          and any("password vault" in q for q in got[0][1]), got)
-    got = browser_results([["notes", "list"]], local=False, answers=["yes"])
-    check("an application that does not reach the browser is not marked", "vault_filled" not in json.dumps(got)
-          and not any("password vault" in q for q in got[0][1]), got)
-    host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
-    # the person pressed Esc
-    prompt_answers("cancel")
-    n = len(open(os.environ["FAKE_SENT"] + ".filled").readlines())
-    r = host.call("browser.autofill", {}, None, request="test")
-    check("cancelled in the vault's window: nothing filled", r.code == "CANCELLED" and
-          len(open(os.environ["FAKE_SENT"] + ".filled").readlines()) == n, host.as_dict(r))
-    # a key that was not shown
-    prompt_answers("Y")
-    r = host.call("browser.autofill", {}, None, request="test")
-    check("a key that was not shown fills nothing", r.code == "CANCELLED", host.as_dict(r))
-    # osyr passwords fill (the assistant may start it): the same
-    prompt_answers("first")
-    r, _ = osyr("passwords", "fill")
-    check("osyr passwords fill (the assistant's) fills after the key, without the password",
-          r.get("ok") and SECRETS[2] not in json.dumps(r), r)
-    # another site: no entry for its origin
-    host.call("browser.open", {"target": "https://shop.example.evil.example/login"}, None, request="test")
-    r = host.call("browser.autofill", {}, None, request="test")
-    check("no fill on another origin", r.code in ("NO_ENTRY_FOR_SITE", "NO_LOGIN_FORM"), host.as_dict(r))
-    # a near site (www.): the assistant is told how many, never which; the notice for the person names the site
-    host.call("browser.open", {"target": "https://www.shop.example/login"}, None, request="test")
-    r = host.call("browser.autofill", {}, None, request="test")
-    d = json.dumps(host.as_dict(r))
-    check("near site: the assistant's answer counts, without site names or users", r.code == "NO_ENTRY_FOR_SITE"
-          and "1 entry is saved for other addresses" in d and "osyr passwords list" in d and "ana@example.org" not in d
-          and '"near' not in d and "https://shop.example" not in d.replace("www.shop.example", ""), d)
-    r, _ = osyr("passwords", "fill")
-    d = json.dumps(r)
-    check("near site: osyr passwords fill without a terminal says a count only", r.get("code") == "NO_ENTRY_FOR_SITE"
-          and "saved for other addresses: see osyr passwords list" in d and "ana@example.org" not in d
-          and '"near' not in d and "shop.example," not in d, r)
-    out = ask({"op": "fill"})
-    check("near site: the vault's answer to a caller that does not ask for names has the count and no names",
-          out.get("code") == "NO_ENTRY_FOR_SITE" and out["data"]["near"] == [] and out["data"]["near_count"] == 1, out)
-    out = ask({"op": "fill", "names": True})
-    check("near site: names only for the caller that asks (the person's notice or terminal)",
-          out.get("code") == "NO_ENTRY_FOR_SITE" and out["data"]["near"] == ["shop.example"]
-          and "ana@example.org" not in json.dumps(out), out)
-    # only the window the vault started answers it (the window here waits 5 s and says nothing)
-    prompt_answers("first")
-    ask({"op": "lock"})
-    wait_locked()
-    os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps(["sleep", "5"])
-    unlock_here()
-    host.call("browser.open", {"target": "https://shop.example/login"}, None, request="test")
-    import threading
-    result = {}
+        prompt_answers("first")
+        check("no fill yet: the browser does not stop look", onscreen.reason() is None, onscreen.reason())
+        b.silent = True
+        out = ask({"op": "fill"})
+        check("a page that does not answer the fill: it may have been filled", out.get("code") == "MAYBE_FILLED", out)
+        check("... and the vault noted its site before sending", b.noted == [["https://shop.example"]], b.noted)
+        check("... so look does not look while the browser shows that site", onscreen.reason() == "browser",
+              onscreen.reason())
+        b.silent = False
+        out = ask({"op": "fill"})
+        check("the fill goes to the browser after the person's key", out.get("ok") and out.get("user")
+              == "ana@example.org", out)
+        check("the caller is told the site and the user, never the password", SECRETS[2] not in json.dumps(out), out)
+        q = questions()
+        check("the vault's window is told the site and the user names only, each with a letter",
+              q and q[-1]["site"] == "https://shop.example" and q[-1]["choices"][0]["user"] == "ana@example.org"
+              and len(q[-1]["choices"][0]["key"]) == 1 and SECRETS[2] not in json.dumps(q), q)
+        check("the page got the user name (and the password)", b.sent[-1]["user"] == "ana@example.org"
+              and b.sent[-1]["password"] == SECRETS[2], sorted(b.sent[-1]))
+        try:
+            look.capture()
+            check("look.capture refuses then", False)
+        except look.PasswordOnScreen:
+            pass
+        r = load_chat()._run_look("what is on the screen?", type("S", (), {"provider": {"local": True}})())
+        check("the chat's look tool says why, without the password", r.get("code") == "LOOK_PASSWORD_ON_SCREEN"
+              and SECRETS[2] not in json.dumps(r), r)
+        b.down = True
+        check("a browser's link that cannot be reached while it runs counts as showing it",
+              onscreen.reason() == "browser", onscreen.reason())
+        b.down = False
+        b.exposed = None
+        check("... as does one with no browser connected to it", onscreen.reason() == "browser", onscreen.reason())
+        b.exposed = False
+        check("no tab shows a filled site: look may look", onscreen.reason() is None, onscreen.reason())
+        b.exposed = True
+        onscreen.firefox_running = lambda: False
+        check("with a fill noted and the browser closed, look may look", onscreen.reason() is None, onscreen.reason())
+        onscreen.firefox_running = lambda: True
 
-    def go():
-        result["r"] = ask({"op": "fill"}, timeout=90)
-    t = threading.Thread(target=go)
-    t.start()
-    intruded = False
-    end = time.time() + 5
-    while time.time() < end and not intruded:
-        d = os.path.join(RUN, "osyr", "passwords")
-        for f in os.listdir(d):
-            if f.startswith("prompt-") and f.endswith(".sock"):
-                c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                try:
-                    c.connect(os.path.join(d, f))
-                    c.sendall(b'{"token": "guess"}\n')
-                    c.settimeout(1)
-                    got = c.recv(65536)
-                    intruded = True
-                    check("another program cannot answer the vault's window", got == b"", got)
-                except OSError:
-                    pass
-                finally:
-                    c.close()
-        time.sleep(0.1)
-    t.join(30)
-    check("... and with the window gone, nothing is filled", result.get("r") and result["r"].get("code") ==
-          "CANCELLED", result)
-    check("the window's marker is gone after", not os.path.exists(os.path.join(RUN, "osyr", "passwords",
-                                                                               "prompt.up")))
-    # The person forgets the fills (in a terminal): nothing is marked any more
-    from osyr.passwords import onscreen
-    check("before: the fills are noted", onscreen.fills_noted())
-    code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "n")])
-    check("forget-fills asks first (no: nothing forgotten)", code != 0 and onscreen.fills_noted(), out)
-    code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "y")])
-    check("forget-fills forgets them", code == 0 and not onscreen.fills_noted(), out)
-    got = browser_results([["browser", "read"]], local=True)
-    check("... and the browser's results are no longer marked", got[0][0].get("ok")
-          and "vault_filled" not in got[0][0]["data"], got)
-    host.call("browser.open", {"target": "https://shop.example/"}, None, request="test")
-    check("... and the screen of the site is looked at again", onscreen.reason() is None, onscreen.reason())
-    r, _ = osyr("passwords", "forget-fills")
-    check("forget-fills is the person's only (no terminal: refused)", r.get("code") == "USER_ONLY", r)
-    ask({"op": "lock"})
-    wait_locked()
-    try:
-        with open(os.path.join(RUN, "falken", "browser", "tabs.json")) as fh:
-            for tab in json.load(fh)["tabs"]:
-                try:
-                    os.killpg(tab["pid"], signal.SIGKILL)
-                except OSError:
-                    pass
-    except (OSError, ValueError):
-        pass
-    from osyr.passwords import onscreen
-    with open(os.path.join(RUN, "osyr", "passwords", "filled"), "a") as fh:
-        fh.write('"https://shop.example"\n')
-    end = time.time() + 10
-    while time.time() < end and onscreen.reason() is not None:
-        time.sleep(0.2)
-    check("with a fill noted and every tab closed, look may look", onscreen.reason() is None, onscreen.reason())
-    os.unlink(os.path.join(RUN, "osyr", "passwords", "filled"))
+        # After a fill on shop.example, every browser result is marked, on any tab and site, for any capability
+        def results(calls, local=True, answers=()):
+            from osyr import agent
+            from osyr.agent import core
+            out, reached = [], [0]
+            real, core.browser_reached = core.browser_reached, lambda: reached[0]
+
+            def ran(a, sess, shown):
+                reached[0] += a[0] in ("browser", "news")   # (news.open opens its story in the browser)
+                return {"ok": True, "code": "OK", "data": {"url": "https://duckduckgo.com/", "text": "w"}}, True
+            for args in calls:
+                ui = AnsweringUI(answers)
+                me = agent.Agent(ui, agent.Applications("each"))
+                me.application_allowed = lambda application, sess: True
+                me.exec_app = ran
+                sess = me.session({"local": True, "name": "local", "url": "http://127.0.0.1:1/v1"} if local else
+                                  {"local": False, "name": "Claude", "url": "https://api.example/v1"})
+                out.append((me.run_app(args[0], list(args), sess), ui.asked))
+            core.browser_reached = real
+            return out
+        calls = (["browser", "tabs"], ["browser", "read"], ["browser", "find", "--words=web"],
+                 ["browser", "press", "--n=1"], ["browser", "fill", "--n=1", "--text=hello"])
+        got = results(calls)
+        check("after a fill, tabs, read, find, press and fill on another site are all marked vault_filled",
+              all(isinstance(r.get("data"), dict) and r["data"].get("vault_filled") is True for r, _ in got), got)
+        (r, said), = results([["browser", "read"]], local=False, answers=["no"])
+        check("... and a remote model gets one only after the person's yes", r.get("code") == "NOT_SENT"
+              and r.get("data") == {"done": True} and any("password vault" in q for q in said), (r, said))
+        got = results([["browser", "tabs"]], local=False, answers=["yes"])
+        check("... sent after a yes", got[0][0].get("ok") and got[0][0]["data"].get("vault_filled"), got)
+        # news.open opens the story in the browser and puts the page in its own result: marked too
+        news_state = os.path.join(os.environ["FALKEN_STATE"], "news")
+        os.makedirs(news_state, mode=0o700, exist_ok=True)
+        with open(os.path.join(news_state, "last.json"), "w") as fh:
+            json.dump({"items": [{"n": 1, "title": "A story", "source": "Search", "source_key": "search",
+                                  "link": "https://duckduckgo.com/", "site": ["duckduckgo.com"]}]}, fh)
+        got = results([["news", "open", "--number=1"]])
+        check("news.open after a fill: its result (with the page) is marked vault_filled",
+              isinstance(got[0][0].get("data"), dict) and got[0][0]["data"].get("vault_filled") is True, got)
+        got = results([["news", "open", "--number=1"]], local=False, answers=["no"])
+        check("... and a remote model is asked first", got[0][0].get("code") == "NOT_SENT"
+              and any("password vault" in q for q in got[0][1]), got)
+        got = results([["notes", "list"]], local=False, answers=["yes"])
+        check("an application that does not reach the browser is not marked", "vault_filled" not in json.dumps(got)
+              and not any("password vault" in q for q in got[0][1]), got)
+
+        # the person pressed Esc
+        prompt_answers("cancel")
+        n = len(b.sent)
+        out = ask({"op": "fill"})
+        check("cancelled in the vault's window: nothing filled", out.get("code") == "CANCELLED" and len(b.sent) == n,
+              out)
+        # a key that was not shown
+        prompt_answers("Y")
+        out = ask({"op": "fill"})
+        check("a key that was not shown fills nothing", out.get("code") == "CANCELLED" and len(b.sent) == n, out)
+        # osyr passwords fill (the assistant may start it): the same
+        prompt_answers("first")
+        r, _ = osyr("passwords", "fill")
+        check("osyr passwords fill (the assistant's) fills after the key, without the password",
+              r.get("ok") and len(b.sent) == n + 1 and SECRETS[2] not in json.dumps(r), r)
+        # another site: no entry for its origin
+        n, windows = len(b.sent), len(questions())
+        b.url = "https://shop.example.evil.example/login"
+        out = ask({"op": "fill"})
+        check("no fill on another origin", out.get("code") == "NO_ENTRY_FOR_SITE" and len(b.sent) == n
+              and len(questions()) == windows, out)
+        # a near site (www.): the assistant is told how many, never which; the notice for the person names the site
+        b.url = "https://www.shop.example/login"
+        r, _ = osyr("passwords", "fill")
+        d = json.dumps(r)
+        check("near site: osyr passwords fill without a terminal says a count only", r.get("code")
+              == "NO_ENTRY_FOR_SITE" and "saved for other addresses: see osyr passwords list" in d
+              and "ana@example.org" not in d and '"near' not in d and "shop.example," not in d, r)
+        out = ask({"op": "fill"})
+        check("near site: the vault's answer to a caller that does not ask for names has the count and no names",
+              out.get("code") == "NO_ENTRY_FOR_SITE" and out["data"]["near"] == [] and out["data"]["near_count"] == 1,
+              out)
+        out = ask({"op": "fill", "names": True})
+        check("near site: names only for the caller that asks (the person's notice or terminal)",
+              out.get("code") == "NO_ENTRY_FOR_SITE" and out["data"]["near"] == ["shop.example"]
+              and "ana@example.org" not in json.dumps(out), out)
+        b.url = "https://shop.example/login"
+        # the browser in front is not OSYR Browser: nothing asked, nothing filled
+        n, windows = len(b.sent), len(questions())
+        for app, last, what in (("firefox", "firefox", "another Firefox in front"),
+                                ("osyr-browser", "cog", "the link naming another browser"),
+                                ("foot", None, "no browser looked at")):
+            b.front, b.last = app, last
+            if app == "firefox":
+                daemon.sway_tree = lambda: browser_window("firefox", FX_PID + 1)
+            out = ask({"op": "fill"})
+            daemon.sway_tree = lambda: browser_window(b.front)
+            check(f"{what}: refused, nothing asked, nothing filled", out.get("code") == "OTHER_BROWSER"
+                  and len(b.sent) == n and len(questions()) == windows, out)
+        b.front, b.last = "osyr-browser", "firefox"
+        # only the window the vault started answers it (the window here waits 5 s and says nothing)
+        os.environ["OSYR_TEST_PASSWORDS_PROMPT"] = json.dumps(["sleep", "5"])
+        result = {}
+
+        def go():
+            result["r"] = ask({"op": "fill"}, timeout=90)
+        t = threading.Thread(target=go)
+        t.start()
+        intruded = False
+        end = time.time() + 5
+        while time.time() < end and not intruded:
+            d = os.path.join(RUN, "osyr", "passwords")
+            for f in os.listdir(d):
+                if f.startswith("prompt-") and f.endswith(".sock"):
+                    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    try:
+                        c.connect(os.path.join(d, f))
+                        c.sendall(b'{"token": "guess"}\n')
+                        c.settimeout(1)
+                        got = c.recv(65536)
+                        intruded = True
+                        check("another program cannot answer the vault's window", got == b"", got)
+                    except OSError:
+                        pass
+                    finally:
+                        c.close()
+            time.sleep(0.1)
+        t.join(30)
+        check("... and with the window gone, nothing is filled", result.get("r") and result["r"].get("code") ==
+              "CANCELLED", result)
+        check("the window's marker is gone after", not os.path.exists(os.path.join(RUN, "osyr", "passwords",
+                                                                                   "prompt.up")))
+        # The person forgets the fills (in a terminal): nothing is marked any more
+        check("before: the fills are noted", onscreen.fills_noted())
+        code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "n")])
+        check("forget-fills asks first (no: nothing forgotten)", code != 0 and onscreen.fills_noted(), out)
+        code, out = on_terminal(["passwords", "forget-fills"], [("Forget the fills", "y")])
+        check("forget-fills forgets them", code == 0 and not onscreen.fills_noted(), out)
+        got = results([["browser", "read"]])
+        check("... and the browser's results are no longer marked", got[0][0].get("ok")
+              and "vault_filled" not in got[0][0]["data"], got)
+        check("... and the screen of the site is looked at again", onscreen.reason() is None, onscreen.reason())
+        r, _ = osyr("passwords", "forget-fills")
+        check("forget-fills is the person's only (no terminal: refused)", r.get("code") == "USER_ONLY", r)
+    finally:
+        ask({"op": "lock"})
+        thread.join(10)
+        daemon.Browser, daemon.sway_tree, onscreen.firefox_running = saved
+        os.environ.pop("OSYR_TEST_PASSWORDS_PROMPT", None)
 
 
 def extension_cases():
@@ -1724,7 +1809,7 @@ def send_cases():
 def main():
     try:
         for cases in (primitive_cases, age_cases, vault_cases, daemon_cases, command_cases, chat_cases,
-                      clipboard_cases, session_cases, screen_cases, link_cases, extension_cases, fill_cases,
+                      clipboard_cases, session_cases, screen_cases, editor_copy_cases, link_cases, extension_cases, fill_cases,
                       send_cases, leak_cases):
             try:
                 cases()

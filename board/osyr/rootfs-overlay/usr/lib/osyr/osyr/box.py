@@ -1339,9 +1339,9 @@ def install(args):
         # (21 Dec 2026: OSYR's Other browser is Firefox; asked to "open Firefox" or "is Firefox installed?" a model
         # installed this second one, which opens in the box with an empty profile. Said after, not a refusal: the
         # person may want the box's own)
-        hint = ("OSYR already has Firefox: it is the Other browser (osyr app run \"Other browser\"). This is a second "
-                "copy inside the box, with a profile of its own; if the user only wanted to open Firefox, open the "
-                "Other browser and say the box's copy is not needed. " + hint)
+        hint = ("OSYR already has Firefox: it is OSYR Browser (osyr app run \"OSYR Browser\"). This is a second "
+                "copy inside the box, with a profile of its own; if the user only wanted to open Firefox, open "
+                "OSYR Browser and say the box's copy is not needed. " + hint)
     if chosen:
         data["chosen"] = chosen
     text = f"Installed: {' '.join(names)}" + "".join(f"\n{n}: installed Debian's {p}" for n, p in chosen.items())

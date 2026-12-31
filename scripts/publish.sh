@@ -11,6 +11,8 @@
 #                             command again, once both are here, checks them and publishes.
 #                             OSYR_FILE_UPDATE=1 also publishes the list of files and the
 #                             objects of the file-by-file update (see files_build below).
+#                             The browser's pinned tarball and .json go to releases/browser/ first
+#                             (where package/osyr-browser downloads them from).
 #   scripts/publish.sh vbox   osyr.img -> osyr.ova (+ .sha256): VirtualBox VM ready to
 #                             import; its disk is booted in QEMU before publishing
 #   scripts/publish.sh hyperv osyr.img -> osyr.vhdx.zip (+ .sha256): Hyper-V disk (Generation 1 and 2), a dynamic
@@ -207,6 +209,43 @@ files_publish() {
     echo "PUBLISHED $URL/$name and objects/ (file-by-file update)"
 }
 
+# The browser's tarball and .json that package/osyr-browser downloads (OSYR_BROWSER_SITE), so that the published
+# source builds: the very files the .hash of the image's commit pins (never the checkout's, which may have moved on).
+# browser_check: they are here and are those, and nothing published under their names differs. Changes nothing; run
+# before the owner is asked to sign, and again by browser_publish. Sets bfiles, dl and pins.
+browser_check() {
+    mk=$(git -C "$ROOT" show "$FULL:package/osyr-browser/osyr-browser.mk") && \
+        pins=$(git -C "$ROOT" show "$FULL:package/osyr-browser/osyr-browser.hash") || \
+        { echo "ERROR: the image's commit has no package/osyr-browser: nothing is published" >&2; exit 1; }
+    bv="$(echo "$mk" | sed -n 's/^OSYR_BROWSER_MOZILLA_VERSION = //p')-$(echo "$mk" | sed -n 's/^OSYR_BROWSER_RELEASE = //p')"
+    bfiles="osyr-browser-$bv.tar.xz osyr-browser-$bv.json"
+    dl="${OSYR_BROWSER_DL:-$ROOT/build/buildroot/dl/osyr-browser}"
+    for f in $bfiles; do
+        want=$(browser_pin "$f")
+        [ -n "$want" ] && [ -f "$dl/$f" ] && [ "$(sha256sum "$dl/$f" | cut -d' ' -f1)" = "$want" ] || \
+            { echo "ERROR: $dl/$f is missing or is not the one osyr-browser.hash pins: nothing is published" >&2; exit 1; }
+        [ ! -f "$RELEASES/browser/$f" ] || [ "$(sha256sum "$RELEASES/browser/$f" | cut -d' ' -f1)" = "$want" ] || \
+            { echo "ERROR: $RELEASES/browser/$f is another file under the same name (raise OSYR_BROWSER_RELEASE)" >&2; exit 1; }
+    done
+}
+browser_pin() {
+    echo "$pins" | sed -n "s/^sha256  *\([0-9a-f]*\)  *$1\$/\1/p"
+}
+# browser_publish: both to releases/browser/. A published name never changes its content.
+browser_publish() {
+    browser_check
+    sudo install -d -m 0755 "$RELEASES/browser"
+    for f in $bfiles; do
+        if [ ! -f "$RELEASES/browser/$f" ]; then
+            sudo install -m 0644 "$dl/$f" "$RELEASES/browser/.$f.new"
+            sudo mv "$RELEASES/browser/.$f.new" "$RELEASES/browser/$f"
+        fi
+        curl -fsS -A OSYR/1.0 "$URL/browser/$f" | cmp -s - "$dl/$f" || \
+            { echo "ERROR: the website serves a different browser/$f" >&2; exit 1; }
+        echo "PUBLISHED $URL/browser/$f"
+    done
+}
+
 # manifest XZ: osyr.img.xz.manifest and .sig (checked by 'osyr update image') and
 # osyr-update.img.xz: the root without the models (~400 MB), for machines that already
 # have them. Generated, and the signature verified, BEFORE publishing anything: if it
@@ -302,7 +341,9 @@ img)
         mv "$out.tmp" "$out"
     fi
     xz -t "$out"
+    browser_check      # (before the first run stops for the signature)
     manifest_build "$out"
+    browser_publish
     publish "$upd" osyr-update.img.xz
     publish "$out" osyr.img.xz
     files_publish

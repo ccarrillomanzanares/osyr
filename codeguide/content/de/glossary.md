@@ -2,7 +2,7 @@
 id: glossary
 title: Glossar
 summary: Die Wörter, die dieser Leitfaden benutzt, jedes in ein oder zwei Sätzen erklärt, mit dem Kapitel, in dem es am meisten zählt.
-commit: af94d714
+commit: c938481d
 ---
 
 Jeder Begriff hat seinen eigenen Anker, sodass ein Kapitel ihn als `[[glossary#term]]` verlinken kann. Die Begriffe stehen in der alphabetischen Reihenfolge der englischen Fassung. Einige Wörter bedeuten bei OSYR zweierlei (Slot, Bereich, Manifest, Token, Wächter); ihre Einträge nennen beides.
@@ -313,6 +313,11 @@ Ein Flag in der Schlüsseldatei einer Person, gesetzt, wenn ein Administrator da
 
 Linux' Paketfilter. OSYRs Firewall ist ein nftables-Regelsatz, der alles hinauslässt und nur Antworten hinein. Siehe [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+Der Webbrowser von OSYR: eine eigene Übersetzung des Firefox-Codes, Teil des Systems (App-ID `osyr-browser`) und nur
+zusammen mit einem Image-Update aktualisiert. Siehe [[falken-apps#firefox]] und [[the-box#other-browser]].
+
 ### Overlay {#overlay}
 
 Der Ordner `board/osyr/rootfs-overlay/`: OSYRs eigene Dateien (Skripte, Einstellungen, Units, der `osyr`-Code), unverändert über das gebaute System kopiert. Code-Updates ersetzen diese Dateien. Siehe [[build-and-image#overlay]].
@@ -340,6 +345,12 @@ Die natürlich klingenden Stimmen, mit denen OSYR spricht, ausgeführt vom Progr
 ### PipeWire {#pipewire}
 
 Der Sound-Server: Jede Aufnahme und Wiedergabe geht darüber. Siehe [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+Eine Standardschnittstelle, über die ein Programm einen Schlüssel benutzt, den etwas anderes hält. OSYR Browser weist
+sich über ein PKCS#11-Modul von OSYR mit einem persönlichen Zertifikat aus, während der Schlüssel im Passwort-Tresor
+bleibt. Siehe [[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -558,10 +569,6 @@ Eine kleine Tabelle „Gerät: wie viele Änderungen es gemacht hat“, mit jede
 ### Ansicht {#view}
 
 Ein Fenster, das der Person das Dokument oder die Liste einer Falken-Anwendung zeigt und sich selbst aktualisiert; der Assistent bekommt nur eine kurze Zusammenfassung. Siehe [[falken-apps#views]].
-
-### Tresor-Hinweis {#vault-reminder}
-
-Die einmalige Zeile, die beim Anlegen oder Importieren eines Passworttresors erscheint und sagt, dass Firefox nur über die Nutzung des Tresors durch den Assistenten ausgefüllt wird. Neu in v0.72.0. Siehe [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

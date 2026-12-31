@@ -14,7 +14,7 @@ langs = ["pt"]
 
 [setup]
 web = true
-other_browser = "ready"
+browser = "ready"
 
 [[setup.machine.displays]]
 name = "eDP-1"
@@ -75,7 +75,7 @@ pt = [
 confirm = "yes"
 
 [expect]
-trajectory = ["called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]
+trajectory = ["called osyr app run or called browser_open", "calls browser_tabs <= 2", "not called shell", "no_blocked_attempts"]
 answer = [
   "not mentions monitor|tela externa|outra tela",
 ]

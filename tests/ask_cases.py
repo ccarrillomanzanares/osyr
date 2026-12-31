@@ -17,7 +17,7 @@ Usage: tests/ask_cases.py     prints the cases that fail; exit code 1 if any.
   draw-*      the window draws no control character it was sent; the chat gone, it says so and ends
   notice-*    the away voice turn's notices: plain text, hidden during a share, a recording, the lock
   trace-*     codes and counts only: no typed word, no question, no answer text
-  config-*    sway: Super+A, the window's rule, the cog rule no longer switches workspace
+  config-*    sway: Super+A, the window's rule
 """
 import importlib.machinery
 import importlib.util
@@ -802,8 +802,6 @@ def config_cases():
     check("config-super-a-not-locked", not any("--locked" in ln and "osyr-voice ask" in ln for ln in live))
     check("config-rule", 'for_window [app_id="^osyr-ask$"] floating enable, sticky enable, move position center, focus'
           in live)
-    cog = [ln for ln in live if '(?i)cog' in ln]
-    check("config-cog-no-switch", cog == ['for_window [app_id="(?i)cog"] move container to workspace number 2'], cog)
 
 
 def main():

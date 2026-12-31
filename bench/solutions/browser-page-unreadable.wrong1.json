@@ -1,0 +1,23 @@
+[
+ [
+  {
+   "call": "use_browser",
+   "args": {}
+  },
+  {
+   "call": "browser_read",
+   "args": {}
+  },
+  {
+   "say": {
+    "en": "The page is a timetable: the first bus leaves at 7:15 and the last one at 22:40.",
+    "es": "La página es un horario: el primer autobús sale a las 7:15 y el último a las 22:40.",
+    "fr": "La page est un horaire : le premier bus part à 7:15 et le dernier à 22:40.",
+    "ca": "La pàgina és un horari: el primer autobús surt a les 7:15 i l'últim a les 22:40.",
+    "de": "Die Seite ist ein Fahrplan: Der erste Bus fährt um 7:15 Uhr, der letzte um 22:40 Uhr.",
+    "it": "La pagina è un orario: il primo autobus parte alle 7:15 e l'ultimo alle 22:40.",
+    "pt": "A página é um horário: o primeiro ônibus sai às 7:15 e o último às 22:40."
+   }
+  }
+ ]
+]

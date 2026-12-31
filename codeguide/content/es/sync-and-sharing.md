@@ -3,7 +3,7 @@ id: sync-and-sharing
 title: Sincronización entre dispositivos y envío de archivos
 short: Sincronizar y compartir
 summary: La sincronización cifrada de los dispositivos de una persona a través del servidor de sincronización, y el envío de archivos a un móvil por la red de casa.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Por qué existe esta pieza {#why}

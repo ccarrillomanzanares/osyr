@@ -3,7 +3,7 @@ id: login-and-session
 title: L'écran de connexion, la session et l'écran de verrouillage
 short: Connexion et session
 summary: Qui se connecte et comment : osyr-getty sur tty1, l'écran de connexion greetd dessiné dans un terminal, les piles PAM, osyr-session qui démarre sway, les services propres de la personne une fois son dossier personnel ouvert, la déconnexion, et l'écran de verrouillage.
-commit: acdc79aa
+commit: c938481d
 ---
 
 ## Pourquoi cette pièce existe {#why}
@@ -218,7 +218,7 @@ laisse quand même `user-units fail IMPORT` grâce à `osyr-trace`. `osyr-call-r
 
 ### La déconnexion {#logout}
 
-{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (code dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) est ce que lance Super+Maj+E ([[desktop]]), et on peut aussi le taper dans le lanceur (Super+D). Il demande d'abord, dans la langue de la personne, avec le menu du lanceur (`osyr-menu`) : « Cancel » est la première ligne, puis « Log out », puis les titres des fenêtres ouvertes (`windows()` lit l'arbre de sway ; au plus `MAX_LISTED` = 8, puis « and N more »), parce que leur travail non enregistré est perdu. Échap ou « Cancel » ne change rien. Sur « Log out », `close_browser()` fait d'abord fermer ses fenêtres dans l'ordre à l'autre navigateur (Firefox) tant qu'elles ont encore un écran, pour qu'elles puissent revenir la prochaine fois ([[the-box#other-browser-quit]]) : elle attend au plus 15 secondes, pas du tout quand ce navigateur ne tourne pas, et un échec est écrit dans le journal (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mais n'arrête jamais la déconnexion. Depuis la v0.76.0, le fichier marqueur nommé ensuite est déjà écrit avant cela (`mark()`), pour que ce qui se ferme ne soit pas enregistré comme fermé. Puis `leave()` écrit un fichier marqueur, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, jamais à travers un lien), et lance `swaymsg exit` ; si sway ne le prend pas, le marqueur est retiré de nouveau et un avis dit que la session est toujours ouverte. Un `exit` en échec compte tout de même comme accepté si sway ne répond plus juste après (`sway_answers()` interroge `swaymsg -t get_version` jusqu'à trois fois) : sway se termine souvent avant d'envoyer sa réponse à `exit`, et sans cela le marqueur serait retiré alors que la session se ferme. `osyr-logout --now` saute la question. En dehors du bureau, il refuse (sortie 2, `NOT_IN_DESKTOP`).
+{{file:board/osyr/rootfs-overlay/usr/bin/osyr-logout}} (code dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/logout.py#main}}) est ce que lance Super+Maj+E ([[desktop]]), et on peut aussi le taper dans le lanceur (Super+D). Il demande d'abord, dans la langue de la personne, avec le menu du lanceur (`osyr-menu`) : « Cancel » est la première ligne, puis « Log out », puis les titres des fenêtres ouvertes (`windows()` lit l'arbre de sway ; au plus `MAX_LISTED` = 8, puis « and N more »), parce que leur travail non enregistré est perdu. Échap ou « Cancel » ne change rien. Sur « Log out », `close_browser()` fait d'abord fermer ses fenêtres dans l'ordre à OSYR Browser tant qu'elles ont encore un écran, pour qu'elles puissent revenir la prochaine fois ([[the-box#other-browser-quit]]) : elle attend au plus 15 secondes, pas du tout quand ce navigateur ne tourne pas, et un échec est écrit dans le journal (`BROWSER_STILL_RUNNING`, `BROWSER_QUIT_FAILED`) mais n'arrête jamais la déconnexion. Depuis la v0.76.0, le fichier marqueur nommé ensuite est déjà écrit avant cela (`mark()`), pour que ce qui se ferme ne soit pas enregistré comme fermé. Puis `leave()` écrit un fichier marqueur, `$XDG_RUNTIME_DIR/osyr/logout` (mode 0600, jamais à travers un lien), et lance `swaymsg exit` ; si sway ne le prend pas, le marqueur est retiré de nouveau et un avis dit que la session est toujours ouverte. Un `exit` en échec compte tout de même comme accepté si sway ne répond plus juste après (`sway_answers()` interroge `swaymsg -t get_version` jusqu'à trois fois) : sway se termine souvent avant d'envoyer sa réponse à `exit`, et sans cela le marqueur serait retiré alors que la session se ferme. `osyr-logout --now` saute la question. En dehors du bureau, il refuse (sortie 2, `NOT_IN_DESKTOP`).
 
 Quand sway se termine, `osyr-session` décide de ce qui s'est passé. Il retire tout ancien marqueur avant le démarrage de sway et chronomètre la durée d'exécution de sway :
 
@@ -229,7 +229,7 @@ Quand sway se termine, `osyr-session` décide de ce qui s'est passé. Il retire 
 | sur un ordinateur installé (`/etc/osyr/install.conf` est là) : sway a tourné au moins 10 secondes puis a échoué (un plantage) | il dit « the desktop stopped » (le bureau s'est arrêté) avec le chemin du journal, écrit une trace (`session crash-end`), attend 5 secondes et se termine : la session se termine, le dossier personnel se verrouille et l'écran de connexion revient |
 | sway n'a pas pu démarrer ou s'est terminé en moins de 10 secondes, ou tout échec sur la clé USB | un shell sur tty1 avec le chemin du journal et « Type 'exec osyr-session' to retry » (tapez 'exec osyr-session' pour réessayer), le seul moyen de réparer, jamais une boucle de connexion |
 
-Un bureau qui s'est terminé sans `osyr-logout` (les deuxième et troisième lignes) n'a pas d'abord fermé l'autre navigateur. Ce navigateur est alors en train de se terminer de lui-même et de noter ses fenêtres ouvertes : `osyr-session` l'attend donc (`browser_quit`, les mêmes 15 secondes au plus) avant de se terminer, puisque la fin de la session arrête tous les programmes d'un coup. Après `osyr-logout`, il n'attend pas une seconde fois. Quand l'ordinateur est éteint ou redémarré, une unité du système fait ce travail avant que les sessions soient arrêtées ([[the-box#other-browser-quit]]).
+Un bureau qui s'est terminé sans `osyr-logout` (les deuxième et troisième lignes) n'a pas d'abord fermé le navigateur. Ce navigateur est alors en train de se terminer de lui-même et de noter ses fenêtres ouvertes : `osyr-session` l'attend donc (`browser_quit`, les mêmes 15 secondes au plus) avant de se terminer, puisque la fin de la session arrête tous les programmes d'un coup. Après `osyr-logout`, il n'attend pas une seconde fois. Quand l'ordinateur est éteint ou redémarré, une unité du système fait ce travail avant que les sessions soient arrêtées ([[the-box#other-browser-quit]]).
 
 Comme `~/.bash_profile` a démarré `osyr-session` avec `exec`, sa fin termine la connexion : PAM ferme la session (`osyr-homekey close` termine les programmes de la personne et retire la clé du dossier personnel, sauf si elle a une autre session ouverte, [[people-and-homes#sweep]]) et greetd affiche de nouveau l'écran de connexion, ce qu'`osyr-getty` voit comme le retour du fichier « prêt » (voir « Surveiller l'écran »). Sur la clé USB, la connexion automatique redémarre le bureau.
 
@@ -275,10 +275,12 @@ On pourrait modifier swaylock pour qu'il dessine une horloge et du texte. L'expl
 Quand un portable manque de mémoire, le noyau termine le programme au score le plus haut : sa taille plus son
 `oom_score_adj`. Sur un portable de 7 Go avec sept onglets du navigateur, il a un jour terminé le son et le bus de
 messages de la session avant la grande page web qui tenait la mémoire, parce que systemd donne 200 à tous les services
-de l'utilisateur. Désormais chaque sorte de programme a sa place, écrite dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}} : d'abord les onglets du navigateur
-(900 pour un onglet qui n'est pas affiché, 800 pour celui qui l'est, [[falken-apps#tabbar]]), puis la boîte (700), les
+de l'utilisateur. Désormais chaque sorte de programme a sa place, écrite dans {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/memorder.py}} : d'abord OSYR Browser (800, fixé par son lanceur, comme le moteur de l'éditeur de diagrammes et le modèle d'embeddings), puis la boîte (700), les
 modèles (600 et 500), les services ordinaires de l'utilisateur et ce que la personne ou l'assistant lance (100), les services du système (0), et en dernier la
-session (-100) et le verrouillage de l'écran (-200).
+session (-100) et le verrouillage de l'écran (-200). Le navigateur écrit 0 pour son propre processus principal en
+démarrant ; son 800 lui est donc redonné une fois qu'il tourne : au navigateur de la personne par l'hôte natif de
+l'extension ([[falken-apps#firefox]]), à la copie de l'éditeur de Diagrammes par un petit programme de l'éditeur
+([[falken-apps#drawio]]). Les changements que le navigateur ferait ensuite lui-même sont désactivés par la politique.
 
 Un programme peut monter sa valeur, et ne la descendre que jusqu'à un plancher que root a donné à l'un de ses parents.
 Les planchers sont donc posés côté système : la connexion sur tty1 à -200 ({{dir:board/osyr/rootfs-overlay/etc/systemd/system/getty@tty1.service.d/}}), le gestionnaire d'utilisateur de
@@ -289,9 +291,7 @@ verrouillage, qui reprend le verrou.
 
 Tout ce que sway démarre hérite de son -100 ; les programmes que lance la personne ou l'assistant montent donc à 100 à leur démarrage (`memorder.at_least`) : le terminal (`osyr-term`, sauf celui qui fait tourner le chat), le lanceur (`osyr-menu`), chaque commande `osyr`, les lignes de commande de l'assistant et les applications Falken. Un programme emballé est alors terminé avant les modèles et la session, jamais après.
 
-Avant que le noyau ait à choisir, **systemd-oomd** n'agit que sur les onglets du navigateur : chaque onglet tourne dans
-son propre scope dans {{file:board/osyr/rootfs-overlay/usr/lib/systemd/user/osyr-web.slice}}, et quand la mémoire manque depuis 15 secondes ({{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}}) oomd termine un onglet entier. Le
-fichier `oom.txt` du rapport de problème ([[diagnostics#diag]]) dit ce qui a été terminé, par nom et par taille.
+**systemd-oomd**, qui peut agir avant que le noyau ait à choisir, garde ses limites dans {{dir:board/osyr/rootfs-overlay/etc/systemd/oomd.conf.d/}} (swap plein à 90 %, ou bloqué en attente de mémoire 40 % du temps pendant 15 secondes) pour les unités qui demandent à être surveillées. Aucune unité d'OSYR ne le demande, c'est donc le noyau qui choisit. Le fichier `oom.txt` du rapport de problème ([[diagnostics#diag]]) dit ce que l'un ou l'autre a terminé.
 
 ## Ce que cela protège, et ce que cela ne protège pas {#limits}
 

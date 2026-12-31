@@ -6,7 +6,7 @@ order: 910
 kind: reference
 files:
   - docs/ARCHITECTURE.md
-commit: 3de3bd11
+commit: 5207964c
 ---
 
 Each term has its own anchor, so a chapter can link to it as `[[glossary#term]]`. The terms are in alphabetical order.
@@ -385,6 +385,11 @@ write clears the flag. See [[people-and-homes#must-change]].
 Linux's packet filter. OSYR's firewall is an nftables rule set that lets out everything and in only replies. See
 [[security-hardening#firewall]].
 
+### OSYR Browser {#osyr-browser}
+
+OSYR's web browser: OSYR's own build of Firefox's code, shipped inside the system (app id `osyr-browser`) and updated
+only with an image update. See [[falken-apps#firefox]] and [[the-box#other-browser]].
+
 ### Overlay {#overlay}
 
 The folder `board/osyr/rootfs-overlay/`: OSYR's own files (scripts, settings, units, the `osyr` code) copied as they
@@ -416,6 +421,12 @@ The natural-sounding voices OSYR speaks with, run by the program sherpa-onnx. Se
 ### PipeWire {#pipewire}
 
 The sound server: every recording and playing goes through it. See [[voice#pieces]].
+
+### PKCS#11 {#pkcs11}
+
+A standard interface through which a program uses a key held by something else. OSYR Browser signs in with a personal
+certificate through a PKCS#11 module of OSYR's, while the key stays in the password vault. See
+[[everyday-tools#passwords]].
 
 ### PL1 {#pl1}
 
@@ -682,10 +693,6 @@ or whether they conflict. See [[sync-and-sharing#cycle]].
 
 A window that shows a Falken application's document or list to the person and refreshes itself; the assistant gets only
 a short summary. See [[falken-apps#views]].
-
-### Vault reminder {#vault-reminder}
-
-The one-time line shown when a password vault is made or imported, saying that Firefox is filled only through the assistant's use of the vault. New in v0.72.0. See [[everyday-tools#passwords]].
 
 ### Wayland {#wayland}
 

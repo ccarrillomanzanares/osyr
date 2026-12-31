@@ -2,7 +2,7 @@
 id: when-power-fails-during-update
 title: Qué ocurre cuando se va la luz durante una actualización
 summary: Por qué un corte en cualquier momento de una actualización deja un ordenador que arranca: qué se escribió dónde y qué hace el siguiente arranque.
-commit: 4d608411
+commit: be28ecde
 ---
 
 La batería de un portátil puede agotarse, o alguien puede tirar del enchufe, en cualquier segundo de una actualización de imagen. Este recorrido repasa

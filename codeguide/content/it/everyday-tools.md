@@ -3,7 +3,7 @@ id: everyday-tools
 title: Strumenti di ogni giorno: file, backup, dispositivi e routine
 short: Strumenti di ogni giorno
 summary: Il resto del comando osyr: file e ricerca nei documenti, backup, il vault delle password, archivi e moduli PDF, rete e Bluetooth, dischi, stampa, scansione, fotocamera, riunioni, routine, programmazioni, promemoria, il riepilogo e la traduzione.
-commit: 1a440695
+commit: be28ecde
 ---
 
 ## Perché esiste questo pezzo {#why}
@@ -110,7 +110,7 @@ Il vault ({{dir:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/}}) è cos
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/kdbx.py}}, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/importcsv.py}} | importazione ed esportazione (KeePass `.kdbx`, CSV del browser); una voce sbagliata non ferma mai un'importazione: una voce senza titolo o indirizzo si chiama "no name 1", "no name 2"..., e il risultato conta ogni tipo (`import_text` in `cli.py`) |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/onscreen.py}} | dice agli strumenti di cattura dello schermo se una password può essere sullo schermo in questo momento |
 | {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/pkcs12.py}} | legge il file `.p12` / `.pfx` di un certificato personale (OpenSSL tramite `ctypes`) |
-| {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/passwords/certhelper.py}} | l'helper dei certificati del browser, {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-cert}} |
+| {{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}} | il modulo PKCS#11 che OSYR Browser carica per identificarsi con un certificato |
 
 Il vault è un normale file **age**: su qualunque computer, `age -d vault.age` con la password principale lo apre, così la
 persona non resta mai prigioniera di OSYR. `osyr passwords unlock` (digitato in un terminale) lo apre e avvia
@@ -134,31 +134,39 @@ appunti per `COPY_SECONDS` (30) marcata come password, così la cronologia degli
 
 Un'esportazione interrotta a metà può lasciare il suo file temporaneo, che può contenere tutte le password in chiaro, perciò `clear_stale_temps` parte per prima in quella cartella: rimuove solo i nomi che corrispondono a `TEMP_NAME`, che sono file regolari di questa persona e il cui processo non esiste più, e non segue mai un link. Se il file è al suo posto ma il suo nome temporaneo non si può rimuovere, non è un errore. Se un'esportazione fallisce e il file temporaneo non si può rimuovere, `cannot_write` aggiunge che nella cartella può restare un file nascosto. Il file è leggibile solo dalla persona (0600), ma un disco FAT, exFAT o NTFS non tiene un proprietario per file, quindi chiunque abbia la chiavetta può leggerlo (l'aiuto lo dice e consiglia l'esportazione kdbx o age per una chiavetta).
 
-Il **riempimento automatico** lega tutto questo al browser ([[falken-apps]]). `osyr passwords fill` chiede al vault di compilare un modulo di accesso.
-Il vault chiede il modulo all'estensione web della pagina, poi apre una propria finestra
-({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) che mostra il sito e i nomi utente, ognuno con una lettera casuale. Compila solo
-la persona che preme una lettera; la password va direttamente all'estensione, e solo su una pagina la cui origine è
-esattamente quella della voce e solo nel frame principale. `onscreen.py` poi fa rifiutare gli strumenti di cattura dello schermo finché una pagina compilata
-può ancora mostrare la password. Ogni compilazione (il Super+P della persona, `osyr passwords fill` e la compilazione automatica dell'assistente) passa prima da `browser_in_front` in `daemon.py`, che decide il browser: il browser Falken, o l'altro browser (Firefox) solo finché la persona ha lasciato lavorare lì l'assistente, il collegamento indica Firefox come browser guardato per ultimo, e la finestra davanti è proprio quel Firefox. Quando non si può stabilire, rifiuta con `OTHER_BROWSER` e parole adatte al caso (impostazione spenta, Firefox non ancora collegato, finestra privata o nessuna pagina, incerto), così una password non può mai essere compilata in una pagina che la persona non sta guardando ([[falken-apps#firefox]]). Una finestra di Firefox davanti non lascia mai andare una compilazione al browser Falken. In Firefox la cassaforte compila solo il documento principale della scheda attiva, solo una voce esattamente dell'origine di quella scheda, e l'origine è controllata di nuovo dall'estensione e dallo script della pagina; quando l'esito non si può sapere si dice alla persona che la pagina potrebbe essere stata compilata (`MAYBE_FILLED`), e una pagina che butta via un valore che non ha visto scrivere viene distinta (`NOT_KEPT`). Dopo una compilazione in Firefox, `onscreen.py` rifiuta le catture dello schermo solo mentre una scheda di Firefox in vista è su un sito compilato (`filled-fx`). Ogni rifiuto al tasto della persona mostra un avviso con il motivo (`fill_notice` in `passwords/cli.py`); il suo no non mostra nulla.
+**Il riempimento automatico** lega tutto questo al browser ([[falken-apps]]). `osyr passwords fill` chiede al vault di
+riempire un modulo di accesso in OSYR Browser. Il vault chiede il modulo all'estensione web della pagina, poi apre la
+propria finestra ({{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr-vault-prompt}}) con il sito e i nomi utente, ciascuno con una lettera a caso. Riempie solo la persona che preme
+una lettera; la password va direttamente all'estensione, e solo nel documento principale della scheda attiva, in una
+pagina la cui origine è esattamente quella della voce. L'estensione e lo script della pagina ricontrollano l'origine.
+Quando l'esito non si può sapere, la persona viene avvisata che la pagina potrebbe essere stata riempita
+(`MAYBE_FILLED`), e una pagina che scarta un valore che non ha visto digitare viene distinta (`NOT_KEPT`). Ogni rifiuto
+al tasto della persona mostra un avviso con il motivo (`fill_notice` in `passwords/cli.py`); il suo no non mostra
+nulla.
 
-*Novità della v0.72.0.* Tre cose sono cambiate nel riempimento per l'altro browser.
-Primo: quando davanti c'è la finestra del vault stesso (Super+P con il vault bloccato: in essa si digita la password principale e il
-riempimento segue), `front_for_fill` in `daemon.py` prende la finestra che sway aveva a fuoco subito prima, trovata con
-`focus_order`; le finestre del vault stesso sono quelle con l'app id `VAULT_APP_ID` (`falken-passwords`). Qualunque altra finestra
-davanti viene presa così com'è. Secondo: quando non c'è un collegamento ma una finestra di Firefox è aperta e non è quella davanti, il
-rifiuto è `OTHER_BROWSER` (incerto), mai «il browser non è aperto», che mandava la persona nella direzione sbagliata
-(`firefox_window_open`). Terzo: ogni `Refused` porta una breve parola `at` che dice quale controllo ha rifiutato; `note` la scrive
-in `passwords.log` accanto al codice, così due rifiuti con lo stesso codice si possono distinguere (sempre e solo parole fisse). Dal lato
-del browser, {{file:board/osyr/rootfs-overlay/usr/lib/falken/apps/browser/falken-browser-host}} registra un collegamento che si chiude subito e senza una parola come un solo
-`unlinked` con il motivo `refused` (l'interruttore della persona è spento), e poi tace finché un collegamento non tiene l'host,
-invece di scrivere `linked` e `unlinked` ogni due secondi. Una revisione successiva ha aggiunto tre regole (anch'esse della v0.72.0). La finestra sotto quella del vault viene presa solo se è nello spazio di lavoro della finestra del vault (`workspace_of`, così una finestra non in mostra non è mai quella giusta) e solo se la finestra del vault è davvero del vault (`vault_window_ours`): qualunque programma può dichiarare l'app id, quindi il suo processo deve essere quello di questo vault o uno che ha aperto lui stesso (`PROMPTS`). Quando il programma all'estremità del collegamento lato browser non è quello di OSYR (`link_ok` dice di no), il rifiuto è `LINK_NOT_OURS`, un rifiuto di sicurezza che non è mai «il browser non è aperto» e mai «premi di nuovo il tasto»: il vault non gli invia nulla, e `fill_notice` dice alla persona di riavviare il computer e di segnalarlo se si ripete (`browser_in_front` lo lascia passare qualunque finestra sia in primo piano).
+Ogni riempimento (il Super+P della persona, `osyr passwords fill` e il riempimento dell'assistente) passa prima da
+`browser_in_front` in `daemon.py`: va alla scheda corrente della finestra di OSYR Browser che la persona ha guardato
+per ultima ([[falken-apps#firefox]]), e quando davanti c'è una finestra del browser deve essere proprio quella. Quando
+non si può sapere, rifiuta con `OTHER_BROWSER` e parole adatte al caso (non sicuro, non ancora connesso, una finestra
+privata o senza pagina), così una password va solo alla scheda visibile nella finestra del browser che la persona ha
+guardato per ultima, mai a un'altra scheda o finestra. Quella finestra non deve essere per forza quella davanti (può
+esserlo la chat), per questo la finestra della cassaforte indica il sito. Dopo
+un riempimento, `onscreen.py` fa rifiutare gli strumenti di cattura mentre il browser è in esecuzione e una scheda
+attiva mostra un sito riempito o nessuna pagina web, o quando il browser non si può interrogare e il riempimento è
+andato lì, finché non si chiude, la persona esce o esegue `osyr passwords forget-fills`.
 
-Il vault riempie Firefox solo finché l'uso di Firefox da parte dell'assistente (`browser.engine.firefox`) è attivo: non c'è un secondo
-interruttore. Perciò la persona viene avvisata, in {{file:board/osyr/rootfs-overlay/usr/lib/osyr/osyr/other_browser.py}}: `remind_at_launch` mostra `VAULT_REMINDER` una volta come
-avviso sul desktop la prima volta che l'altro browser si apre mentre esiste un vault e l'interruttore è spento (un file di segno
-lo ricorda), e `vault_made` lo mostra quando si crea o si importa un vault mentre l'altro browser è installato.
-`osyr passwords status` aggiunge la stessa riga finché l'altro browser è installato e l'interruttore è spento
-(`firefox_line`; `firefox_switch_off` nei dati). Novità della v0.72.0: l'avviso arriva una sola volta, qualunque dei due casi avvenga per primo: `show_vault_reminder` non fa nulla se `reminded` dice che è già stato mostrato, e scrive il segno (`~/.local/state/osyr/vault-firefox-reminded`) prima di mostrare qualcosa. Se il segno non si può scrivere (disco pieno o di sola lettura), un flag in `$XDG_RUNTIME_DIR` lo limita a una volta per sessione di accesso; senza nessuno dei due non viene mostrato, così non arriva a ogni avvio. `status` guarda prima l'interruttore e solo poi, in modo leggero, se il browser c'è (`vault_reminder_line`, `looks_installed`), perché un controllo completo dei file del browser è troppo lento a ogni status.
+Alcuni dettagli di quel controllo (dalla v0.72.0). Quando davanti c'è la finestra del vault stesso (Super+P con il
+vault chiuso: la password principale si digita lì e il riempimento segue), `front_for_fill` in `daemon.py` prende la
+finestra che sway aveva a fuoco subito prima, trovata con `focus_order`; le finestre del vault sono quelle con app id
+`VAULT_APP_ID` (`falken-passwords`). Quella finestra precedente si prende solo se è sulla stessa area di lavoro della
+finestra del vault (`workspace_of`) e solo se la finestra del vault è davvero sua (`vault_window_ours`): qualunque
+programma può dichiarare l'app id, quindi il suo processo deve essere quello di questo vault o uno che ha aperto lui
+stesso (`PROMPTS`). Ogni altra finestra davanti si prende così com'è. Quando non c'è collegamento ma è aperta una
+finestra del browser che non è davanti, il rifiuto è `OTHER_BROWSER` (non sicuro), mai «il browser non è aperto»
+(`firefox_window_open`). Ogni `Refused` porta una parola breve `at` che dice quale controllo ha rifiutato; `note` la
+scrive in `passwords.log` accanto al codice (sempre solo parole fisse). Quando il programma all'estremità del browser
+non è quello di OSYR (`link_ok` dice di no), il rifiuto è `LINK_NOT_OURS`, qualunque finestra ci sia davanti: il vault
+non gli manda nulla, e `fill_notice` chiede alla persona di riavviare il computer e di segnalarlo se ricapita.
 
 **Dopo un riempimento** una pagina potrebbe riscrivere la password in una forma che il browser non può nascondere,
 quindi un modello remoto riceve ciò che risponde il browser solo dopo il sì della persona ([[when-you-ask#wrong]]).
@@ -174,31 +182,35 @@ finché tiene il blocco di `vault.pid`): la chat conserva con esso un «sì per 
 cassaforte si blocca e quel processo termina.
 Le finestre della cassaforte chiedono al terminale di marcare ciò che si incolla, e un testo incollato e marcato non vale mai come il tasto.
 
-**Certificati personali.** Alcuni siti (soprattutto le pubbliche amministrazioni) identificano una persona con un certificato durante
-l'handshake TLS invece che con una password. Il vault conserva anche questi, in un elenco `certificates` accanto alle password nello
-stesso file cifrato, e il browser ne chiede uno solo tramite la finestra del vault:
+**Certificati personali.** Alcuni siti (soprattutto amministrazioni pubbliche) identificano una persona con un
+certificato durante la negoziazione TLS invece che con una password. Il vault conserva anche quelli, in un elenco
+`certificates` accanto alle password, nello stesso file cifrato. OSYR Browser non riceve mai la chiave: chiede le firme
+al vault attraverso un modulo **PKCS#11** ([[glossary#pkcs11]], il modo standard con cui un programma usa una chiave
+tenuta da un altro):
 
-1. `osyr passwords certificate import FILE` (della persona stessa: `USER_ONLY` per l'assistente, come ogni comando di passwords che non può
-   eseguire) legge il file con `pkcs12.py`. La password del file viene digitata nel terminale
-   (`secure.read_secret`) e non viene mai conservata: ciò che si conserva è il certificato, le autorità che l'hanno emesso (in
-   ordine) e la chiave come PEM PKCS#8 non cifrato, dentro il file age. Un certificato scaduto, una password errata o un
-   file senza la sua chiave viene rifiutato con parole semplici. Le vecchie esportazioni di Windows (RC2-40) richiedono il provider `legacy`
-   di OpenSSL, che `pkcs12.py` carica. `vault.py` tiene un marcatore vuoto, `certificates.on`, accanto al vault finché ne contiene uno,
-   così che il browser sappia se chiedere o no mentre il vault è bloccato.
-2. Quando un sito chiede un certificato, il motore della scheda (cog, con la patch di OSYR; vedi [[falken-apps]]) avvia
-   `osyr-vault-cert` e scrive host, porta e pagina sul suo standard input. `certhelper.py` risponde subito `NONE`
-   quando il vault non contiene certificati o l'host supera le 100 lettere. Poi controlla il server stesso con una connessione
-   TLS propria (`probe_server`, al meglio delle possibilità, 8 secondi al massimo, saltata dietro un proxy): in TLS 1.3 al motore viene chiesto prima che abbia
-   controllato il server, quindi un server di cui il sistema non si fida riceve `NONE` senza finestra. Apre la finestra
-   che chiede la password principale quando il vault è bloccato, poi invia `{"op": "certificate"}` al vault.
-3. `daemon.py` risponde a quella richiesta solo quando il processo che chiede è il Python del sistema il cui genitore è il
-   motore di una delle schede del browser (`cert_helper_tab`: il suo pid e l'ora di avvio in `tabs.json`, il suo programma cog).
-   Poi dice `{"asking": true}`, e l'helper si rende non scaricabile prima che arrivi qualunque cosa segreta. Chiede alla
-   persona nella sua finestra (`show_certificate` di `prompt.py`: il sito che chiede, poi il sito della pagina se è un altro,
-   con un avviso, ogni nome intero; una lettera casuale per certificato; Esc non invia nulla; quelli scaduti sono mostrati ma non
-   offerti; un blocco del vault termina la domanda). Dopo una lettera, e solo allora, risponde con il PEM, che l'helper
-   scrive al motore con il percorso del socket del vault: il motore conserva il sì solo finché quel socket è lo stesso.
-   `passwords.log` riceve solo parole fisse.
+1. `osyr passwords certificate import FILE` (solo della persona: `USER_ONLY` per l'assistente, come ogni comando delle
+   password che non può eseguire) legge il file con `pkcs12.py`. La password del file si digita nel terminale
+   (`secure.read_secret`) e non viene mai conservata: si conservano il certificato, le autorità che lo hanno emesso (in
+   ordine) e la chiave in PEM PKCS#8 non cifrato, dentro il file age. Un certificato scaduto, una password sbagliata o
+   un file senza la sua chiave vengono rifiutati con parole chiare. Le vecchie esportazioni di Windows (RC2-40)
+   richiedono il provider `legacy` di OpenSSL, che `pkcs12.py` carica.
+2. Il browser carica `libosyr-vault-pkcs11.so` ({{file:package/osyr-vault-pkcs11/src/osyr-vault-pkcs11.c}}) tramite criterio (`SecurityDevices` in
+   `/etc/osyr-browser/policies/policies.json`). È un token di sola lettura, senza PIN, che non tiene né chiavi né
+   segreti: chiede al vault le parti pubbliche dei certificati (`certificate-tokens`) e ogni firma
+   (`certificate-sign`), una connessione e una richiesta per volta. Con il vault chiuso non c'è certificato: aprilo e
+   ricarica la pagina. La finestra del browser chiede quale certificato usare per un sito, e per impostazione
+   predefinita non ricorda la scelta.
+3. `daemon.py` risponde a queste due richieste solo all'OSYR Browser della persona, il suo processo principale, con la
+   stessa regola del collegamento del browser (`browser_process` in `browser_link.py`: il programma del sistema, avviato
+   come lo avvia il suo lanciatore, sul profilo della persona e con quell'ambiente). Al processo viene dato prima un
+   numero usa e getta, e ogni pezzo che invia deve essere scritto da quello stesso processo
+   (`certificate_connection`).
+4. Prima della prima firma con un certificato, il vault chiede alla persona nella propria finestra
+   (`show_certificate_sign` di `prompt.py`: nome, emittente e data del certificato, e il sito della scheda davanti, solo
+   come indizio). La lettera lo consente finché il vault si chiude, quel browser si chiude o passano 8 ore; Esc rifiuta,
+   e il no vale un minuto. Si fanno al massimo 30 firme al minuto (RSA o curva ellittica, in `ossl.py`). Al browser si
+   mostrano solo i certificati validi oggi, e `passwords.log` riceve solo parole fisse e l'identificativo del
+   certificato.
 
 **Salvato per un altro indirizzo.** Una compilazione richiede esattamente l'origine della pagina. Quando non c'è
 nessuna voce, il rifiuto `NO_ENTRY_FOR_SITE` ora dice anche se ci sono voci salvate per un indirizzo vicino (*novità
