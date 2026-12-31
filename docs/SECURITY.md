@@ -2612,7 +2612,7 @@ limits below.
 
 ### 17. The browser: OSYR Browser
 
-This layer describes v0.77.0, **not released; no image with it has been built or booted**. There is one browser: cog
+This layer describes v0.77.0 (published 31 Dec 2026; its image was built and checked in QEMU, the full test follows the release). There is one browser: cog
 (on WPE WebKit), the browser of earlier versions, is removed from the code (it leaves the image's configuration in stage
 6 of [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md)). **OSYR Browser** (in Spanish "Navegador OSYR") is built by us from
 Mozilla's Firefox ESR source and is not associated with Mozilla (`browser-build/`). In v0.69.0 to v0.76.0 the "Other

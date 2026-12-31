@@ -1,6 +1,6 @@
 # The other browser, phase B: the assistant works in Firefox (design, 20 Dec 2026)
 
-**Note added 28 Dec 2026: parts of this design are superseded** (v0.77.0, not released; branch `next-77`, no image built
+**Note added 28 Dec 2026: parts of this design are superseded** (v0.77.0, published 31 Dec 2026; written when no image was built
 yet). The text below is kept as written. See [FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md) and
 [SECURITY.md](SECURITY.md) layer 17.
 

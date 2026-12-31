@@ -1,6 +1,6 @@
 # Voice anywhere, the window in front, and the floating prompt — design, and what was built
 
-**Note (30 Dec 2026).** v0.77.0 (not released) removes cog: what this document says of cog, `falken-browser.*` windows
+**Note (30 Dec 2026).** v0.77.0 (31 Dec 2026) removes cog: what this document says of cog, `falken-browser.*` windows
 and "the other browser" is history. There is one browser, OSYR Browser.
 
 21 Dec 2026 · design (sections 1 to 15, kept as written) · **built in v0.71.0 (22 Dec 2026)**: what differs from the

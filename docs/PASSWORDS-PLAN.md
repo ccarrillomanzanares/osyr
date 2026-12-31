@@ -1,6 +1,6 @@
 # Passwords: the person's vault (OSYR and Falken)
 
-**Note (30 Dec 2026).** Written for the browser on cog and WPE WebKit, which v0.77.0 (not released) removes. In OSYR
+**Note (30 Dec 2026).** Written for the browser on cog and WPE WebKit, which v0.77.0 (31 Dec 2026) removes. In OSYR
 Browser the fill is that of [OTHER-BROWSER-PHASE-B.md](OTHER-BROWSER-PHASE-B.md) section 11, and certificates are
 signed by the vault through a PKCS#11 module ([FIREFOX-MAIN-PLAN.md](FIREFOX-MAIN-PLAN.md), stage 4b;
 [SECURITY.md](SECURITY.md) 13b). The parts below about cog, WebKit and `osyr-vault-cert` are history.
