@@ -43,7 +43,7 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/post-image.sh
 # --- Kernel: 6.18 LTS (the version validated on both test laptops)
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_VERSION=y
-BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18.10"
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.18.71"
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
 BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/kernel/kernel_base.config"
 BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/kernel/osyr.fragment"
@@ -442,3 +442,7 @@ BR2_PACKAGE_IPP_USB=y
 # would share the scanners with other computers, is removed. No OCR program: the
 # vision model reads scanned text (osyr scan read).
 BR2_PACKAGE_SANE_AIRSCAN=y
+
+# Hashes of downloads Buildroot has none for (the kernel's custom version), written by scripts/weekly-build.py
+# from kernel.org's signed sha256sums.asc (docs/WEEKLY-BUILD.md). Only .hash files live there, no patches.
+BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_OSYR_PATH)/board/osyr/hashes"
